@@ -1,3 +1,4 @@
+
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
@@ -51,6 +52,7 @@ builder.Services.AddHostedService<DailyBackupWorker>();
 // Configure JWT Authentication
 var jwtKey = builder.Configuration["Jwt:Key"] ?? "SUPER_SECRET_KEY_MIN_32_CHARS_LONG";
 var key = Encoding.ASCII.GetBytes(jwtKey);
+
 builder.Services.AddAuthentication(options =>
 {
     options.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
@@ -69,6 +71,9 @@ builder.Services.AddAuthentication(options =>
         ClockSkew = TimeSpan.Zero
     };
 });
+
+// Register Authorization
+builder.Services.AddAuthorization();
 
 var app = builder.Build();
 

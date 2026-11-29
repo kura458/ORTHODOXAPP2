@@ -46,7 +46,7 @@ import com.example.orthodoxapp.data.model.Certificate
         FinancialApproval::class
     ],
     version = 25,
-    exportSchema = false
+    exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun financeDao(): FinanceDao
