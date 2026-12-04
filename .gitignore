@@ -21,3 +21,6 @@ local.properties
 .vs/
 *.user
 *.suo
+# Local Android Studio settings
+/.idea/deploymentTargetSelector.xml
+/.idea/markdown.xml
