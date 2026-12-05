@@ -1,0 +1,2 @@
+﻿Services\AdvancedSecurityService.cs : Line 93 : if (user != null && (user.RoleId == 1 || user.RoleId == 2))
+Services\NotificationService.cs : Line 82 : .FirstOrDefaultAsync(u => u.ChurchId == churchId && u.RoleId == 3); // 3 = CHURCH_ADMIN

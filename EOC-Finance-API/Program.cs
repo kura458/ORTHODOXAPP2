@@ -1,11 +1,13 @@
 
+using Microsoft.AspNetCore.Identity;
+using EOC.Finance.API.Models;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using System.Text;
+using System.Security.Claims;
 using EOC.Finance.API.Data;
 using EOC.Finance.API.Services;
-using EOC.Finance.API.Helpers;
 using EOC.Finance.API.Hubs;
 using EOC.Finance.API.Middleware;
 using EOC.Finance.API.Workers;
@@ -20,9 +22,7 @@ builder.Services.AddSwaggerGen();
 // Configure DB Connection
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
-
-// Configure AutoMapper
-builder.Services.AddAutoMapper(typeof(MappingProfile));
+builder.Services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();  
 
 // Register all 17 Ecclesiastical Services
 builder.Services.AddScoped<IAuthService, AuthService>();
@@ -49,28 +49,62 @@ builder.Services.AddSignalR();
 // Register Background Backup Workers
 builder.Services.AddHostedService<DailyBackupWorker>();
 
+
 // Configure JWT Authentication
-var jwtKey = builder.Configuration["Jwt:Key"] ?? "SUPER_SECRET_KEY_MIN_32_CHARS_LONG";
-var key = Encoding.ASCII.GetBytes(jwtKey);
+var jwtKey = builder.Configuration["Jwt:Key"];
+var jwtIssuer = builder.Configuration["Jwt:Issuer"];
+var jwtAudience = builder.Configuration["Jwt:Audience"];
+
+if (string.IsNullOrWhiteSpace(jwtKey) ||
+    string.IsNullOrWhiteSpace(jwtIssuer) ||
+    string.IsNullOrWhiteSpace(jwtAudience))
+{
+    throw new InvalidOperationException(
+        "JWT Key, Issuer, and Audience must be configured.");
+}
+
+var key = Encoding.UTF8.GetBytes(jwtKey);
+
+if (key.Length < 32)
+{
+    throw new InvalidOperationException(
+        "JWT signing key must contain at least 32 bytes.");
+}
 
 builder.Services.AddAuthentication(options =>
 {
-    options.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
-    options.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
+    options.DefaultAuthenticateScheme =
+        JwtBearerDefaults.AuthenticationScheme;
+
+    options.DefaultChallengeScheme =
+        JwtBearerDefaults.AuthenticationScheme;
 })
 .AddJwtBearer(options =>
 {
-    options.TokenValidationParameters = new TokenValidationParameters
-    {
-        ValidateIssuerSigningKey = true,
-        IssuerSigningKey = new SymmetricSecurityKey(key),
-        ValidateIssuer = true,
-        ValidateAudience = true,
-        ValidIssuer = builder.Configuration["Jwt:Issuer"],
-        ValidAudience = builder.Configuration["Jwt:Audience"],
-        ClockSkew = TimeSpan.Zero
-    };
+    options.TokenValidationParameters =
+        new TokenValidationParameters
+        {
+            ValidateIssuerSigningKey = true,
+            IssuerSigningKey =
+                new SymmetricSecurityKey(key),
+
+            ValidateIssuer = true,
+            ValidIssuer = jwtIssuer,
+
+            ValidateAudience = true,
+            ValidAudience = jwtAudience,
+
+            ValidateLifetime = true,
+            RequireExpirationTime = true,
+
+            ClockSkew = TimeSpan.Zero,
+
+            NameClaimType = ClaimTypes.Name,
+            RoleClaimType = ClaimTypes.Role
+        };
 });
+
+builder.Services.AddAuthorization();
 
 // Register Authorization
 builder.Services.AddAuthorization();

@@ -1,0 +1,128 @@
+﻿Controllers\ReportController.cs : Line 18 : [HttpGet("church/{churchId}")]
+Controllers\ReportController.cs : Line 19 : public async Task<IActionResult> GetByChurch(long churchId)
+Controllers\ReportController.cs : Line 21 : var reports = await _reportService.GetReportsByChurchAsync(churchId);
+Controllers\ReportController.cs : Line 29 : var report = await _reportService.GenerateReportAsync(request.ChurchId, request.Type, 1L);
+Controllers\ReportController.cs : Line 36 : public long ChurchId { get; set; }
+Data\AppDbContext.cs : Line 38 : .HasForeignKey(c => c.DioceseId);
+DTOs\AnalyticsDtos.cs : Line 14 : public long ChurchId { get; set; }
+DTOs\FinanceDtos.cs : Line 11 : public long ChurchId { get; set; }
+DTOs\FinanceDtos.cs : Line 23 : public long ChurchId { get; set; }
+DTOs\FinancialReportDtos.cs : Line 5 : public long ChurchId { get; set; }
+DTOs\FinancialReportDtos.cs : Line 15 : public long DioceseId { get; set; }
+DTOs\OrganizationDtos.cs : Line 18 : public long DioceseId { get; set; }
+DTOs\PaymentDtos.cs : Line 8 : public long ChurchId { get; set; }
+DTOs\ReportDto.cs : Line 11 : public long ChurchId { get; set; }
+DTOs\UserDto.cs : Line 10 : public long RoleId { get; set; }
+DTOs\UserDto.cs : Line 12 : public long? ChurchId { get; set; }
+DTOs\UserDto.cs : Line 14 : public long? DioceseId { get; set; }
+Hubs\LiveDashboardHub.cs : Line 10 : public async Task JoinDioceseGroup(string dioceseId)
+Hubs\LiveDashboardHub.cs : Line 13 : await Groups.AddToGroupAsync(Context.ConnectionId, $"Diocese_{dioceseId}");
+Hubs\LiveDashboardHub.cs : Line 25 : Task BroadcastLiveIncomeAsync(long dioceseId, string churchName, decimal amount);
+Hubs\LiveDashboardHub.cs : Line 38 : public async Task BroadcastLiveIncomeAsync(long dioceseId, string churchName, decimal amount)
+Hubs\LiveDashboardHub.cs : Line 43 : await _hubContext.Clients.Group($"Diocese_{dioceseId}").SendAsync("ReceiveLiveUpdate", message);
+Models\Budget.cs : Line 13 : public long ChurchId { get; set; }
+Models\Budget.cs : Line 14 : [ForeignKey("ChurchId")]
+Models\ChurchAsset.cs : Line 13 : public long ChurchId { get; set; }
+Models\ChurchAsset.cs : Line 14 : [ForeignKey("ChurchId")]
+Models\Document.cs : Line 22 : public long ChurchId { get; set; }
+Models\Document.cs : Line 23 : [ForeignKey("ChurchId")]
+Models\Donor.cs : Line 27 : public long ChurchId { get; set; }
+Models\Donor.cs : Line 28 : [ForeignKey("ChurchId")]
+Models\Expense.cs : Line 28 : public long ChurchId { get; set; }
+Models\Expense.cs : Line 30 : [ForeignKey("ChurchId")]
+Models\Hierarchy.cs : Line 31 : public long DioceseId { get; set; }
+Models\Income.cs : Line 28 : public long ChurchId { get; set; }
+Models\Income.cs : Line 30 : [ForeignKey("ChurchId")]
+Models\Notification.cs : Line 17 : public long? ChurchId { get; set; } // Nullable if it's a global or diocese-level alert
+Models\Payment.cs : Line 34 : public long ChurchId { get; set; }
+Models\User.cs : Line 23 : public long RoleId { get; set; }
+Models\User.cs : Line 25 : public long? ChurchId { get; set; }
+Models\User.cs : Line 26 : [ForeignKey("ChurchId")]
+Models\User.cs : Line 29 : public long? DioceseId { get; set; }
+Models\User.cs : Line 30 : [ForeignKey("DioceseId")]
+Services\AdvancedAnalyticsService.cs : Line 58 : .Where(i => i.ChurchId == church.Id && i.Status == "APPROVED")
+Services\AdvancedAnalyticsService.cs : Line 62 : .Where(e => e.ChurchId == church.Id && e.Status == "FINAL_APPROVED")
+Services\AdvancedAnalyticsService.cs : Line 67 : ChurchId = church.Id,
+Services\AdvancedSecurityService.cs : Line 93 : if (user != null && (user.RoleId == 1 || user.RoleId == 2))
+Services\AssetService.cs : Line 14 : Task<List<ChurchAsset>> GetChurchAssetsAsync(long churchId);
+Services\AssetService.cs : Line 15 : Task<decimal> CalculateTotalAssetValueAsync(long churchId);
+Services\AssetService.cs : Line 16 : Task ApplyDepreciationAsync(long churchId); // Advanced feature
+Services\AssetService.cs : Line 35 : public async Task<List<ChurchAsset>> GetChurchAssetsAsync(long churchId)
+Services\AssetService.cs : Line 38 : .Where(a => a.ChurchId == churchId && a.Status == "ACTIVE")
+Services\AssetService.cs : Line 42 : public async Task<decimal> CalculateTotalAssetValueAsync(long churchId)
+Services\AssetService.cs : Line 45 : .Where(a => a.ChurchId == churchId && a.Status == "ACTIVE")
+Services\AssetService.cs : Line 49 : public async Task ApplyDepreciationAsync(long churchId)
+Services\AssetService.cs : Line 52 : .Where(a => a.ChurchId == churchId && a.Status == "ACTIVE")
+Services\AuthService.cs : Line 89 : RoleId = user.RoleId,
+Services\AuthService.cs : Line 90 : ChurchId = user.ChurchId,
+Services\AuthService.cs : Line 92 : DioceseId = user.DioceseId,
+Services\BudgetService.cs : Line 24 : Task<List<BudgetComparisonDto>> GetBudgetVsActualAsync(long churchId, DateTime startDate, DateTime endDate);
+Services\BudgetService.cs : Line 43 : public async Task<List<BudgetComparisonDto>> GetBudgetVsActualAsync(long churchId, DateTime startDate, DateTime endDate)
+Services\BudgetService.cs : Line 47 : .Where(b => b.ChurchId == churchId && b.StartDate >= startDate && b.EndDate <= endDate)
+Services\BudgetService.cs : Line 52 : .Where(e => e.ChurchId == churchId && e.Date >= startDate && e.Date <= endDate && e.Status == "FINAL_APPROVED")
+Services\DocumentService.cs : Line 13 : Task<Document> ArchiveDocumentAsync(long churchId, long uploaderId, string fileName, string fileType, string blobUrl, string? referenceType = null, Guid? referenceId = null);
+Services\DocumentService.cs : Line 14 : Task<List<Document>> GetChurchArchivesAsync(long churchId);
+Services\DocumentService.cs : Line 26 : public async Task<Document> ArchiveDocumentAsync(long churchId, long uploaderId, string fileName, string fileType, string blobUrl, string? referenceType = null, Guid? referenceId = null)
+Services\DocumentService.cs : Line 30 : .Where(d => d.ChurchId == churchId && d.FileName == fileName && d.FileType == fileType)
+Services\DocumentService.cs : Line 39 : ChurchId = churchId,
+Services\DocumentService.cs : Line 56 : public async Task<List<Document>> GetChurchArchivesAsync(long churchId)
+Services\DocumentService.cs : Line 59 : .Where(d => d.ChurchId == churchId)
+Services\DonorService.cs : Line 13 : Task<Donor> RegisterOrUpdateDonorAsync(long churchId, string name, decimal donationAmount, bool isAnonymous = false, string? email = null);
+Services\DonorService.cs : Line 14 : Task<List<Donor>> GetTopDonorsAsync(long churchId, int count = 10);
+Services\DonorService.cs : Line 15 : Task<List<Donor>> GetAnonymousDonorsReportAsync(long churchId);
+Services\DonorService.cs : Line 27 : public async Task<Donor> RegisterOrUpdateDonorAsync(long churchId, string name, decimal donationAmount, bool isAnonymous = false, string? email = null)
+Services\DonorService.cs : Line 35 : donor = await _context.Donors.FirstOrDefaultAsync(d => d.ChurchId == churchId && (d.Email == email || d.Name == name) && !d.IsAnonymous);
+Services\DonorService.cs : Line 46 : ChurchId = churchId,
+Services\DonorService.cs : Line 69 : public async Task<List<Donor>> GetTopDonorsAsync(long churchId, int count = 10)
+Services\DonorService.cs : Line 72 : .Where(d => d.ChurchId == churchId && !d.IsAnonymous)
+Services\DonorService.cs : Line 78 : public async Task<List<Donor>> GetAnonymousDonorsReportAsync(long churchId)
+Services\DonorService.cs : Line 81 : .Where(d => d.ChurchId == churchId && d.IsAnonymous)
+Services\LegalComplianceService.cs : Line 12 : Task<string> GenerateGovernmentAuditCsvAsync(long dioceseId, int year);
+Services\LegalComplianceService.cs : Line 24 : public async Task<string> GenerateGovernmentAuditCsvAsync(long dioceseId, int year)
+Services\LegalComplianceService.cs : Line 30 : var churches = await _context.Churches.Where(c => c.DioceseId == dioceseId).Select(c => c.Id).ToListAsync();
+Services\LegalComplianceService.cs : Line 33 : .Where(i => churches.Contains(i.ChurchId) && i.Date >= startDate && i.Date <= endDate && i.Status == "APPROVED")
+Services\LegalComplianceService.cs : Line 37 : .Where(e => churches.Contains(e.ChurchId) && e.Date >= startDate && e.Date <= endDate && e.Status == "FINAL_APPROVED")
+Services\LegalComplianceService.cs : Line 42 : csvBuilder.AppendLine("TransactionDate,ReferenceType,ReferenceID,AccountingCategory,Debit_ETB,Credit_ETB,Net_ETB,ChurchID,AuditStatus");
+Services\LegalComplianceService.cs : Line 46 : csvBuilder.AppendLine($"{income.Date:yyyy-MM-dd},INCOME,{income.Id},{income.Category},0.00,{income.Amount},{income.Amount},{income.ChurchId},VERIFIED");
+Services\LegalComplianceService.cs : Line 51 : csvBuilder.AppendLine($"{expense.Date:yyyy-MM-dd},EXPENSE,{expense.Id},{expense.Category},{expense.Amount},0.00,-{expense.Amount},{expense.ChurchId},VERIFIED");
+Services\NotificationService.cs : Line 14 : Task CreateNotificationAsync(long userId, string title, string message, string type, long? churchId = null);
+Services\NotificationService.cs : Line 17 : Task CheckForLowFundsWarningAsync(long churchId); // Advanced proactive trigger
+Services\NotificationService.cs : Line 29 : public async Task CreateNotificationAsync(long userId, string title, string message, string type, long? churchId = null)
+Services\NotificationService.cs : Line 37 : ChurchId = churchId,
+Services\NotificationService.cs : Line 65 : public async Task CheckForLowFundsWarningAsync(long churchId)
+Services\NotificationService.cs : Line 69 : .Where(i => i.ChurchId == churchId && i.Status == "APPROVED")
+Services\NotificationService.cs : Line 73 : .Where(e => e.ChurchId == churchId && e.Status == "FINAL_APPROVED")
+Services\NotificationService.cs : Line 82 : .FirstOrDefaultAsync(u => u.ChurchId == churchId && u.RoleId == 3); // 3 = CHURCH_ADMIN
+Services\NotificationService.cs : Line 91 : churchId
+Services\PaymentService.cs : Line 48 : ChurchId = dto.ChurchId,
+Services\PaymentService.cs : Line 66 : RecordId = payment.ChurchId, // Using ChurchId as general ref since RecordId is long and Payment.Id is Guid
+Services\PaymentService.cs : Line 75 : ChurchId = dto.ChurchId,
+Services\PaymentService.cs : Line 88 : var church = await _context.Churches.FindAsync(dto.ChurchId);
+Services\ReportService.cs : Line 11 : Task<ChurchFinancialReportDto> GenerateChurchReportAsync(long churchId);
+Services\ReportService.cs : Line 12 : Task<DioceseFinancialReportDto> GenerateDioceseReportAsync(long dioceseId);
+Services\ReportService.cs : Line 14 : Task<IEnumerable<ReportDto>> GetReportsByChurchAsync(long churchId);
+Services\ReportService.cs : Line 15 : Task<ReportDto> GenerateReportAsync(long churchId, string type, long userId);
+Services\ReportService.cs : Line 27 : public async Task<ChurchFinancialReportDto> GenerateChurchReportAsync(long churchId)
+Services\ReportService.cs : Line 29 : var church = await _context.Churches.FindAsync(churchId);
+Services\ReportService.cs : Line 33 : .Where(i => i.ChurchId == churchId && i.Status == "APPROVED")
+Services\ReportService.cs : Line 37 : .Where(e => e.ChurchId == churchId && e.Status == "APPROVED")
+Services\ReportService.cs : Line 42 : ChurchId = church.Id,
+Services\ReportService.cs : Line 51 : public async Task<DioceseFinancialReportDto> GenerateDioceseReportAsync(long dioceseId)
+Services\ReportService.cs : Line 53 : var diocese = await _context.Dioceses.FindAsync(dioceseId);
+Services\ReportService.cs : Line 56 : var churches = await _context.Churches.Where(c => c.DioceseId == dioceseId).ToListAsync();
+Services\ReportService.cs : Line 72 : DioceseId = diocese.Id,
+Services\ReportService.cs : Line 106 : public async Task<IEnumerable<ReportDto>> GetReportsByChurchAsync(long churchId)
+Services\ReportService.cs : Line 110 : .Where(d => d.ChurchId == churchId && d.FileType == "AnnualReport")
+Services\ReportService.cs : Line 121 : ChurchId = d.ChurchId,
+Services\ReportService.cs : Line 126 : public async Task<ReportDto> GenerateReportAsync(long churchId, string type, long userId)
+Services\ReportService.cs : Line 128 : var churchReport = await GenerateChurchReportAsync(churchId);
+Services\ReportService.cs : Line 134 : ChurchId = churchId,
+Services\ReportService.cs : Line 154 : ChurchId = churchId,
+Services\SmartAnalyticsService.cs : Line 20 : Task<decimal> PredictNextMonthIncomeAsync(long churchId);
+Services\SmartAnalyticsService.cs : Line 21 : Task<List<AnomalyReport>> DetectFinancialAnomaliesAsync(long churchId);
+Services\SmartAnalyticsService.cs : Line 33 : public async Task<decimal> PredictNextMonthIncomeAsync(long churchId)
+Services\SmartAnalyticsService.cs : Line 38 : .Where(i => i.ChurchId == churchId && i.Date >= sixMonthsAgo && i.Status == "APPROVED")
+Services\SmartAnalyticsService.cs : Line 50 : public async Task<List<AnomalyReport>> DetectFinancialAnomaliesAsync(long churchId)
+Services\SmartAnalyticsService.cs : Line 57 : .Where(e => e.ChurchId == churchId && e.Date >= last30Days)
+Services\SmartAnalyticsService.cs : Line 62 : .Where(e => e.ChurchId == churchId && e.Date < last30Days)
+Validators\DtoValidators.cs : Line 32 : RuleFor(x => x.ChurchId)
