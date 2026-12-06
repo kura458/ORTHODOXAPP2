@@ -1,0 +1,208 @@
+# GROUP 4 PROJECT PROPOSAL
+
+## **Improvement of the Ethiopian Orthodox Tewahedo Church Financial Management System (ORTHODOXAPP2)**
+
+---
+
+### **Executive Summary**
+This project proposal presents a comprehensive modernization plan for the **Ethiopian Orthodox Tewahedo Church Financial Management System (ORTHODOXAPP2)**. The Ethiopian Orthodox Tewahedo Church (EOTC) is one of the oldest Christian institutions in the world, managing an extensive network of Holy Synods, Dioceses, Monasteries, Parishes, and Millions of Faithful Members globally. 
+
+The **ORTHODOXAPP2** platform (also known as *Tewahedo Connect*) bridges ancient ecclesiastical governance with modern software engineering. It delivers a secure, multi-tier, offline-first enterprise solution consisting of a modern **Android application built with Jetpack Compose** and a robust **.NET 8 Web API backend supported by Microsoft SQL Server**.
+
+---
+
+## **1. Introduction and Background**
+
+### **1.1 Institutional Context**
+The Ethiopian Orthodox Tewahedo Church (EOTC) operates under a deeply structured, historical hierarchy:
+1. **Holy Synod (ቅዱስ ሲኖዶስ)**: The supreme administrative and spiritual body overseeing all domestic and international dioceses.
+2. **Diocese / Eparchy (ሀገረ ስብከት)**: Episcopal jurisdictions led by Archbishops/Bishops overseeing local church districts.
+3. **Parish / Local Church (ቤተ ክርስቲያን)**: The community level, managed by parish administrators, priests, and treasurers.
+4. **Faithful Members (ምዕመናን)**: The church community contributing Tithes (*Asrat*), offerings, special pledges, and participating in traditional mutual aid groups (*Chure*).
+
+### **1.2 Financial Complexity**
+The financial ecosystem of the EOTC is complex and multi-faceted:
+- **Diverse Revenue Streams**: Regular Tithe contributions (*10% Asrat*), general donations, vows (*Silet*), sanctuary project funds, and international diaspora remittances.
+- **Traditional Financial Practices**: Local parish traditional mutual aid and rotating credit groups known as **Chure** (or *Equb*).
+- **Hierarchical Remittances**: Parishes must forward specified administrative percentages to Dioceses, which in turn remit central funds to the Holy Synod for national and international development, education, and social programs.
+- **Multi-Currency Operations**: Contributions originate in Ethiopian Birr (ETB) as well as USD, EUR, GBP, CAD, and AED from overseas dioceses.
+
+### **1.3 Project Mission & Scope**
+The mission of **Group 4**'s project is to enhance and expand **ORTHODOXAPP2** into a transparent, secure, audit-ready digital backbone that preserves church traditions while eliminating financial opacity, manual errors, and delayed reporting across all levels of the EOTC hierarchy.
+
+---
+
+## **2. Existing System Analysis: Identified Problems and Limitations**
+
+Through rigorous analysis of legacy church operations and initial baseline software iterations, Group 4 identified critical operational vulnerabilities and system bottlenecks:
+
+### **2.1 Manual & Paper-Based Accounting Bottlenecks**
+- **Error-Prone Ledger Systems**: Most local parishes rely on physical receipt books and paper ledgers. This leads to missing records, calculation mistakes, and physical damage or loss of financial documents.
+- **Delayed Financial Consolidation**: Compiling monthly or quarterly reports across hundreds of local churches up to the Diocese and Synod requires months of manual collation.
+
+### **2.2 Lack of Centralized Visibility for Higher Authorities**
+- **Opacity at Diocese & Synod Levels**: Higher administrative bodies (Bishops and Synod Treasurers) lack real-time visibility into parish-level income and expense activities.
+- **Inability to Verify Remittances**: Automated calculation and tracking of required central quota remittances (from Parish to Diocese to Synod) are absent in legacy systems.
+
+### **2.3 Vulnerabilities in Traditional Mutual Aid (*Chure* System)**
+- **Manual Rotation & Trackability Gaps**: The *Chure* (church-based savings and credit group) relies on informal paper tracking for monthly contributions, payout rotations, and member defaults.
+- **Lack of Verification**: Payout calculations and member payment histories are vulnerable to dispute or mismanagement without automated digital ledgers.
+
+### **2.4 Fraud Risks & Absence of Multi-Tier Approval Workflows**
+- **Single-Signoff Vulnerability**: Unilateral expenditure approvals at the local level create audit risks.
+- **Lack of Enforced Budgets**: Expenses are frequently disbursed without checking pre-allocated budget thresholds or requiring multi-step signoffs (e.g., Parish Priest + Treasurer + Diocese Auditor for large amounts).
+
+### **2.5 Intermittent Network Connectivity Barriers**
+- **Rural Offline Bottlenecks**: Many churches operate in areas with weak or absent internet connectivity. Traditional cloud-only mobile apps fail entirely in these conditions.
+- **Data Conflict Risks**: When offline data is accumulated, naive synchronization leads to duplicate entries or data overwrites without structured conflict resolution mechanisms.
+
+### **2.6 Multi-Currency & Cross-Border Donation Processing Challenges**
+- **Manual Conversion Friction**: Diaspora contributions in foreign currencies require manual exchange rate calculations, leading to accounting discrepancies and conversion loss tracking issues.
+
+### **2.7 Language and Accessibility Barriers**
+- **Monolingual UI Limitations**: Ethiopia’s rich linguistic diversity demands localization beyond a single language. Administrative staff across different regions require native language interfaces (Amharic, Afan Oromo, Tigrinya, Ge'ez, etc.).
+
+---
+
+## **3. Project Objectives**
+
+### **3.1 Primary Objective**
+To design, implement, and deploy an upgraded, enterprise-grade, offline-first Financial Management System (**ORTHODOXAPP2**) tailored to the Ethiopian Orthodox Tewahedo Church hierarchy that ensures full financial transparency, automated auditing, multi-tier approvals, and seamless multi-currency & multilingual operation.
+
+### **3.2 Specific Technical Objectives**
+1. **Hierarchical Role-Based Access Control (RBAC)**: Enforce strict data domain boundaries across `SYNOD_ADMIN`, `DIOCESE_ADMIN`, `CHURCH_ADMIN`, and `MEMBER`.
+2. **Offline-First Room & Sync Queue Engine**: Implement local SQLite caching with an automated two-way background synchronization and conflict resolution service.
+3. **Multi-Tier Approval Engine**: Enforce automated multi-stage approval flows for expenses exceeding defined thresholds.
+4. **Digitized *Chure* Management Subsystem**: Automate contribution tracking, rotation indices, payout scheduling, and default alerts for parish mutual aid groups.
+5. **Real-Time Analytics & Live Dashboards**: Provide real-time SignalR hubs and interactive Jetpack Compose dashboards for Synod and Diocese leadership.
+6. **Immutable Audit & Security System**: Log all state changes (old vs. new values), user IP/device vectors, and enforce JWT/SHA-256 cryptographic security.
+7. **Multi-Language Engine**: Provide dynamic runtime switching across 15+ Ethiopian languages (Amharic, Ge'ez, Afan Oromo, Tigrinya, etc.).
+
+---
+
+## **4. Proposed System Improvements & Technical Architecture**
+
+### **4.1 High-Level Architecture**
+
+```
++-------------------------------------------------------------------------+
+|                         PRESENTATION LAYER                              |
+|   Android App (Jetpack Compose, Material 3, ViewModel, StateFlow)       |
++-------------------------------------------------------------------------+
+                                    |
+                                    v
++-------------------------------------------------------------------------+
+|                         DATA & SYNC LAYER                               |
+|   Room SQLite Local DB <---> Sync Manager Queue <---> Network Client    |
++-------------------------------------------------------------------------+
+                                    |  (HTTPS / REST / WebSockets SignalR)
+                                    v
++-------------------------------------------------------------------------+
+|                         BACKEND SERVICE LAYER                           |
+|   ASP.NET Core 8 Web API (17 Ecclesiastical Services + Controllers)     |
++-------------------------------------------------------------------------+
+                                    |
+                                    v
++-------------------------------------------------------------------------+
+|                         PERSISTENCE LAYER                               |
+|   Microsoft SQL Server (Entity Framework Core 8, Relational Model)      |
++-------------------------------------------------------------------------+
+```
+
+### **4.2 Key Architectural Components**
+
+1. **Android Client (`com.example.orthodoxapp`)**:
+   - **UI**: 100% Jetpack Compose with Material Design 3 guidelines.
+   - **Architecture**: MVVM (Model-View-ViewModel) + Repository Pattern.
+   - **Local Database**: Android Room with custom DAOs (`FinanceDao`, `SyncDao`, `UserDao`).
+   - **Network**: Retrofit 2, OkHttp 4, and Live SignalR Client connection.
+
+2. **Backend API (`EOC-Finance-API`)**:
+   - **Framework**: .NET 8 Web API written in C#.
+   - **Data Access**: Entity Framework Core with Code-First Migrations.
+   - **Authentication**: JWT Bearer Tokens with Claim-Based Role Authorization.
+   - **Real-Time Communication**: ASP.NET Core SignalR (`LiveDashboardHub`).
+   - **Background Processing**: `DailyBackupWorker` for automated data protection.
+
+---
+
+## **5. Key Modules & System Capabilities**
+
+| Module | Purpose & Functionality |
+| :--- | :--- |
+| **Ecclesiastical RBAC** | Strict hierarchical access segmentation (`SYNOD_ADMIN`, `DIOCESE_ADMIN`, `CHURCH_ADMIN`, `MEMBER`). Synod admins view national aggregations; Diocese admins view regional branches; Church admins manage local transactions. |
+| **Income & Expense Tracking** | Digital entry of Tithes, General Donations, and Vows with payment methods (Cash, Telebirr, CBE Birr, Bank Transfer, Foreign Currency). Multi-stage approval triggers for high-value items. |
+| **Digitized *Chure* Group System** | Full digital management of church mutual aid funds, tracking member contributions, rotation schedules, payout disbursements, and payment status indicators. |
+| **Offline Sync & Conflict Engine** | Local persistence via Room database with background queueing (`SyncQueue`). Sync冲突 Engine handles timestamps and server-wins / client-wins reconciliation. |
+| **Multi-Currency & Live Rates** | Real-time exchange rate conversion fetching rates for USD, EUR, GBP, CAD, AED into ETB baseline, recording both original and converted values. |
+| **Audit Logging & Security** | Granular audit trail capturing `userId`, `action`, `tableName`, `oldValue`, `newValue`, `timestamp`, and system-wide login histories. |
+| **Multilingual Localization** | Native text string switching supporting 15 Ethiopian languages (Amharic, Ge'ez, Oromoo, Tigrinya, Somali, Afar, Sidamo, Wolaytta, Gurage, Hadiyisa, Gamo, Kafa, Agew, Berta, Anyuak). |
+
+---
+
+## **6. Technical Stack & Tools**
+
+- **Mobile Client**: Kotlin, Jetpack Compose, Coroutines, StateFlow, Navigation Compose, Room SQLite, Retrofit 2, Coil.
+- **Backend Services**: C#, .NET 8.0 Web API, Entity Framework Core 8, ASP.NET Core SignalR, Identity PasswordHasher.
+- **Database Engine**: Microsoft SQL Server (Production) / Room SQLite (Mobile Edge).
+- **Security Protocols**: JWT Bearer Tokens, SHA-256 Hashing, HTTPS, Prepared SQL Statements.
+
+---
+
+## **7. Team Composition & Work Allocation (3-Member Model)**
+
+To ensure successful delivery within the accelerated timeline, Group 4 operates under a **3-Member Structure** with a clear 75% / 25% responsibility matrix:
+
+| Team Member | Role & Work Allocation | Scope of Responsibility |
+| :--- | :---: | :--- |
+| **Member 1 (Lead)** | **Lead Developer (75%)** | Core System Architecture, Room SQLite Schemas, .NET Web API Controllers, 4-Tier RBAC, Income/Expense Ledger, Multi-Stage Approvals, Offline Sync Queue & SignalR Live Hub. |
+| **Member 2** | **Feature Developer (12.5%)** | Digitized *Chure* Mutual Aid Group Subsystem, Member Contribution Tracking & Payout Rotations. |
+| **Member 3** | **Feature Developer & QA (12.5%)** | Multilingual Localization Engine (15+ Languages), Documentation, README maintenance & 5-minute Video Demo Recording. |
+
+---
+
+## **8. Implementation Plan & Roadmap**
+
+```
++-----------------------------------------------------------------------------+
+| Phase 1: Requirements & Architecture Setup (Weeks 1 - 2)                   |
+| - Finalize DB Schema (Room & EF Core) & Multi-tier Role Matrix             |
++-----------------------------------------------------------------------------+
+                                      |
+                                      v
++-----------------------------------------------------------------------------+
+| Phase 2: Core Financial & Approval Engine (Weeks 3 - 5)                    |
+| - Develop Income/Expense APIs, Multi-Stage Approval Workflows & Room DAOs  |
++-----------------------------------------------------------------------------+
+                                      |
+                                      v
++-----------------------------------------------------------------------------+
+| Phase 3: Chure Subsystem & Multi-Currency Integration (Weeks 6 - 7)        |
+| - Build Digitized Chure Module, Rotation Engine & Exchange Rate API        |
++-----------------------------------------------------------------------------+
+                                      |
+                                      v
++-----------------------------------------------------------------------------+
+| Phase 4: Offline Sync Queue & Audit Subsystem (Weeks 8 - 9)                 |
+| - Implement SyncConflictService, Room SyncQueue & Security Audit Logging    |
++-----------------------------------------------------------------------------+
+                                      |
+                                      v
++-----------------------------------------------------------------------------+
+| Phase 5: SignalR Live Dashboards, Localization & QA Deployment (Weeks 10-12)|
+| - Build Compose Dashboards, SignalR Live Hub, Multilingual Engine & Release |
++-----------------------------------------------------------------------------+
+```
+
+---
+
+## **9. Expected Impact and Strategic Value**
+
+1. **Complete Financial Integrity**: Eliminates unrecorded donations, receipt tampering, and unauthorized disbursements across all parishes.
+2. **Empowered Synod & Diocese Leadership**: Gives Archbishops and Synod Treasurers real-time data to make informed decisions and allocate funds for mission work, education, and heritage preservation.
+3. **Preservation of Sacred Tradition**: Modernizes traditional mutual aid (*Chure*) without altering its communal spiritual essence.
+4. **Resilience in Low-Connectivity Regions**: Offline-first capability ensures no rural parish is left behind due to network infrastructure limitations.
+
+---
+
+*Submitted by **Group 4** — Modernizing Ecclesiastical Management with Faith, Integrity, and Technology.*

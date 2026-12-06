@@ -1,14 +1,59 @@
 # Financial Management System for the Ethiopian Orthodox Church
-## Comprehensive Ecclesiastical Administration & Transparency Platform
+## Comprehensive Ecclesiastical Administration & Transparency Platform (ORTHODOXAPP2)
 
 ### ✝️ About This Project
-**Tewahedo Connect** is a specialized Enterprise Resource Planning (ERP) platform designed to modernize the administrative and financial workflows of the **Ethiopian Orthodox Tewahedo Church (EOTC)**. 
+**Tewahedo Connect (ORTHODOXAPP2)** is a specialized Enterprise Resource Planning (ERP) platform designed to modernize the administrative and financial workflows of the **Ethiopian Orthodox Tewahedo Church (EOTC)**. 
 
 As one of the world's oldest Christian institutions, the EOTC manages a vast network of dioceses, monasteries, and parishes. This project aims to bridge the gap between ancient tradition and modern efficiency by providing a secure, transparent, and audit-ready digital ecosystem.
 
-**Mission:** To empower church administrators with tools that ensure every contribution (Tithe, donation, and gift) is managed with the highest level of integrity and transparency, ultimately supporting the church's spiritual and social missions.
+---
 
-**Vision:** To be the standard digital backbone for ecclesiastical management across the Ethiopian Orthodox world, fostering trust and unity through technology.
+## 👥 Group 4 — 3-Member Student Index & Work Allocation Table
+
+| Student Name | Student ID | Work Allocation (%) | Module Responsibility | GitHub Fork Repository | Active Branch |
+| :--- | :--- | :---: | :--- | :--- | :--- |
+| **Member 1 (Lead)** | `ID/XXXX/15` | **75%** | Core Architecture, RBAC, Financial Ledger, Approvals, Offline Sync & SignalR Hub | [Member1/ORTHODOXAPP2](https://github.com/malfiya1212/ORTHODOXAPP2) | `feature/core-system-lead` |
+| **Member 2** | `ID/XXXX/15` | **12.5%** | Digitized *Chure* Mutual Aid & Payout Management | [Member2/ORTHODOXAPP2](https://github.com/malfiya1212/ORTHODOXAPP2) | `feature/chure-mutual-aid` |
+| **Member 3** | `ID/XXXX/15` | **12.5%** | Multilingual Localization (15+ Languages) & Video Demo | [Member3/ORTHODOXAPP2](https://github.com/malfiya1212/ORTHODOXAPP2) | `feature/localization-demo` |
+
+---
+
+## 🌿 Standard Git Branching & GitHub Issues Workflow
+
+Group 4 adheres strictly to the lecturer's mandatory Git branching workflow:
+
+```
+  main (Stable Release)
+   ▲
+   │ (Pull Request after Testing)
+  develop (Ongoing Integration Branch)
+   ▲
+   ├─────── feature/core-system-lead (Member 1 - 75% Lead)
+   ├─────── feature/chure-mutual-aid (Member 2 - 12.5%)
+   └─────── feature/localization-demo (Member 3 - 12.5%)
+```
+
+1. **`main`**: Contains stable release code.
+2. **`develop`**: Created from `main` for ongoing integration.
+3. **`feature/*`**: Branch created from `develop` for assigned member tasks.
+4. **Pull Requests (PR)**: All feature branches target `develop` via PRs, requiring code review and conflict resolution before merging.
+5. **GitHub Issues**: Enabled on the repository for sprint tracking, issue discussion, and progress checks.
+
+---
+
+## 🔄 Agile Development & 3-4 Day Sprint Cycles
+
+Group 4 follows an **Agile methodology** with regular code reviews every 3–4 days across the 3 team members:
+
+```mermaid
+graph LR
+    Sprint1["Sprint 1 (Days 1-4)<br/>RBAC & Database Audit<br/>(Member 1 Lead)"] --> Check1["Progress Check 1"]
+    Check1 --> Sprint2["Sprint 2 (Days 5-8)<br/>Ledger, Approvals & Chure<br/>(Members 1 & 2)"]
+    Sprint2 --> Check2["Progress Check 2"]
+    Check2 --> Sprint3["Sprint 3 (Days 9-12)<br/>Offline Sync & Localization<br/>(Members 1 & 3)"]
+    Sprint3 --> Check3["Progress Check 3"]
+    Check3 --> Sprint4["Sprint 4 (Days 13-15)<br/>Testing, Video Demo & Release<br/>(All 3 Members)"]
+```
 
 ---
 
@@ -22,21 +67,27 @@ As one of the world's oldest Christian institutions, the EOTC manages a vast net
 
 ---
 
-## ✨ Key Features
+## ✨ Key Features & Existing System Improvements
 
+- **Focused Improvement of Existing Code**: Rather than rewriting from scratch, this project improves existing Room DAOs, Retrofit services, Compose screens, and .NET controllers.
 - **Ecclesiastical Hierarchy**: Role-based access for Synod Admins, Diocese Bishops, Parish Priests, and Accountants.
 - **Financial Transparency**: Real-time tracking of Income (Tithe, Donations) and Expenses with multi-stage approval workflows.
 - **Chure Management**: Digitized traditional mutual aid groups with automated contribution tracking and payouts.
-- **Personnel & Assets**: Manage clergy, employees, and sacred church assets with audit-ready logs.
-- **Reporting**: Exportable financial summaries and activity logs.
-- **Localization**: Full support for Amharic and English languages.
+- **Offline-First Synchronization**: Two-way sync queue between Android Room SQLite and ASP.NET Core Web API.
+- **Multilingual Support**: Support for 15+ Ethiopian languages (Amharic, Ge'ez, Afan Oromo, Tigrinya, etc.).
 
 ---
 
-## 📦 Download Latest APK (For Students & Evaluators)
-A pre-compiled release version of the application is included in this repository. You can download and install it directly on your Android device for testing.
+## 📹 Video Demonstration & Running Project Guidelines
+
+- **Video Demo**: A full video walkthrough demonstrating the running app, user logins across all 4 roles, offline transactions, and real-time dashboard updates.
+- **Location**: [`demo/project_demo_video.mp4`](demo/project_demo_video.mp4) *(or linked via YouTube/Drive in submission)*.
+
+---
+
+## 📦 Download Latest Release APK
+A pre-compiled release version of the application is available for evaluation:
 - **Location:** [`releases/app-release.apk`](releases/app-release.apk)
-- **Note for students:** Please ensure you have enabled "Install from Unknown Sources" on your Android device to install and test the application.
 
 ---
 
@@ -47,44 +98,22 @@ A pre-compiled release version of the application is included in this repository
 - **JDK**: Version 17.
 - **Android SDK**: API Level 34 (Android 14).
 
-### Setup
-1. **Clone the Repository**:
+### Setup & Execution
+1. **Clone/Fork the Repository**:
    ```bash
    git clone https://github.com/malfiya1212/ORTHODOXAPP2.git
    ```
 2. **Open in Android Studio**:
-   - File -> Open -> Select the cloned folder.
-   - Wait for the Gradle sync to complete.
-3. **Configure Backend**:
-   - The app is currently configured to connect to a local development server at `http://10.0.2.2:5000/api/` (Android Emulator loopback).
-   - Ensure your backend service is running or update the `NetworkClient.kt` with your production URL.
-4. **Run the App**:
-   - Select an Emulator (Pixel 6 or newer recommended) or a physical device.
-   - Click the **Run** button (Green Play Icon).
+   - File -> Open -> Select project directory.
+   - Sync Gradle files.
+3. **Configure Backend (.NET Web API)**:
+   - Ensure `EOC-Finance-API` is running locally or set backend server URL in `NetworkClient.kt`.
+4. **Run on Emulator / Physical Device**:
+   - Launch app on Pixel emulator or connected Android device.
 
 ### Default Credentials (for testing)
 - **Email**: `superadmin@church.com`
 - **Password**: `Super@123`
 
 ---
-
-## 🛠 Tech Stack
-- **UI**: Jetpack Compose (Material 3)
-- **Architecture**: MVVM with Repository Pattern
-- **Local Database**: Room (SQLite)
-- **Networking**: Retrofit 2 & OkHttp
-- **Security**: SHA-256 Password Hashing & JWT Token Management
-- **Image Loading**: Coil
-
----
-
-## 📜 Repository Guidelines (MAD Project)
-- [x] Complete project source code
-- [x] Proper project structure
-- [x] Working build configuration
-- [x] README.md documentation
-- [x] Screenshots included
-- [x] Build and run instructions provided
-
----
-© 2026 Tewahedo Connect Team. Managed with Faith & Transparency.
+© 2026 Group 4 — Managed with Faith, Integrity & Transparency.
