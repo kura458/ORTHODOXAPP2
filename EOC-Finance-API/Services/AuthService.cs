@@ -122,24 +122,36 @@ namespace EOC.Finance.API.Services
                     "JWT signing key must contain at least 32 bytes.");
             }
 
-            var claims = new[]
+            var roleName = user.RoleId switch
             {
-                new Claim(
-                    ClaimTypes.NameIdentifier,
-                    user.Id.ToString()),
-
-                new Claim(
-                    ClaimTypes.Email,
-                    user.Email),
-
-                new Claim(
-                    ClaimTypes.Name,
-                    user.Name)
+                1 => "SYNOD_ADMIN",
+                2 => "DIOCESE_ADMIN",
+                3 => "CHURCH_ADMIN",
+                _ => "MEMBER"
             };
+
+            var claimsList = new List<Claim>
+            {
+                new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
+                new Claim(ClaimTypes.Email, user.Email),
+                new Claim(ClaimTypes.Name, user.Name),
+                new Claim(ClaimTypes.Role, roleName),
+                new Claim("RoleId", user.RoleId.ToString())
+            };
+
+            if (user.ChurchId.HasValue)
+            {
+                claimsList.Add(new Claim("ChurchId", user.ChurchId.Value.ToString()));
+            }
+
+            if (user.DioceseId.HasValue)
+            {
+                claimsList.Add(new Claim("DioceseId", user.DioceseId.Value.ToString()));
+            }
 
             var tokenDescriptor = new SecurityTokenDescriptor
             {
-                Subject = new ClaimsIdentity(claims),
+                Subject = new ClaimsIdentity(claimsList),
 
                 Expires = DateTime.UtcNow.AddHours(1),
 

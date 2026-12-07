@@ -104,8 +104,6 @@ builder.Services.AddAuthentication(options =>
         };
 });
 
-builder.Services.AddAuthorization();
-
 // Register Authorization
 builder.Services.AddAuthorization();
 

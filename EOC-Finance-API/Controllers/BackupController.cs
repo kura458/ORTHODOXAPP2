@@ -1,9 +1,11 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using EOC.Finance.API.Services;
 using System.Threading.Tasks;
 
 namespace EOC.Finance.API.Controllers
 {
+    [Authorize(Roles = "SYNOD_ADMIN")]
     [ApiController]
     [Route("api/[controller]")]
     public class BackupController : ControllerBase
