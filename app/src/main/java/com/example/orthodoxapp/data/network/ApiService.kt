@@ -53,7 +53,7 @@ interface ApiService {
 }
 
 // Data Classes for Network Transfer
-data class LoginRequest(val email: String, val passwordHash: String)
+data class LoginRequest(val email: String, val password: String)
 data class AuthResponse(val token: String, val user: User)
 data class FinancialSummary(val totalIncome: Double, val totalExpense: Double, val balance: Double)
 

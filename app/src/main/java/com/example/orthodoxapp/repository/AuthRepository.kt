@@ -14,8 +14,7 @@ class AuthRepository(
 ) {
     suspend fun login(email: String, passwordRaw: String): Result<AuthResponse> {
         return try {
-            val passwordHash = PasswordHasher.hashPassword(passwordRaw)
-            val response = api.login(LoginRequest(email, passwordHash))
+            val response = api.login(LoginRequest(email, passwordRaw))
             if (response.isSuccessful) {
                 response.body()?.let { 
                     // In production, we'd map UserDto to User entity here

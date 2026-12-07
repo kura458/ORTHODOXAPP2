@@ -25,8 +25,7 @@ class FinanceRepository(
     // Auth Methods
     suspend fun login(email: String, passwordRaw: String): Result<AuthResponse> {
         return try {
-            val passwordHash = com.example.orthodoxapp.security.PasswordHasher.hashPassword(passwordRaw)
-            val response = api.login(LoginRequest(email, passwordHash))
+            val response = api.login(LoginRequest(email, passwordRaw))
             if (response.isSuccessful) {
                 response.body()?.let { 
                     SecurityManager.authenticate(it.user, it.token)

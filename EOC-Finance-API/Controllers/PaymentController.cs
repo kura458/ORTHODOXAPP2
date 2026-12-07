@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using EOC.Finance.API.Services;
 using EOC.Finance.API.DTOs;
@@ -7,6 +8,7 @@ using System.Text;
 
 namespace EOC.Finance.API.Controllers
 {
+    [Authorize]
     [ApiController]
     [Route("api/[controller]")]
     public class PaymentController : ControllerBase
@@ -21,13 +23,11 @@ namespace EOC.Finance.API.Controllers
         [HttpPost("process")]
         public async Task<IActionResult> ProcessPayment([FromBody] PaymentCreateDto dto)
         {
-            // In a fully secured app, we extract the UserId from the JWT claims:
-            // var userIdString = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-            // if (!long.TryParse(userIdString, out var currentUserId)) return Unauthorized();
-            
-            long currentUserId = 1; // Fallback for demonstration/mock
-
-            // In production, we also check if User has Role = Accountant or ChurchAdmin
+            var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            if (!long.TryParse(userIdClaim, out var currentUserId))
+            {
+                return Unauthorized(new { message = "Invalid user token claims." });
+            }
 
             try 
             {
@@ -43,11 +43,10 @@ namespace EOC.Finance.API.Controllers
         [HttpGet("download/{receiptNumber}")]
         public async Task<IActionResult> DownloadReceipt(string receiptNumber)
         {
-            // In production, we'd fetch the payment by receiptNumber from a service
-            // For now, we return a mock PDF generated from the engine
             return File(Encoding.UTF8.GetBytes("PDF_BINARY_DATA_PLACEHOLDER"), "application/pdf", $"Receipt_{receiptNumber}.pdf");
         }
 
+        [AllowAnonymous]
         [HttpGet("verify/{receiptNumber}")]
         public async Task<IActionResult> VerifyReceipt(string receiptNumber)
         {
