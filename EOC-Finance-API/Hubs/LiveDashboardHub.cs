@@ -1,22 +1,42 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
+using System.Security.Claims;
 using System.Threading.Tasks;
 
 namespace EOC.Finance.API.Hubs
 {
+    [Authorize]
     public class LiveDashboardHub : Hub
     {
         // Clients connect to this Hub to receive live national financial updates.
         
         public async Task JoinDioceseGroup(string dioceseId)
         {
-            // Allows Diocese Admins to subscribe only to live events within their specific region
-            await Groups.AddToGroupAsync(Context.ConnectionId, $"Diocese_{dioceseId}");
+            var userRole = Context.User?.FindFirst(ClaimTypes.Role)?.Value;
+            var userDiocese = Context.User?.FindFirst("DioceseId")?.Value;
+
+            // Synod Admin can view any diocese, Diocese Admin can view their own diocese
+            if (userRole == "SYNOD_ADMIN" || (userRole == "DIOCESE_ADMIN" && userDiocese == dioceseId))
+            {
+                await Groups.AddToGroupAsync(Context.ConnectionId, $"Diocese_{dioceseId}");
+            }
+            else
+            {
+                throw new HubException("Unauthorized to join this diocese real-time stream.");
+            }
         }
 
         public async Task JoinNationalGroup()
         {
-            // Super Admins (Synod) subscribe to the national firehose of financial data
-            await Groups.AddToGroupAsync(Context.ConnectionId, "National_Synod");
+            var userRole = Context.User?.FindFirst(ClaimTypes.Role)?.Value;
+            if (userRole == "SYNOD_ADMIN")
+            {
+                await Groups.AddToGroupAsync(Context.ConnectionId, "National_Synod");
+            }
+            else
+            {
+                throw new HubException("Unauthorized to join national live stream.");
+            }
         }
     }
 

@@ -13,8 +13,9 @@ import android.util.Log
 object EmailUtility {
     private const val SMTP_HOST = "smtp.gmail.com"
     private const val SMTP_PORT = "587"
-    private const val SENDER_EMAIL = "bwwmas@gmail.com"
-    private const val SENDER_PASSWORD = "ooupjbrgcichdylk" // App Password provided by user
+    // Credentials should be loaded securely from backend configuration or environment variables
+    private val SENDER_EMAIL = System.getenv("SMTP_SENDER_EMAIL") ?: ""
+    private val SENDER_PASSWORD = System.getenv("SMTP_SENDER_PASSWORD") ?: ""
 
     suspend fun sendReferenceEmail(
         recipientEmail: String,

@@ -1,9 +1,12 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using EOC.Finance.API.Services;
 using EOC.Finance.API.DTOs;
+using System.Security.Claims;
 
 namespace EOC.Finance.API.Controllers
 {
+    [Authorize]
     [ApiController]
     [Route("api/[controller]")]
     public class ReportController : ControllerBase
@@ -25,8 +28,13 @@ namespace EOC.Finance.API.Controllers
         [HttpPost("generate")]
         public async Task<IActionResult> Generate([FromBody] GenerateReportRequest request)
         {
-            // In production, get userId from JWT claims
-            var report = await _reportService.GenerateReportAsync(request.ChurchId, request.Type, 1L);
+            var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            if (!long.TryParse(userIdClaim, out var userId))
+            {
+                return Unauthorized(new { message = "Invalid token claims." });
+            }
+
+            var report = await _reportService.GenerateReportAsync(request.ChurchId, request.Type, userId);
             return Ok(report);
         }
     }
