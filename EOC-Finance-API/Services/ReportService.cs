@@ -2,7 +2,7 @@ using EOC.Finance.API.Data;
 using EOC.Finance.API.Models;
 using EOC.Finance.API.DTOs;
 using Microsoft.EntityFrameworkCore;
-using AutoMapper;
+
 
 namespace EOC.Finance.API.Services
 {
