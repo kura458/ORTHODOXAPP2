@@ -172,25 +172,53 @@ fun NavGraph(
             DashboardScreen(viewModel, onNavigate = { navController.navigate(it) })
         }
 
-        composable(Screen.Income.route) { IncomeScreen(viewModel, onAddIncome = { navController.navigate(Screen.AddIncome.route) }, onBack = { navController.popBackStack() }) }
-        composable(Screen.AddIncome.route) { RecordIncomeScreen(viewModel, onBack = { navController.popBackStack() }) }
-        composable(Screen.Expense.route) { ExpenseScreen(viewModel, onAddExpense = { navController.navigate(Screen.AddExpense.route) }, onBack = { navController.popBackStack() }) }
-        composable(Screen.AddExpense.route) { RecordExpenseScreen(viewModel, onBack = { navController.popBackStack() }) }
-        composable(Screen.Transactions.route) { TransactionsListScreen(viewModel, onBack = { navController.popBackStack() }) }
-        composable(Screen.Approvals.route) { ApprovalsScreen(viewModel, onBack = { navController.popBackStack() }, onNavigate = { navController.navigate(it) }) }
+        composable(Screen.Income.route) {
+            ProtectedRoute(navController, viewModel, listOf(UserRole.SYNOD_ADMIN, UserRole.DIOCESE_ADMIN, UserRole.CHURCH_ADMIN)) {
+                IncomeScreen(viewModel, onAddIncome = { navController.navigate(Screen.AddIncome.route) }, onBack = { navController.popBackStack() })
+            }
+        }
+        composable(Screen.AddIncome.route) {
+            ProtectedRoute(navController, viewModel, listOf(UserRole.SYNOD_ADMIN, UserRole.DIOCESE_ADMIN, UserRole.CHURCH_ADMIN)) {
+                RecordIncomeScreen(viewModel, onBack = { navController.popBackStack() })
+            }
+        }
+        composable(Screen.Expense.route) {
+            ProtectedRoute(navController, viewModel, listOf(UserRole.SYNOD_ADMIN, UserRole.DIOCESE_ADMIN, UserRole.CHURCH_ADMIN)) {
+                ExpenseScreen(viewModel, onAddExpense = { navController.navigate(Screen.AddExpense.route) }, onBack = { navController.popBackStack() })
+            }
+        }
+        composable(Screen.AddExpense.route) {
+            ProtectedRoute(navController, viewModel, listOf(UserRole.SYNOD_ADMIN, UserRole.DIOCESE_ADMIN, UserRole.CHURCH_ADMIN)) {
+                RecordExpenseScreen(viewModel, onBack = { navController.popBackStack() })
+            }
+        }
+        composable(Screen.Transactions.route) {
+            ProtectedRoute(navController, viewModel, listOf(UserRole.SYNOD_ADMIN, UserRole.DIOCESE_ADMIN, UserRole.CHURCH_ADMIN)) {
+                TransactionsListScreen(viewModel, onBack = { navController.popBackStack() })
+            }
+        }
+        composable(Screen.Approvals.route) {
+            ProtectedRoute(navController, viewModel, listOf(UserRole.SYNOD_ADMIN, UserRole.DIOCESE_ADMIN, UserRole.CHURCH_ADMIN)) {
+                ApprovalsScreen(viewModel, onBack = { navController.popBackStack() }, onNavigate = { navController.navigate(it) })
+            }
+        }
         composable(Screen.Settings.route) { SettingsScreen(viewModel, onBack = { navController.popBackStack() }, onNavigate = { navController.navigate(it) }) }
         composable(Screen.Language.route) { LanguageScreen(viewModel, onBack = { navController.popBackStack() }) }
         composable(Screen.Profile.route) { ProfileScreen(viewModel, onBack = { navController.popBackStack() }) }
         composable(Screen.Hierarchy.route) { 
-            HierarchyTreeViewScreen(viewModel, onBack = { navController.popBackStack() }, onNavigate = { navController.navigate(it) }) 
+            ProtectedRoute(navController, viewModel, listOf(UserRole.SYNOD_ADMIN, UserRole.DIOCESE_ADMIN)) {
+                HierarchyTreeViewScreen(viewModel, onBack = { navController.popBackStack() }, onNavigate = { navController.navigate(it) })
+            }
         }
         composable(Screen.OrgManagement.route) {
-            OrganizationManagementScreen(
-                viewModel = viewModel,
-                onBack = { navController.popBackStack() },
-                onAddClick = { type -> navController.navigate(Screen.AddOrganization.createRoute(type ?: "Church", 0L)) },
-                onEditClick = { type, id -> navController.navigate(Screen.AddOrganization.createRoute(type, id)) }
-            )
+            ProtectedRoute(navController, viewModel, listOf(UserRole.SYNOD_ADMIN, UserRole.DIOCESE_ADMIN)) {
+                OrganizationManagementScreen(
+                    viewModel = viewModel,
+                    onBack = { navController.popBackStack() },
+                    onAddClick = { type -> navController.navigate(Screen.AddOrganization.createRoute(type ?: "Church", 0L)) },
+                    onEditClick = { type, id -> navController.navigate(Screen.AddOrganization.createRoute(type, id)) }
+                )
+            }
         }
         composable(
             route = Screen.Notifications.route,
@@ -208,12 +236,14 @@ fun NavGraph(
         composable(Screen.AddOrganization.route) { backStackEntry ->
             val type = backStackEntry.arguments?.getString("type") ?: "Church"
             val parentId = backStackEntry.arguments?.getString("parentId")?.toLongOrNull() ?: 0L
-            AddOrganizationScreen(
-                viewModel = viewModel,
-                initialType = type,
-                orgId = if (parentId > 0L) parentId else null,
-                onBack = { navController.popBackStack() }
-            )
+            ProtectedRoute(navController, viewModel, listOf(UserRole.SYNOD_ADMIN, UserRole.DIOCESE_ADMIN)) {
+                AddOrganizationScreen(
+                    viewModel = viewModel,
+                    initialType = type,
+                    orgId = if (parentId > 0L) parentId else null,
+                    onBack = { navController.popBackStack() }
+                )
+            }
         }
         composable(Screen.GlobalPayment.route) { GlobalPaymentScreen(viewModel, onBack = { navController.popBackStack() }) }
         composable(Screen.Receipt.route) { backStackEntry ->
@@ -246,9 +276,9 @@ fun NavGraph(
     }
 }
 
-private fun getDashboardRouteForRoleString(role: String): String = when (role) {
+private fun getDashboardRouteForRoleString(role: String): String = when (role.lowercase()) {
     "synod_admin" -> Screen.SynodDashboard.route
-    "diocese_admin" -> "diocese_dashboard" // This will match the template with default id
+    "diocese_admin" -> "diocese_dashboard"
     "church_admin" -> Screen.ChurchDashboard.route
     else -> Screen.Dashboard.route
 }

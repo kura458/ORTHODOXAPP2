@@ -73,16 +73,16 @@ fun ApprovalsScreen(viewModel: FinancialViewModel, onBack: () -> Unit, onNavigat
             }
 
             if (selectedTab == 0) {
-                PendingIncomeList(pendingIncome, onApprove = { viewModel.approveIncome(it) })
+                PendingIncomeList(pendingIncome, onApprove = { viewModel.approveIncome(it) }, onReject = { viewModel.rejectIncome(it) })
             } else {
-                PendingExpenseList(pendingExpenses, onApprove = { viewModel.approveExpense(it) })
+                PendingExpenseList(pendingExpenses, onApprove = { viewModel.approveExpense(it) }, onReject = { viewModel.rejectExpense(it) })
             }
         }
     }
 }
 
 @Composable
-fun PendingIncomeList(items: List<Income>, onApprove: (Long) -> Unit) {
+fun PendingIncomeList(items: List<Income>, onApprove: (Long) -> Unit, onReject: (Long) -> Unit) {
     if (items.isEmpty()) {
         EmptyState("No pending income records.")
     } else {
@@ -94,7 +94,7 @@ fun PendingIncomeList(items: List<Income>, onApprove: (Long) -> Unit) {
                     category = income.category ?: "Tithe",
                     date = java.text.SimpleDateFormat("MMM dd, yyyy", java.util.Locale.getDefault()).format(income.date),
                     onApprove = { onApprove(income.id) },
-                    onReject = { /* Implement Reject */ },
+                    onReject = { onReject(income.id) },
                     color = SuccessGreen
                 )
             }
@@ -103,7 +103,7 @@ fun PendingIncomeList(items: List<Income>, onApprove: (Long) -> Unit) {
 }
 
 @Composable
-fun PendingExpenseList(items: List<Expense>, onApprove: (Long) -> Unit) {
+fun PendingExpenseList(items: List<Expense>, onApprove: (Long) -> Unit, onReject: (Long) -> Unit) {
     if (items.isEmpty()) {
         EmptyState("No pending expense requests.")
     } else {
@@ -115,7 +115,7 @@ fun PendingExpenseList(items: List<Expense>, onApprove: (Long) -> Unit) {
                     category = expense.category,
                     date = java.text.SimpleDateFormat("MMM dd, yyyy", java.util.Locale.getDefault()).format(expense.date),
                     onApprove = { onApprove(expense.id) },
-                    onReject = { /* Implement Reject */ },
+                    onReject = { onReject(expense.id) },
                     color = ErrorRed
                 )
             }
