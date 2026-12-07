@@ -10,13 +10,11 @@ As one of the world's oldest Christian institutions, the EOTC manages a vast net
 
 ## 👥 Group 4 — Equal 3-Member Student Contribution Table
 
-| Student Name | Student ID | Work Allocation (%) | Module Responsibility | GitHub Fork Repository | Active Branch |
+| Student Name / Username | Student ID | Work Allocation (%) | Module Responsibility | GitHub Fork Repository | Active Branch |
 | :--- | :--- | :---: | :--- | :--- | :--- |
-| **Member 1** | `ID/XXXX/15` | **33.3%** | Core System Architecture, JWT Auth, 4-Tier RBAC & Security Guards | [Member1/ORTHODOXAPP2](https://github.com/malfiya1212/ORTHODOXAPP2) | `feature/member1-rbac-auth` |
-| **Member 2** | `ID/XXXX/15` | **33.3%** | Financial Ledger (Income/Expense), Multi-Stage Approvals & Offline Room Sync Queue | [Member2/ORTHODOXAPP2](https://github.com/malfiya1212/ORTHODOXAPP2) | `feature/member2-ledger-sync` |
-| **Member 3** | `ID/XXXX/15` | **33.3%** | Digitized *Chure* Mutual Aid, SignalR Live Hub & Multilingual Localization Engine | [Member3/ORTHODOXAPP2](https://github.com/malfiya1212/ORTHODOXAPP2) | `feature/member3-chure-localization` |
-
-> *Note: Please replace Student Names, IDs, and Fork URLs with your group's actual details before final submission.*
+| **Member 1 (kura458)** | `ID/XXXX/15` | **33.3%** | Core System Architecture, JWT Auth, 4-Tier RBAC & Security Guards | [kura458/ORTHODOXAPP2](https://github.com/kura458/ORTHODOXAPP2) | `feature/member1-rbac-auth` |
+| **Member 2 (biniyamagegnehu)** | `ID/XXXX/15` | **33.3%** | Financial Ledger (Income/Expense), Multi-Currency Rate Engine & Offline Sync Queue | [biniyamagegnehu/ORTHODOXAPP2](https://github.com/biniyamagegnehu/ORTHODOXAPP2) | `feature/member2-ledger-sync` |
+| **Member 3 (Ruhama27)** | `ID/XXXX/15` | **33.3%** | Digitized *Chure* Mutual Aid, SignalR Live Hub & Multilingual Localization Engine | [Ruhama27/ORTHODOXAPP2](https://github.com/Ruhama27/ORTHODOXAPP2) | `feature/member3-chure-localization` |
 
 ---
 
@@ -30,9 +28,9 @@ Group 4 adheres strictly to the lecturer's mandatory Git branching workflow:
    │ (Pull Request after Testing)
   develop (Ongoing Integration Branch)
    ▲
-   ├─────── feature/member1-rbac-auth (Member 1 - 33.3%)
-   ├─────── feature/member2-ledger-sync (Member 2 - 33.3%)
-   └─────── feature/member3-chure-localization (Member 3 - 33.3%)
+   ├─────── feature/member1-rbac-auth (kura458 - 33.3%)
+   ├─────── feature/member2-ledger-sync (biniyamagegnehu - 33.3%)
+   └─────── feature/member3-chure-localization (Ruhama27 - 33.3%)
 ```
 
 1. **`main`**: Contains stable release code.
@@ -40,6 +38,7 @@ Group 4 adheres strictly to the lecturer's mandatory Git branching workflow:
 3. **`feature/*`**: Branch created from `develop` for assigned member tasks.
 4. **Pull Requests (PR)**: All feature branches target `develop` via PRs, requiring code review and conflict resolution before merging.
 5. **GitHub Issues**: Enabled on the repository for sprint tracking, issue discussion, and progress checks.
+6. **Instructor Collaborators**: `@DbuWo1919` and `@esti-tech` added as repository collaborators for guidance and progress reviews.
 
 ---
 
@@ -49,10 +48,10 @@ Group 4 follows an **Agile methodology** with regular code reviews every 3–4 d
 
 ```mermaid
 graph LR
-    Sprint1["Sprint 1 (Days 1-4)<br/>RBAC & Database Audit<br/>(Member 1 Lead)"] --> Check1["Progress Check 1"]
-    Check1 --> Sprint2["Sprint 2 (Days 5-8)<br/>Ledger, Approvals & Offline Sync<br/>(Member 2 Lead)"]
+    Sprint1["Sprint 1 (Days 1-4)<br/>RBAC & Database Audit<br/>(kura458 Lead)"] --> Check1["Progress Check 1"]
+    Check1 --> Sprint2["Sprint 2 (Days 5-8)<br/>Ledger, Approvals & Offline Sync<br/>(biniyamagegnehu Lead)"]
     Sprint2 --> Check2["Progress Check 2"]
-    Check2 --> Sprint3["Sprint 3 (Days 9-12)<br/>Chure Module & Multilingual Engine<br/>(Member 3 Lead)"]
+    Check2 --> Sprint3["Sprint 3 (Days 9-12)<br/>Chure Module & Multilingual Engine<br/>(Ruhama27 Lead)"]
     Sprint3 --> Check3["Progress Check 3"]
     Check3 --> Sprint4["Sprint 4 (Days 13-15)<br/>Testing, Video Demo & Release<br/>(Equal Team Effort)"]
 ```
@@ -103,7 +102,7 @@ A pre-compiled release version of the application is available for evaluation:
 ### Setup & Execution
 1. **Clone/Fork the Repository**:
    ```bash
-   git clone https://github.com/malfiya1212/ORTHODOXAPP2.git
+   git clone https://github.com/kura458/ORTHODOXAPP2.git
    ```
 2. **Open in Android Studio**:
    - File -> Open -> Select project directory.
