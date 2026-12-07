@@ -1,131 +1,82 @@
-# GROUP 4 — 3-MEMBER AGILE WORKFLOW & LECTURE COMPLIANCE GUIDE
+# GROUP 4 — EQUAL 3-MEMBER AGILE WORKFLOW & LECTURE COMPLIANCE GUIDE
 
 ---
 
-## 📌 Official Lecture Directives & Compliance Strategy
+## 📌 Official Lecture Directives & Equal Contribution Compliance
 
-This document defines Group 4's adherence to the lecturer's mandatory directives:
+This document defines **Group 4's Equal 33.3% Contribution Model**, strictly adhering to the lecturer's directive for fair, balanced, and proportional team contributions:
 
-1. **Code Maintenance & Product Sustainability Over Bloat**:
-   - Focus strictly on improving, refactoring, and maintaining the existing **ORTHODOXAPP2** codebase.
+1. **Equal 33.3% Work Distribution Across All 3 Members**:
+   - **Member 1 (33.3% Allocation)**: Core System Architecture, JWT Auth, 4-Tier RBAC Navigation Guards & Security Manager.
+   - **Member 2 (33.3% Allocation)**: Financial Ledger (Income/Expense), Multi-Currency Rate Engine, Multi-Stage Approvals & Offline Room Sync Queue.
+   - **Member 3 (33.3% Allocation)**: Digitized *Chure* Mutual Aid Subsystem, SignalR Live Hub & Multilingual Localization Engine (15+ Languages).
+
+2. **Code Maintenance & Sustainability Over Bloat**:
+   - Focus strictly on improving, refactoring, and maintaining existing codebase assets in **ORTHODOXAPP2**.
    - Avoid creating synthetic, bloated, or redundant code generation.
-2. **Standard Git Branching & PR Workflow (`main` → `develop` → `feature/*`)**:
+
+3. **Standard Git Branching & PR Workflow (`main` → `develop` → `feature/*`)**:
    - `main`: Production-ready, stable codebase.
    - `develop`: Integration branch for ongoing development and PR merges.
    - `feature/*`: Individual feature branches created from `develop`.
    - All merges to `develop` require Pull Request (PR) review, testing, and conflict resolution by the assigned student.
-   - Tested `develop` branch is merged into `main` prior to release.
-3. **GitHub Issues Enabled**:
+
+4. **GitHub Issues Enabled**:
    - GitHub Issues enabled on the repository for task coordination, bug tracking, code reviews, and lecturer communication.
-4. **3-Member Work Allocation (75% / 12.5% / 12.5%)**:
-   - **Member 1 (Lead — 75%)**: Core System Architecture, RBAC, Financial Ledger, Approvals, Offline Sync Queue, SignalR Live Hub.
-   - **Member 2 (12.5%)**: Digitized *Chure* Mutual Aid Subsystem.
-   - **Member 3 (12.5%)**: Multilingual Localization Engine (15+ Languages) & Video Demo Recording.
 
 ---
 
-## 1. Official Git Branching & Pull Request (PR) Workflow
+## 1. Equal 3-Member Work Allocation & GitHub Contribution Matrix
 
 ```mermaid
-gitGraph
-   commit id: "v1.0-initial"
-   branch develop
-   checkout develop
-   commit id: "develop-init"
-   branch feature/core-system-lead
-   checkout feature/core-system-lead
-   commit id: "feat-lead-day1"
-   commit id: "feat-lead-day2"
-   checkout develop
-   merge feature/core-system-lead id: "PR #1 Merged"
-   branch feature/chure-mutual-aid
-   checkout feature/chure-mutual-aid
-   commit id: "feat-chure-day6"
-   checkout develop
-   merge feature/chure-mutual-aid id: "PR #2 Merged"
-   checkout main
-   merge develop id: "v1.0-release"
+pie title Group 4 Equal Work Allocation (33.3% Each)
+    "Member 1 (Architecture, Auth, 4-Tier RBAC Security)" : 33.3
+    "Member 2 (Financial Ledger, Approvals, Offline Sync)" : 33.3
+    "Member 3 (Digitized Chure, SignalR Hub, Localization)" : 33.3
 ```
 
-### **Step-by-Step Git Commands for Team Members**
-
-#### **Phase A: Initial Repository & Branch Setup**
-```bash
-# 1. Ensure you are on main and up to date
-git checkout main
-git pull origin main
-
-# 2. Create the develop branch from main (if not already created)
-git checkout -b develop
-git push -u origin develop
-```
-
-#### **Phase B: Daily Feature Branching & PR Execution**
-```bash
-# 1. Switch to develop and get latest changes
-git checkout develop
-git pull origin develop
-
-# 2. Create your assigned feature branch from develop
-# Member 1 (Lead):
-git checkout -b feature/core-system-lead
-
-# Member 2:
-# git checkout -b feature/chure-mutual-aid
-
-# Member 3:
-# git checkout -b feature/localization-demo
-
-# 3. Work on existing code improvements, then commit
-git add .
-git commit -m "refactor(lead): improve Room sync queue error handling and logging"
-
-# 4. Push feature branch to GitHub
-git push -u origin feature/core-system-lead
-
-# 5. Open GitHub -> Create Pull Request (PR) targeting 'develop'
-# 6. Review code, resolve any merge conflicts, then merge PR into 'develop'
-```
-
-#### **Phase C: Merging 'develop' into 'main' for Release**
-```bash
-# Once develop has been reviewed and tested:
-git checkout main
-git merge develop
-git push origin main
-```
-
----
-
-## 2. GitHub Issues & Communication Strategy
-
-### **Enabling & Using GitHub Issues**
-1. **Enable Issues**: Go to GitHub Repository -> **Settings** -> Features -> Check **[x] Issues**.
-2. **Issue Categorization**:
-   - `[Task]`: Track 3-4 day sprint milestones (e.g., `#1 Day 1-4 Database & RBAC Audit`).
-   - `[Refactor]`: Refactoring existing codebase assets without bloat.
-   - `[Bug]`: Tracking edge cases, offline sync bugs, or null pointer fixes.
-   - `[Lecturer Review]`: Tagging progress checks for lecturer inspection every 3-4 days.
-
----
-
-## 3. Work Breakdown Matrix (3 Members)
-
-| Member | Work % | Assigned Modules | Target Git Commits & PRs |
+| Member | Work % | Assigned Modules & Code Artifacts | Target Git Commits & PRs |
 | :--- | :---: | :--- | :--- |
-| **Member 1 (Lead)** | **75%** | Core Architecture, 4-Tier RBAC, Financial Ledger, Approvals, Offline Room Sync (`SyncManager.kt`), SignalR Live Hub (`SignalRManager.kt`) | **15–20 Commits / 4 PRs** to `develop` |
-| **Member 2** | **12.5%** | Digitized *Chure* Group Setup & Rotation Payouts (`ChureScreen.kt`) | **4–6 Commits / 2 PRs** to `develop` |
-| **Member 3** | **12.5%** | Multilingual String Resolution (`Localization.kt`) & 5-Min Video Demo Recording | **4–6 Commits / 2 PRs** to `develop` |
+| **Member 1** | **33.3%** | - System Architecture & Room/EF Core Schemas (`Entities.kt`, `AppDbContext.cs`)<br/>- 4-Tier RBAC & Security Guards (`ProtectedRoute.kt`, `NavGraph.kt`, `SecurityManager.kt`) | **7–10 Commits / 2 PRs** to `develop` |
+| **Member 2** | **33.3%** | - Income & Expense Ledger (`RecordIncomeScreen.kt`, `RecordExpenseScreen.kt`)<br/>- Multi-Currency Conversion Engine (`ExchangeRateApiService.kt`)<br/>- Multi-Stage Financial Approvals (`ApprovalsScreen.kt`)<br/>- Offline Room Sync Queue & Background Service (`SyncManager.kt`, `FinancialSyncService.kt`) | **7–10 Commits / 2 PRs** to `develop` |
+| **Member 3** | **33.3%** | - Digitized *Chure* Group Setup & Rotation Payout Engine (`AddChureGroupScreen.kt`, `ChureScreen.kt`)<br/>- SignalR Live Dashboard Hub Connection (`SignalRManager.kt`, `LiveDashboardHub.cs`)<br/>- Multilingual Engine for 15+ Ethiopian Languages (`LanguageScreen.kt`, `Localization.kt`) | **7–10 Commits / 2 PRs** to `develop` |
 
 ---
 
-## 4. 5-Minute Video Demonstration Script
+## 2. Equal Agile Sprint Schedule (Days 1 – 15)
 
-- **0:00 - 0:30**: Introduction of Group 4 members (3-member team) & project mission.
-- **0:30 - 1:30**: **Member 1 (Lead)** demonstrates Synod vs Parish login, 4-tier RBAC, income/expense entry, and multi-stage expense approvals.
-- **1:30 - 2:30**: **Member 2** demonstrates digitized *Chure* mutual aid group, member contribution entries, and rotation payout calculations.
-- **2:30 - 3:30**: **Member 1 (Lead)** demonstrates offline Room SQLite transaction entry, network re-connection, and background sync queue.
-- **3:30 - 5:00**: **Member 3** demonstrates real-time SignalR live dashboard updates, 15+ Ethiopian language UI switching, and final release summary.
+| Sprint Cycle | Focus & Member Ownership | Deliverables & Progress Check Points |
+| :--- | :--- | :--- |
+| **Sprint 1 (Days 1–4)** | **Architecture, RBAC & Security**<br/>*(Member 1 Lead)* | - Audit Room & EF DB Schemas (`Entities.kt`).<br/>- Test 4-tier RBAC login routing for Synod, Diocese, Parish, Member.<br/>- **Progress Check 1**: Code review on RBAC & DB seeds. |
+| **Sprint 2 (Days 5–8)** | **Ledger, Approvals & Offline Sync**<br/>*(Member 2 Lead)* | - Income & Expense entry with multi-currency conversion.<br/>- Approve and Reject actions in `ApprovalsScreen.kt`.<br/>- Offline Room SQLite caching & sync queue test.<br/>- **Progress Check 2**: Code review on financial workflows & sync. |
+| **Sprint 3 (Days 9–12)** | **Chure, SignalR Hub & Localization**<br/>*(Member 3 Lead)* | - Digitized *Chure* group creation, payments, and rotation payouts.<br/>- SignalR WebSockets live hub integration.<br/>- 15+ Ethiopian native languages string resolution.<br/>- **Progress Check 3**: Code review on *Chure* & multilingual UI. |
+| **Sprint 4 (Days 13–15)** | **Integration, Video Demo & Release**<br/>*(Equal Team Effort)* | - Complete system testing and performance optimization.<br/>- Equal 3-member recording of 5-minute video demonstration.<br/>- Finalize release APK (`app-release.apk`) & presentation deck.<br/>- **Final Defense**: Presentation & live project demo. |
 
 ---
-*Group 4 — Official Agile & Lecture Compliance Guide for ORTHODOXAPP2.*
+
+## 3. GitHub Repository Branching Strategy
+
+1. **`main` Branch**: Stable production release.
+2. **`develop` Branch**: Shared integration branch for 3–4 day progress check code reviews.
+3. **3 Equal Feature Branches**:
+   - `feature/member1-rbac-auth` (Member 1)
+   - `feature/member2-ledger-sync` (Member 2)
+   - `feature/member3-chure-localization` (Member 3)
+
+---
+
+## 4. Equal 5-Minute Video Demonstration Script (1.5 Mins Per Member)
+
+- **0:00 - 0:30 (Team Introduction)**:
+  - Joint introduction of Group 4 members (3-member team with **equal 33.3% contribution**) and project mission.
+- **0:30 - 1:50 (Member 1 — Architecture & RBAC)**:
+  - Demonstrates Synod vs Diocese vs Parish vs Member logins, 4-tier RBAC navigation guards, and security permission checks.
+- **1:50 - 3:10 (Member 2 — Financial Ledger & Offline Sync)**:
+  - Demonstrates foreign currency income entry (USD → ETB), multi-tier expense approvals, offline Room transaction entry, and automatic background sync.
+- **3:10 - 4:30 (Member 3 — Chure Mutual Aid & Live Hub)**:
+  - Demonstrates digitized *Chure* group setup, member contribution tracking, rotation payout calculations, SignalR live hub updates, and 15+ Ethiopian language UI switching.
+- **4:30 - 5:00 (Conclusion)**:
+  - Joint conclusion, final release summary, and Q&A readiness.
+
+---
+*Group 4 — Equal 3-Member Agile & Lecture Compliance Guide for ORTHODOXAPP2.*

@@ -8,13 +8,15 @@ As one of the world's oldest Christian institutions, the EOTC manages a vast net
 
 ---
 
-## 👥 Group 4 — 3-Member Student Index & Work Allocation Table
+## 👥 Group 4 — Equal 3-Member Student Contribution Table
 
 | Student Name | Student ID | Work Allocation (%) | Module Responsibility | GitHub Fork Repository | Active Branch |
 | :--- | :--- | :---: | :--- | :--- | :--- |
-| **Member 1 (Lead)** | `ID/XXXX/15` | **75%** | Core Architecture, RBAC, Financial Ledger, Approvals, Offline Sync & SignalR Hub | [Member1/ORTHODOXAPP2](https://github.com/malfiya1212/ORTHODOXAPP2) | `feature/core-system-lead` |
-| **Member 2** | `ID/XXXX/15` | **12.5%** | Digitized *Chure* Mutual Aid & Payout Management | [Member2/ORTHODOXAPP2](https://github.com/malfiya1212/ORTHODOXAPP2) | `feature/chure-mutual-aid` |
-| **Member 3** | `ID/XXXX/15` | **12.5%** | Multilingual Localization (15+ Languages) & Video Demo | [Member3/ORTHODOXAPP2](https://github.com/malfiya1212/ORTHODOXAPP2) | `feature/localization-demo` |
+| **Member 1** | `ID/XXXX/15` | **33.3%** | Core System Architecture, JWT Auth, 4-Tier RBAC & Security Guards | [Member1/ORTHODOXAPP2](https://github.com/malfiya1212/ORTHODOXAPP2) | `feature/member1-rbac-auth` |
+| **Member 2** | `ID/XXXX/15` | **33.3%** | Financial Ledger (Income/Expense), Multi-Stage Approvals & Offline Room Sync Queue | [Member2/ORTHODOXAPP2](https://github.com/malfiya1212/ORTHODOXAPP2) | `feature/member2-ledger-sync` |
+| **Member 3** | `ID/XXXX/15` | **33.3%** | Digitized *Chure* Mutual Aid, SignalR Live Hub & Multilingual Localization Engine | [Member3/ORTHODOXAPP2](https://github.com/malfiya1212/ORTHODOXAPP2) | `feature/member3-chure-localization` |
+
+> *Note: Please replace Student Names, IDs, and Fork URLs with your group's actual details before final submission.*
 
 ---
 
@@ -28,9 +30,9 @@ Group 4 adheres strictly to the lecturer's mandatory Git branching workflow:
    │ (Pull Request after Testing)
   develop (Ongoing Integration Branch)
    ▲
-   ├─────── feature/core-system-lead (Member 1 - 75% Lead)
-   ├─────── feature/chure-mutual-aid (Member 2 - 12.5%)
-   └─────── feature/localization-demo (Member 3 - 12.5%)
+   ├─────── feature/member1-rbac-auth (Member 1 - 33.3%)
+   ├─────── feature/member2-ledger-sync (Member 2 - 33.3%)
+   └─────── feature/member3-chure-localization (Member 3 - 33.3%)
 ```
 
 1. **`main`**: Contains stable release code.
@@ -43,16 +45,16 @@ Group 4 adheres strictly to the lecturer's mandatory Git branching workflow:
 
 ## 🔄 Agile Development & 3-4 Day Sprint Cycles
 
-Group 4 follows an **Agile methodology** with regular code reviews every 3–4 days across the 3 team members:
+Group 4 follows an **Agile methodology** with regular code reviews every 3–4 days across all 3 team members:
 
 ```mermaid
 graph LR
     Sprint1["Sprint 1 (Days 1-4)<br/>RBAC & Database Audit<br/>(Member 1 Lead)"] --> Check1["Progress Check 1"]
-    Check1 --> Sprint2["Sprint 2 (Days 5-8)<br/>Ledger, Approvals & Chure<br/>(Members 1 & 2)"]
+    Check1 --> Sprint2["Sprint 2 (Days 5-8)<br/>Ledger, Approvals & Offline Sync<br/>(Member 2 Lead)"]
     Sprint2 --> Check2["Progress Check 2"]
-    Check2 --> Sprint3["Sprint 3 (Days 9-12)<br/>Offline Sync & Localization<br/>(Members 1 & 3)"]
+    Check2 --> Sprint3["Sprint 3 (Days 9-12)<br/>Chure Module & Multilingual Engine<br/>(Member 3 Lead)"]
     Sprint3 --> Check3["Progress Check 3"]
-    Check3 --> Sprint4["Sprint 4 (Days 13-15)<br/>Testing, Video Demo & Release<br/>(All 3 Members)"]
+    Check3 --> Sprint4["Sprint 4 (Days 13-15)<br/>Testing, Video Demo & Release<br/>(Equal Team Effort)"]
 ```
 
 ---
@@ -80,7 +82,7 @@ graph LR
 
 ## 📹 Video Demonstration & Running Project Guidelines
 
-- **Video Demo**: A full video walkthrough demonstrating the running app, user logins across all 4 roles, offline transactions, and real-time dashboard updates.
+- **Video Demo**: A full video walkthrough demonstrating the running app with equal participation from all 3 members.
 - **Location**: [`demo/project_demo_video.mp4`](demo/project_demo_video.mp4) *(or linked via YouTube/Drive in submission)*.
 
 ---

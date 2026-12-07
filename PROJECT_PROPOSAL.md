@@ -149,15 +149,15 @@ To design, implement, and deploy an upgraded, enterprise-grade, offline-first Fi
 
 ---
 
-## **7. Team Composition & Work Allocation (3-Member Model)**
+## **7. Team Composition & Equal Work Allocation (33.3% Each)**
 
-To ensure successful delivery within the accelerated timeline, Group 4 operates under a **3-Member Structure** with a clear 75% / 25% responsibility matrix:
+In compliance with course requirements for fair, balanced, and proportional student contributions, Group 4 operates under an **Equal 3-Member Contribution Model (33.3% Work Allocation per Student)**:
 
-| Team Member | Role & Work Allocation | Scope of Responsibility |
+| Team Member | Work Allocation | Scope of Module Responsibility |
 | :--- | :---: | :--- |
-| **Member 1 (Lead)** | **Lead Developer (75%)** | Core System Architecture, Room SQLite Schemas, .NET Web API Controllers, 4-Tier RBAC, Income/Expense Ledger, Multi-Stage Approvals, Offline Sync Queue & SignalR Live Hub. |
-| **Member 2** | **Feature Developer (12.5%)** | Digitized *Chure* Mutual Aid Group Subsystem, Member Contribution Tracking & Payout Rotations. |
-| **Member 3** | **Feature Developer & QA (12.5%)** | Multilingual Localization Engine (15+ Languages), Documentation, README maintenance & 5-minute Video Demo Recording. |
+| **Member 1** | **33.3%** | Core System Architecture, Room/EF Core Schemas, JWT Auth, 4-Tier RBAC & Navigation Security Guards (`ProtectedRoute.kt`, `NavGraph.kt`). |
+| **Member 2** | **33.3%** | Financial Ledger (Income/Expense), Multi-Currency Rate Engine, Multi-Stage Approvals & Offline Room Sync Queue (`RecordIncomeScreen.kt`, `ApprovalsScreen.kt`, `SyncManager.kt`). |
+| **Member 3** | **33.3%** | Digitized *Chure* Mutual Aid Subsystem, SignalR Live Dashboard Hub & Multilingual Localization Engine (`ChureScreen.kt`, `SignalRManager.kt`, `LanguageScreen.kt`). |
 
 ---
 
