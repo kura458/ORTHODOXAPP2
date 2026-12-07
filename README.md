@@ -8,6 +8,28 @@ As one of the world's oldest Christian institutions, the EOTC manages a vast net
 
 ---
 
+## 📁 Project Documentation (`docs/`)
+
+All project documentation has been organized into dedicated subdirectories within the [`docs/`](docs/) folder per instructor guidelines:
+
+- 📑 **Project Management**: [`docs/project-management/`](docs/project-management/)
+  - [`15_DAY_ACCELERATED_PLAN.md`](docs/project-management/15_DAY_ACCELERATED_PLAN.md)
+  - [`GROUP_AGILE_WORKFLOW.md`](docs/project-management/GROUP_AGILE_WORKFLOW.md)
+  - [`PROJECT_PROPOSAL.md`](docs/project-management/PROJECT_PROPOSAL.md)
+- 🏗️ **Architecture**: [`docs/architecture/`](docs/architecture/)
+  - [`SYSTEM_ARCHITECTURE.md`](docs/architecture/SYSTEM_ARCHITECTURE.md)
+- ⚙️ **Setup & Installation**: [`docs/setup/`](docs/setup/)
+  - [`SETUP_AND_RUN_GUIDE.md`](docs/setup/SETUP_AND_RUN_GUIDE.md)
+- 🔐 **Technical & Security**: [`docs/technical/`](docs/technical/)
+  - [`SECURITY_AND_RBAC_POLICY.md`](docs/technical/SECURITY_AND_RBAC_POLICY.md)
+- ✨ **Features & Modules**: [`docs/features/`](docs/features/)
+  - [`MODULES_OVERVIEW.md`](docs/features/MODULES_OVERVIEW.md)
+- ✅ **Quality & Testing**: [`docs/quality/`](docs/quality/)
+  - [`TESTING_AND_ACCEPTANCE_PLAN.md`](docs/quality/TESTING_AND_ACCEPTANCE_PLAN.md)
+- 📸 **Media & Screenshots**: [`image/`](image/)
+
+---
+
 ## 👥 Group 4 — Equal 3-Member Student Contribution Table
 
 | Student Name / Username | Student ID | Work Allocation (%) | Module Responsibility | GitHub Fork Repository | Active Branch |
