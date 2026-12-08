@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">
+<head>
+<meta charset="utf-8">
+<title>GROUP 4 — PRESENTATION & DEFENSE MASTERY GUIDE</title>
+<style>
+    body { font-family: 'Segoe UI', Calibri, Arial, sans-serif; margin: 30px; line-height: 1.6; color: #1a1a1a; }
+    h1 { color: #0f2c59; border-bottom: 3px solid #dab800; padding-bottom: 8px; font-size: 24pt; text-align: center; }
+    h2 { color: #0f2c59; border-bottom: 2px solid #0f2c59; margin-top: 25px; font-size: 16pt; }
+    h3 { color: #8a6d0b; font-size: 13pt; margin-top: 15px; }
+    table { width: 100%; border-collapse: collapse; margin: 15px 0; }
+    th, td { border: 1px solid #cccccc; padding: 8px 12px; text-align: left; font-size: 10pt; }
+    th { background-color: #0f2c59; color: #ffffff; font-weight: bold; }
+    tr:nth-child(even) { background-color: #f8f9fa; }
+    .highlight-box { background-color: #f0f4f8; border-left: 5px solid #0f2c59; padding: 12px; margin: 15px 0; }
+    .speaker-box { background-color: #fffdf0; border-left: 5px solid #dab800; padding: 12px; margin: 12px 0; font-style: italic; }
+    .question { font-weight: bold; color: #0f2c59; font-size: 11pt; margin-top: 12px; }
+    .answer { background-color: #f9f9f9; border-left: 4px solid #28a745; padding: 10px 12px; margin-bottom: 12px; font-size: 10pt; }
+    .footer { text-align: center; margin-top: 40px; font-size: 9pt; color: #777777; border-top: 1px solid #dddddd; padding-top: 10px; }
+</style>
+</head>
+<body>
+
+<h1>GROUP 4 — PRESENTATION & DEFENSE MASTERY GUIDE</h1>
+<p style="text-align:center; font-weight:bold; color:#555;">Improvement of the Ethiopian Orthodox Tewahedo Church Financial Management System (ORTHODOXAPP2)</p>
+
+<div class="highlight-box">
+    <strong>Document Purpose:</strong> Complete end-to-end presentation script, architectural data flow map, file structure breakdown, and top 10 examiner Q&A answers for Group 4's project defense ready to open directly in Microsoft Word or Web Browser.
+</div>
+
+<h2>1. GROUP 4 STUDENT CONTRIBUTION TABLE (3 EQUAL MEMBERS)</h2>
+<table>
+    <thead>
+        <tr>
+            <th>Student Name / Username</th>
+            <th>ID Number</th>
+            <th>Work %</th>
+            <th>Assigned Module Responsibility</th>
+            <th>Active Branch</th>
+        </tr>
+    </thead>
+    <tbody>
+        <tr>
+            <td><strong>Member 1 (kura458)</strong></td>
+            <td>ID/XXXX/15</td>
+            <td><strong>33.3%</strong></td>
+            <td>Core System Architecture, JWT Auth, 4-Tier RBAC & Security Guards</td>
+            <td><code>feature/member1-rbac-auth</code></td>
+        </tr>
+        <tr>
+            <td><strong>Member 2 (biniyamagegnehu)</strong></td>
+            <td>ID/XXXX/15</td>
+            <td><strong>33.3%</strong></td>
+            <td>Financial Ledger (Income/Expense), Multi-Currency Rate Engine & Offline Sync Queue</td>
+            <td><code>feature/member2-ledger-sync</code></td>
+        </tr>
+        <tr>
+            <td><strong>Member 3 (Ruhama27)</strong></td>
+            <td>ID/XXXX/15</td>
+            <td><strong>33.3%</strong></td>
+            <td>Digitized <em>Chure</em> Mutual Aid, SignalR Live Hub & Multilingual Localization Engine</td>
+            <td><code>feature/member3-chure-localization</code></td>
+        </tr>
+    </tbody>
+</table>
+
+<h2>2. FOLDER & DIRECTORY STRUCTURE EXPLAINED (FROM SCRATCH)</h2>
+<p>The project consists of <strong>Two Main Software Applications</strong> working together in harmony:</p>
+<ul>
+    <li><strong>Android Mobile App (<code>app/</code>)</strong>: Written in <strong>Kotlin</strong> using <strong>Jetpack Compose UI</strong> and <strong>Room SQLite Database (v25)</strong>.</li>
+    <li><strong>Backend Server (<code>EOC-Finance-API/</code>)</strong>: Written in <strong>C# (.NET 8.0 Web API)</strong> using <strong>Entity Framework Core 8</strong>, <strong>SignalR WebSockets</strong>, and <strong>Microsoft SQL Server</strong>.</li>
+</ul>
+
+<table>
+    <thead>
+        <tr>
+            <th>Folder Path</th>
+            <th>Layer / Component</th>
+            <th>Key Files & Exact Role</th>
+        </tr>
+    </thead>
+    <tbody>
+        <tr>
+            <td><code>app/src/main/java/.../data/model/</code></td>
+            <td>Data Models</td>
+            <td><code>Entities.kt</code> — Defines 30+ Room SQLite database tables and <code>UserRole</code> enum (SYNOD_ADMIN, DIOCESE_ADMIN, CHURCH_ADMIN, MEMBER).</td>
+        </tr>
+        <tr>
+            <td><code>app/src/main/java/.../data/local/</code></td>
+            <td>Local Persistence</td>
+            <td><code>AppDatabase.kt</code> — Configures Room SQLite database schema version 25. Custom DAOs: <code>FinanceDao.kt</code>, <code>SyncDao.kt</code>.</td>
+        </tr>
+        <tr>
+            <td><code>app/src/main/java/.../data/network/</code></td>
+            <td>Networking</td>
+            <td><code>ApiService.kt</code>, <code>ExchangeRateApiService.kt</code> — Retrofit client interfaces for API calls and live foreign exchange rate conversions.</td>
+        </tr>
+        <tr>
+            <td><code>app/src/main/java/.../data/repository/</code></td>
+            <td>Repository & Sync</td>
+            <td><code>SyncManager.kt</code> — Offline-first background sync worker that polls <code>sync_queue</code> and pushes offline transactions to server.</td>
+        </tr>
+        <tr>
+            <td><code>app/src/main/java/.../security/</code></td>
+            <td>Security & WebSockets</td>
+            <td><code>SecurityManager.kt</code> (Permission engine), <code>SignalRManager.kt</code> (Live SignalR WebSockets client).</td>
+        </tr>
+        <tr>
+            <td><code>app/src/main/java/.../ui/</code></td>
+            <td>Presentation UI</td>
+            <td><code>NavGraph.kt</code>, <code>RecordIncomeScreen.kt</code>, <code>RecordExpenseScreen.kt</code>, <code>ApprovalsScreen.kt</code>, <code>ChureScreen.kt</code>, <code>LanguageScreen.kt</code>.</td>
+        </tr>
+        <tr>
+            <td><code>app/src/main/java/.../ui/components/</code></td>
+            <td>Security Guards</td>
+            <td><code>ProtectedRoute.kt</code> — Composable wrapper enforcing JWT token validity and role authorization before rendering screens.</td>
+        </tr>
+        <tr>
+            <td><code>app/src/main/java/.../util/</code></td>
+            <td>Localization & Utils</td>
+            <td><code>Localization.kt</code> — Multilingual engine supporting 15 Ethiopian native languages.</td>
+        </tr>
+        <tr>
+            <td><code>EOC-Finance-API/</code></td>
+            <td>.NET Web API Server</td>
+            <td><code>Program.cs</code>, <code>AppDbContext.cs</code>, <code>AuthService.cs</code>, <code>LiveDashboardHub.cs</code>, <code>SyncConflictService.cs</code>.</td>
+        </tr>
+    </tbody>
+</table>
+
+<h2>3. END-TO-END SYSTEM DATA FLOW</h2>
+<div class="highlight-box">
+    <strong>Data Flow Journey (e.g. Recording a $100 USD Donation):</strong><br>
+    <code>[RecordIncomeScreen.kt]</code> (User inputs $100 USD)<br>
+    ↓<br>
+    <code>[FinancialViewModel.kt]</code> (Calculates live ETB rate equivalent: ≈ 12,450.00 ETB)<br>
+    ↓<br>
+    <code>[FinanceRepository.kt]</code> (Writes transaction to local Room SQLite DB with <em>isSynced = 0</em> status)<br>
+    ↓<br>
+    <code>[sync_queue Table]</code> (Payload enqueued for background sync)<br>
+    ↓<br>
+    <code>[SyncManager.kt / FinancialSyncService.kt]</code> (Detects network connection, sends Retrofit HTTPS payload)<br>
+    ↓<br>
+    <code>[EOC-Finance-API Backend]</code> (Controllers → EF Core 8 → Microsoft SQL Server DB → SignalR Live Hub)<br>
+    ↓<br>
+    <code>[Live Dashboard Cards]</code> (SignalR broadcasts instant live update to Synod & Diocese dashboards!)
+</div>
+
+<h2>4. SLIDE-BY-SLIDE 5-MINUTE PRESENTATION SCRIPT</h2>
+
+<div class="speaker-box">
+    <h3>Slide 1: Title & Team Introduction (30 Seconds) — Speaker: kura458</h3>
+    "Good morning respected instructor and evaluators. We are Group 4, presenting our project: <strong>Improvement of the Ethiopian Orthodox Tewahedo Church Financial Management System (ORTHODOXAPP2)</strong>.<br>
+    Our team operates under an <strong>Equal 33.3% Contribution Model</strong>: kura458 leading Architecture & Security, biniyamagegnehu leading Financial Ledger & Sync, and Ruhama27 leading Chure Subsystem & Multilingual UI."
+</div>
+
+<div class="speaker-box">
+    <h3>Slide 2: Problem Statement & Mission (45 Seconds) — Speaker: kura458</h3>
+    "The Ethiopian Orthodox Tewahedo Church oversees thousands of dioceses and parishes globally. Legacy operations faced 4 critical bottlenecks:<br>
+    1. Paper ledgers prone to missing records and math errors.<br>
+    2. Lack of real-time financial visibility for Dioceses and the Holy Synod.<br>
+    3. Informal paper tracking for parish rotating savings groups (Chure).<br>
+    4. Cloud app crashes in rural parishes due to lack of internet.<br>
+    Our mission was to build an enterprise-grade, offline-first digital system ensuring 100% financial integrity."
+</div>
+
+<div class="speaker-box">
+    <h3>Slide 3: Architecture & 4-Tier Security (1 Minute) — Speaker: kura458</h3>
+    "Our system follows an <strong>Offline-First Hybrid Architecture</strong>:<br>
+    - <strong>Client</strong>: Android app built 100% with Jetpack Compose (Material 3), MVVM, and Room SQLite v25 database.<br>
+    - <strong>Backend</strong>: ASP.NET Core 8 Web API, Entity Framework Core, SQL Server, and SignalR WebSockets.<br>
+    - <strong>Security</strong>: We implemented a <strong>4-Tier Ecclesiastical RBAC</strong> (SYNOD_ADMIN, DIOCESE_ADMIN, CHURCH_ADMIN, MEMBER) protected by JWT bearer tokens and ProtectedRoute.kt guards."
+</div>
+
+<div class="speaker-box">
+    <h3>Slide 4: Financial Ledger, Approvals & Offline Sync (1.5 Minutes) — Speaker: biniyamagegnehu</h3>
+    "I will demonstrate our core financial features:<br>
+    1. <strong>Multi-Currency Conversion</strong>: When diaspora members donate in USD or EUR, our app automatically converts the amount to baseline ETB using live exchange rate APIs.<br>
+    2. <strong>Multi-Stage Approvals</strong>: High-value expenses enter a PENDING state and require formal sign-off in ApprovalsScreen.kt, supporting both Approve and Reject workflows.<br>
+    3. <strong>Offline Sync Queue</strong>: In rural churches without Wi-Fi, transactions save locally in Room SQLite. When reconnected, our background SyncManager automatically pushes queued items to the server."
+</div>
+
+<div class="speaker-box">
+    <h3>Slide 5: Digitized Chure, Real-Time Hub & Multilingual UI (1 Minute) — Speaker: Ruhama27</h3>
+    "I will demonstrate our community features:<br>
+    1. <strong>Digitized Chure</strong>: We digitized traditional parish rotating savings groups, automating member contribution ledgers and payout rotation calculations.<br>
+    2. <strong>SignalR Live WebSockets</strong>: Synod dashboards receive live real-time financial updates without requiring page refreshes.<br>
+    3. <strong>15+ Native Languages</strong>: Our app supports 15 Ethiopian languages (Amharic, Ge'ez, Afan Oromo, Tigrinya, etc.) for local accessibility."
+</div>
+
+<h2>5. TOP 10 EXAMINER DEFENSE QUESTIONS & WINNING ANSWERS</h2>
+
+<div class="question">Q1: Why did you choose Jetpack Compose instead of traditional XML layouts?</div>
+<div class="answer">
+    <strong>Winning Answer:</strong> Jetpack Compose is Google's modern declarative UI toolkit for Android. It eliminates XML parsing overhead, reduces boilerplate code by over 40%, speeds up UI rendering, and seamlessly integrates with Kotlin StateFlow for reactive UI updates.
+</div>
+
+<div class="question">Q2: How does your application handle offline transactions in rural Ethiopian parishes?</div>
+<div class="answer">
+    <strong>Winning Answer:</strong> We implemented an <strong>Offline-First Architecture</strong>. Transactions are written instantly to the local Android Room SQLite database with an <em>isSynced = 0</em> flag and queued in the <code>sync_queue</code> table. A background <code>FinancialSyncService</code> polls the queue and pushes payloads to the .NET Web API whenever network connectivity is restored.
+</div>
+
+<div class="question">Q3: What happens if there is a sync conflict between offline mobile data and server data?</div>
+<div class="answer">
+    <strong>Winning Answer:</strong> Our backend includes a dedicated <code>SyncConflictService.cs</code>. It checks transaction timestamps, reference numbers, and user IDs. If a duplicate entry or conflict is detected, the server applies a timestamp-reconciliation rule to ensure data integrity without overwriting records.
+</div>
+
+<div class="question">Q4: How is Role-Based Access Control (RBAC) enforced across the 4 ecclesiastical levels?</div>
+<div class="answer">
+    <strong>Winning Answer:</strong> We created <code>ProtectedRoute.kt</code> composable wrappers in Compose and <code>SecurityManager.kt</code>. When a user navigates to a screen, the system checks their stored JWT claims and role ID (SYNOD_ADMIN, DIOCESE_ADMIN, CHURCH_ADMIN, MEMBER). Unauthorized access attempts are intercepted and redirected.
+</div>
+
+<div class="question">Q5: How does foreign currency exchange rate conversion work?</div>
+<div class="answer">
+    <strong>Winning Answer:</strong> In <code>RecordIncomeScreen.kt</code>, we fetch live currency rates via <code>ExchangeRateApiService.kt</code>. When a user selects a currency like USD or EUR and enters an amount, the app calculates and displays the baseline ETB equivalent in real time, storing both the original currency amount and converted ETB amount in the database.
+</div>
+
+<div class="question">Q6: What is the Chure subsystem and why is it important?</div>
+<div class="answer">
+    <strong>Winning Answer:</strong> Chure (or Equb) is a traditional rotating savings and credit group operating within church communities. Previously managed on informal paper logs, our digitized Chure module automates member enrollments, contribution ledgers, rotation index calculations, and payout distribution scheduling.
+</div>
+
+<div class="question">Q7: Why do you use BOTH Room SQLite and Microsoft SQL Server?</div>
+<div class="answer">
+    <strong>Winning Answer:</strong> Room SQLite provides local mobile persistence for offline availability and zero-latency UI rendering. Microsoft SQL Server provides centralized, enterprise-grade storage on the cloud for Holy Synod multi-diocesan reporting, data analytics, and national audits.
+</div>
+
+<div class="question">Q8: How do real-time dashboard updates work without requiring manual page refreshes?</div>
+<div class="answer">
+    <strong>Winning Answer:</strong> We integrated <strong>ASP.NET Core SignalR WebSockets</strong>. The backend <code>LiveDashboardHub.cs</code> broadcasts events like <code>OnIncomeAdded</code> or <code>OnExpenseApproved</code>. The Android <code>SignalRManager.kt</code> client listens to these events and emits StateFlow updates that dynamically refresh dashboard stat cards instantly.
+</div>
+
+<div class="question">Q9: How does the application handle 15+ native Ethiopian languages?</div>
+<div class="answer">
+    <strong>Winning Answer:</strong> We built a dynamic <code>Localization.kt</code> engine using Jetpack Compose <code>CompositionLocal</code>. UI strings are stored in structured string dictionaries for Amharic, Ge'ez, Afan Oromo, Tigrinya, Somali, etc. When a user selects a language, the entire app UI re-renders instantly without needing a restart.
+</div>
+
+<div class="question">Q10: How did your group divide the work to ensure fair and equal contributions?</div>
+<div class="answer">
+    <strong>Winning Answer:</strong> Our group followed a strict <strong>Equal 33.3% Work Distribution Model</strong> adhering to lecturer directives. <code>kura458</code> developed Core Architecture, Auth & RBAC Security; <code>biniyamagegnehu</code> developed Financial Ledgers, Approvals & Offline Sync Queue; and <code>Ruhama27</code> developed the Chure Subsystem, SignalR Live Hub & Multilingual Engine. Each member maintained 7–10 commits on their dedicated feature branch targeting <code>develop</code>.
+</div>
+
+<div class="footer">
+    © 2026 Group 4 — Managed with Faith, Integrity & Transparency. Complete Defense Mastery Guide.
+</div>
+
+</body>
+</html>

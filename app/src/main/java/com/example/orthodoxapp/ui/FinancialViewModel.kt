@@ -668,30 +668,54 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
         viewModelScope.launch { repository.approveIncome(incomeId, currentUser.value?.id ?: 1L) }
     }
 
-    fun approveExpense(expenseId: Long) {
-        viewModelScope.launch { repository.approveExpense(expenseId, currentUser.value?.id ?: 1L) }
-    }
-
-    fun addEmployee(fullName: String, role: String, churchId: Long, salary: Double, phone: String? = null) {
+    fun logAudit(action: String, details: String?, tableName: String = "", recordId: Long = 0L) {
         viewModelScope.launch {
-            repository.addEmployee(fullName, role, churchId, salary, phone)
+            repository.insertAuditLog(
+                AuditLog(
+                    userId = currentUser.value?.id ?: 1L,
+                    action = action,
+                    details = details,
+                    tableName = tableName,
+                    recordId = recordId,
+                    timestamp = System.currentTimeMillis()
+                )
+            )
         }
     }
 
     fun approveIncome(income: Income) {
-        viewModelScope.launch { repository.approveIncome(income.id, currentUser.value?.id ?: 1L) }
+        viewModelScope.launch { 
+            repository.approveIncome(income.id, currentUser.value?.id ?: 1L)
+            logAudit("APPROVE_INCOME", "Income ID: ${income.id} Approved", "income", income.id)
+        }
     }
 
     fun rejectIncome(id: Long) {
-        viewModelScope.launch { repository.rejectIncome(id, currentUser.value?.id ?: 1L) }
+        viewModelScope.launch { 
+            repository.rejectIncome(id, currentUser.value?.id ?: 1L)
+            logAudit("REJECT_INCOME", "Income ID: $id Rejected", "income", id)
+        }
     }
 
     fun approveExpense(expense: Expense) {
-        viewModelScope.launch { repository.approveExpense(expense.id, currentUser.value?.id ?: 1L) }
+        viewModelScope.launch { 
+            repository.approveExpense(expense.id, currentUser.value?.id ?: 1L)
+            logAudit("APPROVE_EXPENSE", "Expense ID: ${expense.id} Approved", "expenses", expense.id)
+        }
+    }
+
+    fun approveExpense(expenseId: Long) {
+        viewModelScope.launch { 
+            repository.approveExpense(expenseId, currentUser.value?.id ?: 1L)
+            logAudit("APPROVE_EXPENSE", "Expense ID: $expenseId Approved", "expenses", expenseId)
+        }
     }
 
     fun rejectExpense(id: Long) {
-        viewModelScope.launch { repository.rejectExpense(id, currentUser.value?.id ?: 1L) }
+        viewModelScope.launch { 
+            repository.rejectExpense(id, currentUser.value?.id ?: 1L)
+            logAudit("REJECT_EXPENSE", "Expense ID: $id Rejected", "expenses", id)
+        }
     }
 
     fun approveChurch(id: Long) {

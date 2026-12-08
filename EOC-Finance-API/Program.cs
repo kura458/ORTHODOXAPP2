@@ -104,8 +104,19 @@ builder.Services.AddAuthentication(options =>
         };
 });
 
-// Register Authorization
-builder.Services.AddAuthorization();
+// Register Authorization & Configure Day 3 Role-Based & Fallback Policies
+builder.Services.AddAuthorization(options =>
+{
+    options.AddPolicy("ChurchAdminPolicy", policy => policy.RequireRole("CHURCH_ADMIN", "SYNOD_ADMIN"));
+    options.AddPolicy("TreasurerPolicy", policy => policy.RequireRole("TREASURER", "CHURCH_ADMIN", "SYNOD_ADMIN"));
+    options.AddPolicy("ApproverPolicy", policy => policy.RequireRole("APPROVER", "DIOCESE_ADMIN", "SYNOD_ADMIN"));
+    options.AddPolicy("AuditorPolicy", policy => policy.RequireRole("AUDITOR", "CHURCH_ADMIN", "DIOCESE_ADMIN", "SYNOD_ADMIN"));
+
+    // Fallback policy: Require authentication for all endpoints by default
+    options.FallbackPolicy = new Microsoft.AspNetCore.Authorization.AuthorizationPolicyBuilder()
+        .RequireAuthenticatedUser()
+        .Build();
+});
 
 var app = builder.Build();
 
