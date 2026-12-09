@@ -668,6 +668,13 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
         viewModelScope.launch { repository.approveIncome(incomeId, currentUser.value?.id ?: 1L) }
     }
 
+    fun addEmployee(fullName: String, role: String, churchId: Long, salary: Double, phone: String? = null) {
+        viewModelScope.launch {
+            repository.addEmployee(fullName, role, churchId, salary, phone)
+            logAudit("ADD_EMPLOYEE", "Employee: $fullName Role: $role", "employees", 0L)
+        }
+    }
+
     fun logAudit(action: String, details: String?, tableName: String = "", recordId: Long = 0L) {
         viewModelScope.launch {
             repository.insertAuditLog(
