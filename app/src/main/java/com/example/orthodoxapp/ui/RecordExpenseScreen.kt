@@ -229,7 +229,8 @@ fun RecordExpenseScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                         } else {
                             val currentUser = viewModel.currentUser.value
                             val churchId = currentUser?.churchId ?: 1L
-                            viewModel.addExpense(amt, recipient, 1L, churchId, selectedCategory, description, paymentMethod = "Cash", referenceNumber = generatedRef)
+                            val finalRecipient = if (recipient.isNotEmpty()) recipient else description
+                            viewModel.addExpense(amt, finalRecipient, 1L, churchId, selectedCategory, description, paymentMethod = "Cash", referenceNumber = generatedRef)
                             Toast.makeText(context, "Expense submitted for approval! Ref: $generatedRef", Toast.LENGTH_LONG).show()
                             onBack()
                         }
