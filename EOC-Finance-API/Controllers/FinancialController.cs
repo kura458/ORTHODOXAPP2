@@ -85,6 +85,19 @@ namespace EOC.Finance.API.Controllers
             return Ok(new { message = "Income record approved successfully.", income });
         }
 
+        [HttpPost("income/{id}/reject")]
+        [Authorize(Roles = "APPROVER,CHURCH_ADMIN,DIOCESE_ADMIN,SYNOD_ADMIN")]
+        public async Task<IActionResult> RejectIncome(long id, [FromBody] RejectRequest request)
+        {
+            var income = await _context.IncomeRecords.FindAsync(id);
+            if (income == null) return NotFound(new { message = "Income record not found." });
+
+            income.Status = "REJECTED";
+            await _context.SaveChangesAsync();
+
+            return Ok(new { message = "Income record rejected.", reason = request?.Reason });
+        }
+
         // --- EXPENSE ENDPOINTS ---
 
         [HttpGet("expenses")]
