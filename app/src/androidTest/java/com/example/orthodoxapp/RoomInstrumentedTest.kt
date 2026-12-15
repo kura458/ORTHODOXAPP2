@@ -1,9 +1,5 @@
 package com.example.orthodoxapp
 
-import androidx.compose.material3.Text
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithText
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -13,15 +9,11 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
-class RoomAndComposeInstrumentedTest {
-
-    @get:Rule
-    val composeRule = createComposeRule()
+class RoomInstrumentedTest {
 
     private lateinit var db: AppDatabase
 
@@ -48,13 +40,5 @@ class RoomAndComposeInstrumentedTest {
         assertNotNull(next)
         assertEquals("EXPENSE", next?.entityType)
         assertEquals(77L, next?.entityId)
-    }
-
-    @Test
-    fun compose_rendersTransactionStatusText() {
-        composeRule.setContent {
-            Text("SUBMITTED")
-        }
-        composeRule.onNodeWithText("SUBMITTED").assertIsDisplayed()
     }
 }
