@@ -109,8 +109,8 @@ graph LR
 ---
 
 ## 📦 Download Latest Release APK
-A pre-compiled release version of the application is available for evaluation:
-- **Location:** [`releases/app-release.apk`](releases/app-release.apk)
+A pre-compiled release version of the application is available for evaluation on GitHub Releases:
+- **Location:** [GitHub Releases](https://github.com/kura458/ORTHODOXAPP2/releases)
 
 ---
 
