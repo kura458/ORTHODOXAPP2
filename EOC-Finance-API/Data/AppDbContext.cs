@@ -12,6 +12,7 @@ namespace EOC.Finance.API.Data
         public DbSet<Church> Churches { get; set; }
         public DbSet<Income> IncomeRecords { get; set; }
         public DbSet<Expense> Expenses { get; set; }
+        public DbSet<MemberContribution> MemberContributions { get; set; }
         public DbSet<AuditLog> AuditLogs { get; set; }
         public DbSet<Payment> Payments { get; set; }
         public DbSet<Budget> Budgets { get; set; }
@@ -36,6 +37,22 @@ namespace EOC.Finance.API.Data
                 .HasOne<Diocese>()
                 .WithMany()
                 .HasForeignKey(c => c.DioceseId);
+
+            // Enforce idempotency key uniqueness per church when ClientTransactionId is provided
+            modelBuilder.Entity<Income>()
+                .HasIndex(i => new { i.ChurchId, i.ClientTransactionId })
+                .IsUnique()
+                .HasFilter("[ClientTransactionId] IS NOT NULL");
+
+            modelBuilder.Entity<Expense>()
+                .HasIndex(e => new { e.ChurchId, e.ClientTransactionId })
+                .IsUnique()
+                .HasFilter("[ClientTransactionId] IS NOT NULL");
+
+            modelBuilder.Entity<MemberContribution>()
+                .HasIndex(c => new { c.ChurchId, c.ClientTransactionId })
+                .IsUnique()
+                .HasFilter("[ClientTransactionId] IS NOT NULL");
         }
     }
 }

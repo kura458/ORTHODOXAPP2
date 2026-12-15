@@ -52,5 +52,8 @@ namespace EOC.Finance.API.Models
         public string? ReferenceNumber { get; set; }
 
         public string? RejectionReason { get; set; }
+
+        [MaxLength(64)]
+        public string? ClientTransactionId { get; set; }
     }
 }

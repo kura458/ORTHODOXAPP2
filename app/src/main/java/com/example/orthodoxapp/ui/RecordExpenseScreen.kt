@@ -84,8 +84,9 @@ fun RecordExpenseScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                 }
             }
 
-            val currentUser = viewModel.currentUser.value
-            val userChurch = viewModel.churches.value.find { it.id == currentUser?.churchId }
+            val currentUser by viewModel.currentUser.collectAsState()
+            val churches by viewModel.churches.collectAsState()
+            val userChurch = churches.find { it.id == currentUser?.churchId }
             val churchName = userChurch?.name ?: "General Parish"
 
             Text("Expense Details for $churchName", fontWeight = FontWeight.Bold, fontSize = 18.sp)
