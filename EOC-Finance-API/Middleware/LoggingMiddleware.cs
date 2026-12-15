@@ -1,62 +1,77 @@
-using Microsoft.AspNetCore.Http;
 using System.Diagnostics;
-using System.Threading.Tasks;
-using System;
-using EOC.Finance.API.Data;
 using EOC.Finance.API.Models;
-using Microsoft.Extensions.DependencyInjection;
+using EOC.Finance.API.Services;
 
-namespace EOC.Finance.API.Middleware
+namespace EOC.Finance.API.Middleware;
+
+public class LoggingMiddleware
 {
-    public class LoggingMiddleware
+    private readonly RequestDelegate _next;
+    private readonly ILogger<LoggingMiddleware> _logger;
+    private readonly IBackgroundLogQueue _logQueue;
+
+    public LoggingMiddleware(
+        RequestDelegate next,
+        ILogger<LoggingMiddleware> logger,
+        IBackgroundLogQueue logQueue)
     {
-        private readonly RequestDelegate _next;
+        _next = next;
+        _logger = logger;
+        _logQueue = logQueue;
+    }
 
-        public LoggingMiddleware(RequestDelegate next)
+    public async Task InvokeAsync(HttpContext context)
+    {
+        var sw = Stopwatch.StartNew();
+
+        try
         {
-            _next = next;
-        }
+            await _next(context);
+            sw.Stop();
 
-        public async Task InvokeAsync(HttpContext context)
-        {
-            var sw = Stopwatch.StartNew();
-            var timestamp = DateTime.UtcNow;
+            _logger.LogInformation(
+                "HTTP {Method} {Path} responded {StatusCode} in {ElapsedMs}ms (TraceId={TraceId})",
+                context.Request.Method,
+                context.Request.Path,
+                context.Response.StatusCode,
+                sw.ElapsedMilliseconds,
+                context.TraceIdentifier);
 
-            try
-            {
-                await _next(context);
-                sw.Stop();
-
-                // Log every API request and its performance
-                await LogToDatabase(context, "INFO", "API", sw.ElapsedMilliseconds);
-            }
-            catch (Exception ex)
-            {
-                sw.Stop();
-                // Log critical system errors/crashes
-                await LogToDatabase(context, "ERROR", "API_EXCEPTION", sw.ElapsedMilliseconds, ex);
-                throw; // Rethrow to allow standard error handling
-            }
-        }
-
-        private async Task LogToDatabase(HttpContext context, string level, string category, long elapsedMs, Exception? ex = null)
-        {
-            var dbContext = context.RequestServices.GetRequiredService<AppDbContext>();
-            
-            var log = new SystemLog
+            _logQueue.TryEnqueue(new SystemLog
             {
                 Timestamp = DateTime.UtcNow,
-                Level = level,
-                Category = category,
+                Level = "INFO",
+                Category = "API",
                 RequestPath = context.Request.Path,
                 IpAddress = context.Connection.RemoteIpAddress?.ToString(),
-                ElapsedMilliseconds = elapsedMs,
-                Message = ex == null ? $"Request processed in {elapsedMs}ms" : ex.Message,
-                Exception = ex?.StackTrace
-            };
+                ElapsedMilliseconds = sw.ElapsedMilliseconds,
+                Message = $"HTTP {context.Request.Method} {context.Response.StatusCode} in {sw.ElapsedMilliseconds}ms"
+            });
+        }
+        catch (Exception ex)
+        {
+            sw.Stop();
+            _logger.LogError(
+                ex,
+                "Unhandled exception on {Method} {Path} after {ElapsedMs}ms (TraceId={TraceId})",
+                context.Request.Method,
+                context.Request.Path,
+                sw.ElapsedMilliseconds,
+                context.TraceIdentifier);
 
-            dbContext.SystemLogs.Add(log);
-            await dbContext.SaveChangesAsync();
+            _logQueue.TryEnqueue(new SystemLog
+            {
+                Timestamp = DateTime.UtcNow,
+                Level = "ERROR",
+                Category = "API_EXCEPTION",
+                RequestPath = context.Request.Path,
+                IpAddress = context.Connection.RemoteIpAddress?.ToString(),
+                ElapsedMilliseconds = sw.ElapsedMilliseconds,
+                Message = ex.GetType().Name,
+                Exception = context.TraceIdentifier
+            });
+
+            throw;
         }
     }
 }

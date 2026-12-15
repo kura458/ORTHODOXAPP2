@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using EOC.Finance.API.Services;
 using EOC.Finance.API.DTOs;
+using System.Net;
 using System.Security.Claims;
 using System.Threading.Tasks;
 using System.Text;
@@ -14,30 +15,35 @@ namespace EOC.Finance.API.Controllers
     public class PaymentController : ControllerBase
     {
         private readonly IPaymentService _paymentService;
+        private readonly IChurchScopeService _scopeService;
 
-        public PaymentController(IPaymentService paymentService)
+        public PaymentController(IPaymentService paymentService, IChurchScopeService scopeService)
         {
             _paymentService = paymentService;
+            _scopeService = scopeService;
         }
 
         [HttpPost("process")]
-        public async Task<IActionResult> ProcessPayment([FromBody] PaymentCreateDto dto)
+        [Authorize(Roles = $"{Constants.AppRoles.Treasurer},{Constants.AppRoles.ChurchAdmin},{Constants.AppRoles.SynodAdmin}")]
+        public async Task<IActionResult> ProcessPayment([FromBody] PaymentCreateDto dto, CancellationToken ct = default)
         {
-            var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-            if (!long.TryParse(userIdClaim, out var currentUserId))
+            var scope = _scopeService.GetUserScope(User);
+            if (scope == null)
             {
                 return Unauthorized(new { message = "Invalid user token claims." });
             }
 
-            try 
+            if (!await _scopeService.CanAccessChurchAsync(User, dto.ChurchId, ct))
             {
-                var receipt = await _paymentService.ProcessPaymentAsync(dto, currentUserId);
-                return Ok(receipt);
+                return StatusCode(StatusCodes.Status403Forbidden, new
+                {
+                    code = "CHURCH_SCOPE_FORBIDDEN",
+                    message = "You are not authorized to process payments for this church."
+                });
             }
-            catch(System.Exception ex)
-            {
-                return BadRequest(new { message = "Payment processing failed: " + ex.Message });
-            }
+
+            var receipt = await _paymentService.ProcessPaymentAsync(dto, scope.UserId);
+            return Ok(receipt);
         }
 
         [HttpGet("download/{receiptNumber}")]
@@ -69,7 +75,7 @@ namespace EOC.Finance.API.Controllers
                 <div class='card'>
                     <h1>Holy Synod Financial Audit</h1>
                     <p class='valid'>✅ OFFICIAL RECEIPT VERIFIED</p>
-                    <p><strong>Receipt Number:</strong> {receiptNumber}</p>
+                    <p><strong>Receipt Number:</strong> {WebUtility.HtmlEncode(receiptNumber)}</p>
                     <p>This receipt was securely recorded in the national ecclesiastical ledger and cannot be altered or forged.</p>
                 </div>
             </body>

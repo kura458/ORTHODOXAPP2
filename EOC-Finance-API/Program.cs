@@ -6,6 +6,11 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using System.Text;
 using System.Security.Claims;
+using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using EOC.Finance.API.Constants;
 using EOC.Finance.API.Data;
 using EOC.Finance.API.Services;
 using EOC.Finance.API.Hubs;
@@ -16,6 +21,21 @@ var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
 builder.Services.AddControllers();
+builder.Services.AddProblemDetails();
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    var loginLimit = builder.Configuration.GetValue<int?>("RateLimiting:LoginPermitLimit") ?? 10;
+    options.AddPolicy("login", httpContext =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = loginLimit,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0
+            }));
+});
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
@@ -42,6 +62,11 @@ builder.Services.AddScoped<IReceiptService, ReceiptService>();
 builder.Services.AddScoped<IReportService, ReportService>();
 builder.Services.AddScoped<ISmartAnalyticsService, SmartAnalyticsService>();
 builder.Services.AddScoped<ISyncConflictService, SyncConflictService>();
+
+builder.Services.AddScoped<IChurchScopeService, ChurchScopeService>();
+builder.Services.AddSingleton<BackgroundLogService>();
+builder.Services.AddSingleton<IBackgroundLogQueue>(sp => sp.GetRequiredService<BackgroundLogService>());
+builder.Services.AddHostedService(sp => sp.GetRequiredService<BackgroundLogService>());
 
 // Register Live SignalR Hubs
 builder.Services.AddSignalR();
@@ -104,13 +129,14 @@ builder.Services.AddAuthentication(options =>
         };
 });
 
-// Register Authorization & Configure Day 3 Role-Based & Fallback Policies
+// Register Authorization & Configure Role-Based & Fallback Policies
 builder.Services.AddAuthorization(options =>
 {
-    options.AddPolicy("ChurchAdminPolicy", policy => policy.RequireRole("CHURCH_ADMIN", "SYNOD_ADMIN"));
-    options.AddPolicy("TreasurerPolicy", policy => policy.RequireRole("TREASURER", "CHURCH_ADMIN", "SYNOD_ADMIN"));
-    options.AddPolicy("ApproverPolicy", policy => policy.RequireRole("APPROVER", "DIOCESE_ADMIN", "SYNOD_ADMIN"));
-    options.AddPolicy("AuditorPolicy", policy => policy.RequireRole("AUDITOR", "CHURCH_ADMIN", "DIOCESE_ADMIN", "SYNOD_ADMIN"));
+    options.AddPolicy("ChurchAdminPolicy", policy => policy.RequireRole(AppRoles.ChurchAdmin, AppRoles.SynodAdmin));
+    options.AddPolicy("TreasurerPolicy", policy => policy.RequireRole(AppRoles.Treasurer, AppRoles.ChurchAdmin, AppRoles.SynodAdmin));
+    options.AddPolicy("ApproverPolicy", policy => policy.RequireRole(AppRoles.Approver, AppRoles.DioceseAdmin, AppRoles.SynodAdmin));
+    options.AddPolicy("AuditorPolicy", policy => policy.RequireRole(AppRoles.Auditor, AppRoles.ChurchAdmin, AppRoles.DioceseAdmin, AppRoles.SynodAdmin));
+    options.AddPolicy("SynodCrossScopePolicy", policy => policy.RequireRole(AppRoles.SynodAdmin));
 
     // Fallback policy: Require authentication for all endpoints by default
     options.FallbackPolicy = new Microsoft.AspNetCore.Authorization.AuthorizationPolicyBuilder()
@@ -119,6 +145,25 @@ builder.Services.AddAuthorization(options =>
 });
 
 var app = builder.Build();
+
+app.UseExceptionHandler(exceptionApp =>
+{
+    exceptionApp.Run(async context =>
+    {
+        context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+        context.Response.ContentType = "application/problem+json";
+
+        var problem = new ProblemDetails
+        {
+            Status = StatusCodes.Status500InternalServerError,
+            Title = "An unexpected error occurred.",
+            Instance = context.Request.Path
+        };
+        problem.Extensions["traceId"] = context.TraceIdentifier;
+
+        await context.Response.WriteAsJsonAsync(problem);
+    });
+});
 
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
@@ -133,6 +178,7 @@ app.UseHttpsRedirection();
 app.UseMiddleware<LoggingMiddleware>();
 
 app.UseAuthentication();
+app.UseRateLimiter();
 app.UseAuthorization();
 
 // Route Controllers and SignalR Hubs
@@ -140,3 +186,5 @@ app.MapControllers();
 app.MapHub<LiveDashboardHub>("/liveDashboardHub");
 
 app.Run();
+
+public partial class Program { }

@@ -73,7 +73,7 @@ namespace EOC.Finance.API.Services
             var income = new Income
             {
                 ChurchId = dto.ChurchId,
-                Amount = (double)finalEtbValue, // Unified ETB for Reporting
+                Amount = finalEtbValue, // Unified ETB for Reporting
                 Source = dto.PaymentMethod,
                 Category = dto.PaymentType,
                 Status = "APPROVED", 

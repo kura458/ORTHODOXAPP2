@@ -1,6 +1,7 @@
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using EOC.Finance.API.Services;
 using EOC.Finance.API.DTOs;
 
@@ -18,6 +19,7 @@ namespace EOC.Finance.API.Controllers
         }
 
         [AllowAnonymous]
+        [EnableRateLimiting("login")]
         [HttpPost("login")]
         public async Task<IActionResult> Login(
             [FromBody] LoginDto loginDto)

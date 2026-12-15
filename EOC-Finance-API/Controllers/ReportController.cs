@@ -12,29 +12,49 @@ namespace EOC.Finance.API.Controllers
     public class ReportController : ControllerBase
     {
         private readonly IReportService _reportService;
+        private readonly IChurchScopeService _scopeService;
 
-        public ReportController(IReportService reportService)
+        public ReportController(IReportService reportService, IChurchScopeService scopeService)
         {
             _reportService = reportService;
+            _scopeService = scopeService;
         }
 
         [HttpGet("church/{churchId}")]
-        public async Task<IActionResult> GetByChurch(long churchId)
+        public async Task<IActionResult> GetByChurch(long churchId, CancellationToken ct = default)
         {
+            if (!await _scopeService.CanAccessChurchAsync(User, churchId, ct))
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new
+                {
+                    code = "CHURCH_SCOPE_FORBIDDEN",
+                    message = "You are not authorized to view reports for this church."
+                });
+            }
+
             var reports = await _reportService.GetReportsByChurchAsync(churchId);
             return Ok(reports);
         }
 
         [HttpPost("generate")]
-        public async Task<IActionResult> Generate([FromBody] GenerateReportRequest request)
+        public async Task<IActionResult> Generate([FromBody] GenerateReportRequest request, CancellationToken ct = default)
         {
-            var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-            if (!long.TryParse(userIdClaim, out var userId))
+            var scope = _scopeService.GetUserScope(User);
+            if (scope == null)
             {
                 return Unauthorized(new { message = "Invalid token claims." });
             }
 
-            var report = await _reportService.GenerateReportAsync(request.ChurchId, request.Type, userId);
+            if (!await _scopeService.CanAccessChurchAsync(User, request.ChurchId, ct))
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new
+                {
+                    code = "CHURCH_SCOPE_FORBIDDEN",
+                    message = "You are not authorized to generate reports for this church."
+                });
+            }
+
+            var report = await _reportService.GenerateReportAsync(request.ChurchId, request.Type, scope.UserId);
             return Ok(report);
         }
     }

@@ -9,6 +9,9 @@ enum class UserRole {
     SYNOD_ADMIN,    // Holy Synod - supreme church authority
     DIOCESE_ADMIN,  // Diocese / Eparchy - bishop's area
     CHURCH_ADMIN,   // Individual church / parish
+    TREASURER,      // Local church financial creator / submitter
+    APPROVER,       // Local / diocese financial approver
+    AUDITOR,        // Read-only financial & audit inspector
     MEMBER          // Regular member
 }
 
@@ -165,7 +168,8 @@ data class Income(
     val paymentMethod: String? = "Cash",
     val referenceNumber: String? = null,
     val originalAmount: Double? = null,
-    val originalCurrency: String? = "ETB"
+    val originalCurrency: String? = "ETB",
+    val clientTransactionId: String? = java.util.UUID.randomUUID().toString()
 )
 
 @Entity(
@@ -191,7 +195,8 @@ data class Expense(
     val date: Long = System.currentTimeMillis(),
     val description: String? = null,
     val paymentMethod: String? = "Cash",
-    val referenceNumber: String? = null
+    val referenceNumber: String? = null,
+    val clientTransactionId: String? = java.util.UUID.randomUUID().toString()
 )
 
 // --- CHURE SYSTEM (UNIQUE FEATURE) ---

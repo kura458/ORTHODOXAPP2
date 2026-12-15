@@ -1,0 +1,394 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using EOC.Finance.API.Data;
+using EOC.Finance.API.DTOs;
+using EOC.Finance.API.Models;
+using EOC.Finance.API.Workers;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
+using Xunit;
+
+namespace EOC.Finance.API.Tests;
+
+public class TestApiFactory : WebApplicationFactory<Program>
+{
+    private readonly string _dbName = $"EocFinanceTestDb_{Guid.NewGuid()}";
+
+    private const string TestJwtKey = "TEST_ONLY_SIGNING_KEY_AT_LEAST_32_BYTES_LONG!";
+    private const string TestIssuer = "eoc-finance-api-test";
+    private const string TestAudience = "eoc-finance-mobile-test";
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        builder.UseEnvironment("Development");
+        builder.UseSetting("Jwt:Key", TestJwtKey);
+        builder.UseSetting("Jwt:Issuer", TestIssuer);
+        builder.UseSetting("Jwt:Audience", TestAudience);
+
+        builder.ConfigureAppConfiguration((_, config) =>
+        {
+            config.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Jwt:Key"] = TestJwtKey,
+                ["Jwt:Issuer"] = TestIssuer,
+                ["Jwt:Audience"] = TestAudience,
+                ["RateLimiting:LoginPermitLimit"] = "200"
+            });
+        });
+
+        builder.ConfigureServices(services =>
+        {
+            // Replace SQL Server DbContext with an isolated InMemory database
+            var descriptors = services
+                .Where(d => d.ServiceType == typeof(DbContextOptions<AppDbContext>) ||
+                            d.ServiceType == typeof(AppDbContext))
+                .ToList();
+            foreach (var d in descriptors) services.Remove(d);
+
+            // Disable background backup worker during tests
+            var backupWorkers = services
+                .Where(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(DailyBackupWorker))
+                .ToList();
+            foreach (var w in backupWorkers) services.Remove(w);
+
+            services.AddDbContext<AppDbContext>(options =>
+                options.UseInMemoryDatabase(_dbName));
+
+            services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>
+            {
+                var keyBytes = System.Text.Encoding.UTF8.GetBytes(TestJwtKey);
+                options.TokenValidationParameters.IssuerSigningKey = new Microsoft.IdentityModel.Tokens.SymmetricSecurityKey(keyBytes);
+                options.TokenValidationParameters.ValidIssuer = TestIssuer;
+                options.TokenValidationParameters.ValidAudience = TestAudience;
+            });
+        });
+    }
+
+    public async Task SeedAsync()
+    {
+        using var scope = Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher<User>>();
+
+        if (await db.Users.AnyAsync()) return;
+
+        var diocese1 = new Diocese { Id = 1, Name = "Addis Ababa Diocese" };
+        var diocese2 = new Diocese { Id = 2, Name = "Gondar Diocese" };
+        db.Dioceses.AddRange(diocese1, diocese2);
+
+        var churchA = new Church { Id = 10, Name = "Church A", DioceseId = 1 };
+        var churchB = new Church { Id = 20, Name = "Church B", DioceseId = 1 };
+        var churchC = new Church { Id = 30, Name = "Church C", DioceseId = 2 };
+        db.Churches.AddRange(churchA, churchB, churchC);
+
+        var users = new[]
+        {
+            CreateUser(hasher, 1, "Synod Admin", "synod@test.local", 1, null, null, true),
+            CreateUser(hasher, 2, "Diocese1 Admin", "diocese1@test.local", 2, null, 1, true),
+            CreateUser(hasher, 3, "ChurchA Admin", "adminA@test.local", 3, 10, 1, true),
+            CreateUser(hasher, 4, "ChurchA Treasurer", "treasurerA@test.local", 4, 10, 1, true),
+            CreateUser(hasher, 5, "ChurchA Approver", "approverA@test.local", 5, 10, 1, true),
+            CreateUser(hasher, 6, "ChurchA Auditor", "auditorA@test.local", 6, 10, 1, true),
+            CreateUser(hasher, 7, "ChurchB Approver", "approverB@test.local", 5, 20, 1, true),
+            CreateUser(hasher, 8, "Inactive User", "inactive@test.local", 4, 10, 1, false),
+        };
+        db.Users.AddRange(users);
+
+        // Seed pre-existing records across churches and statuses
+        db.IncomeRecords.AddRange(
+            new Income { Id = 100, ChurchId = 10, Amount = 500m, Currency = "ETB", Source = "Offering", Category = "Tithe", Status = "SUBMITTED", CreatedBy = 4, Date = DateTime.UtcNow },
+            new Income { Id = 101, ChurchId = 10, Amount = 1000m, Currency = "ETB", Source = "Donation", Category = "Donation", Status = "APPROVED", CreatedBy = 4, ApprovedBy = 5, Date = DateTime.UtcNow },
+            new Income { Id = 102, ChurchId = 10, Amount = 250m, Currency = "ETB", Source = "Offering", Category = "Tithe", Status = "DRAFT", CreatedBy = 4, Date = DateTime.UtcNow },
+            new Income { Id = 200, ChurchId = 20, Amount = 750m, Currency = "ETB", Source = "Offering", Category = "Tithe", Status = "SUBMITTED", CreatedBy = 7, Date = DateTime.UtcNow },
+            new Income { Id = 300, ChurchId = 30, Amount = 900m, Currency = "ETB", Source = "Offering", Category = "Tithe", Status = "SUBMITTED", CreatedBy = 1, Date = DateTime.UtcNow }
+        );
+
+        db.Expenses.AddRange(
+            new Expense { Id = 400, ChurchId = 10, Amount = 300m, Currency = "ETB", Recipient = "Vendor", Category = "Maintenance", Status = "APPROVED", RequestedBy = 4, ApprovedBy = 5, Date = DateTime.UtcNow },
+            new Expense { Id = 401, ChurchId = 10, Amount = 150m, Currency = "ETB", Recipient = "Vendor", Category = "Maintenance", Status = "SUBMITTED", RequestedBy = 4, Date = DateTime.UtcNow }
+        );
+
+        await db.SaveChangesAsync();
+    }
+
+    private static User CreateUser(IPasswordHasher<User> hasher, long id, string name, string email, long roleId, long? churchId, long? dioceseId, bool isActive)
+    {
+        var user = new User
+        {
+            Id = id,
+            Name = name,
+            Email = email,
+            RoleId = roleId,
+            ChurchId = churchId,
+            DioceseId = dioceseId,
+            IsActive = isActive
+        };
+        user.PasswordHash = hasher.HashPassword(user, "Pass@123!");
+        return user;
+    }
+}
+
+public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
+{
+    private readonly TestApiFactory _factory;
+
+    public FinancialApiIntegrationTests(TestApiFactory factory)
+    {
+        _factory = factory;
+    }
+
+    private async Task<HttpClient> CreateAuthenticatedClientAsync(string email)
+    {
+        await _factory.SeedAsync();
+        var client = _factory.CreateClient();
+        var loginResp = await client.PostAsJsonAsync("/api/auth/login", new { email, password = "Pass@123!" });
+        loginResp.EnsureSuccessStatusCode();
+        var auth = await loginResp.Content.ReadFromJsonAsync<AuthResponseDto>();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", auth!.Token);
+        return client;
+    }
+
+    [Fact]
+    public async Task AT01_Login_ValidAndInvalidCredentials()
+    {
+        await _factory.SeedAsync();
+        var client = _factory.CreateClient();
+
+        var ok = await client.PostAsJsonAsync("/api/auth/login", new { email = "treasurerA@test.local", password = "Pass@123!" });
+        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+
+        var wrongPass = await client.PostAsJsonAsync("/api/auth/login", new { email = "treasurerA@test.local", password = "WrongPassword" });
+        Assert.Equal(HttpStatusCode.Unauthorized, wrongPass.StatusCode);
+
+        var inactive = await client.PostAsJsonAsync("/api/auth/login", new { email = "inactive@test.local", password = "Pass@123!" });
+        Assert.Equal(HttpStatusCode.Unauthorized, inactive.StatusCode);
+    }
+
+    [Fact]
+    public async Task AT02_Unauthenticated_Returns401()
+    {
+        await _factory.SeedAsync();
+        var client = _factory.CreateClient();
+        var resp = await client.GetAsync("/api/financial/income");
+        Assert.Equal(HttpStatusCode.Unauthorized, resp.StatusCode);
+    }
+
+    [Fact]
+    public async Task AT03_AT29_AuditorIsReadOnly_TreasurerCannotApprove()
+    {
+        var auditor = await CreateAuthenticatedClientAsync("auditorA@test.local");
+        var createResp = await auditor.PostAsJsonAsync("/api/financial/income", new { churchId = 10, amount = 100m, currency = "ETB", source = "Cash", category = "Tithe" });
+        Assert.Equal(HttpStatusCode.Forbidden, createResp.StatusCode);
+
+        var approveResp = await auditor.PostAsync("/api/financial/income/100/approve", null);
+        Assert.Equal(HttpStatusCode.Forbidden, approveResp.StatusCode);
+
+        var readResp = await auditor.GetAsync("/api/financial/income");
+        Assert.Equal(HttpStatusCode.OK, readResp.StatusCode);
+
+        var treasurer = await CreateAuthenticatedClientAsync("treasurerA@test.local");
+        var treasApprove = await treasurer.PostAsync("/api/financial/income/100/approve", null);
+        Assert.Equal(HttpStatusCode.Forbidden, treasApprove.StatusCode);
+    }
+
+    [Fact]
+    public async Task AT04_AT17_ChurchIsolation_DeniesCrossChurchReadAndWrite()
+    {
+        var treasurerA = await CreateAuthenticatedClientAsync("treasurerA@test.local");
+
+        // Cannot record income for Church B (20)
+        var crossCreate = await treasurerA.PostAsJsonAsync("/api/financial/income", new { churchId = 20, amount = 100m, currency = "ETB", source = "Cash", category = "Tithe" });
+        Assert.Equal(HttpStatusCode.Forbidden, crossCreate.StatusCode);
+
+        // Cannot approve Church B's income (200)
+        var approverA = await CreateAuthenticatedClientAsync("approverA@test.local");
+        var crossApprove = await approverA.PostAsync("/api/financial/income/200/approve", null);
+        Assert.Equal(HttpStatusCode.Forbidden, crossApprove.StatusCode);
+
+        // List only returns Church A (10) records
+        var listResp = await approverA.GetFromJsonAsync<List<Income>>("/api/financial/income");
+        Assert.NotNull(listResp);
+        Assert.All(listResp!, item => Assert.Equal(10, item.ChurchId));
+    }
+
+    [Fact]
+    public async Task AT18_DioceseAdmin_ScopedToAssignedDiocese()
+    {
+        var diocese1 = await CreateAuthenticatedClientAsync("diocese1@test.local");
+
+        // Can approve Church B (20, in Diocese 1)
+        var okApprove = await diocese1.PostAsync("/api/financial/income/200/approve", null);
+        Assert.Equal(HttpStatusCode.OK, okApprove.StatusCode);
+
+        // Denied on Church C (30, in Diocese 2)
+        var deniedApprove = await diocese1.PostAsync("/api/financial/income/300/approve", null);
+        Assert.Equal(HttpStatusCode.Forbidden, deniedApprove.StatusCode);
+    }
+
+    [Fact]
+    public async Task AT08_InvalidAmount_Rejected()
+    {
+        var treasurerA = await CreateAuthenticatedClientAsync("treasurerA@test.local");
+        var zeroResp = await treasurerA.PostAsJsonAsync("/api/financial/income", new { churchId = 10, amount = 0m, currency = "ETB", source = "Cash", category = "Tithe" });
+        Assert.Equal(HttpStatusCode.BadRequest, zeroResp.StatusCode);
+
+        var negResp = await treasurerA.PostAsJsonAsync("/api/financial/expenses", new { churchId = 10, amount = -50m, currency = "ETB", recipient = "Vendor", category = "Maintenance" });
+        Assert.Equal(HttpStatusCode.BadRequest, negResp.StatusCode);
+    }
+
+    [Fact]
+    public async Task AT10_AT11_AT20_StateGuards_SelfApproval_MandatoryRejectionReason()
+    {
+        var treasurerA = await CreateAuthenticatedClientAsync("treasurerA@test.local");
+        var approverA = await CreateAuthenticatedClientAsync("approverA@test.local");
+        var adminA = await CreateAuthenticatedClientAsync("adminA@test.local");
+
+        // Create new submitted income by treasurerA
+        var createResp = await treasurerA.PostAsJsonAsync("/api/financial/income", new { churchId = 10, amount = 200m, currency = "ETB", source = "Cash", category = "Tithe" });
+        createResp.EnsureSuccessStatusCode();
+        var created = await createResp.Content.ReadFromJsonAsync<Income>();
+
+        // Self-approval by adminA on their own record -> 403
+        var selfCreate = await adminA.PostAsJsonAsync("/api/financial/income", new { churchId = 10, amount = 300m, currency = "ETB", source = "Cash", category = "Tithe" });
+        var selfCreated = await selfCreate.Content.ReadFromJsonAsync<Income>();
+        var selfApprove = await adminA.PostAsync($"/api/financial/income/{selfCreated!.Id}/approve", null);
+        Assert.Equal(HttpStatusCode.Forbidden, selfApprove.StatusCode);
+
+        // Cannot approve DRAFT (102) -> 409 Conflict
+        var draftApprove = await approverA.PostAsync("/api/financial/income/102/approve", null);
+        Assert.Equal(HttpStatusCode.Conflict, draftApprove.StatusCode);
+
+        // Reject without reason -> 400 BadRequest
+        var emptyReject = await approverA.PostAsJsonAsync($"/api/financial/income/{created!.Id}/reject", new { reason = "   " });
+        Assert.Equal(HttpStatusCode.BadRequest, emptyReject.StatusCode);
+
+        // Valid reject -> 200 OK
+        var validReject = await approverA.PostAsJsonAsync($"/api/financial/income/{created.Id}/reject", new { reason = "Missing receipt" });
+        Assert.Equal(HttpStatusCode.OK, validReject.StatusCode);
+
+        // Re-approving REJECTED record -> 409 Conflict
+        var reApprove = await approverA.PostAsync($"/api/financial/income/{created.Id}/approve", null);
+        Assert.Equal(HttpStatusCode.Conflict, reApprove.StatusCode);
+    }
+
+    [Fact]
+    public async Task AT12_ApprovedTotals_ExcludePendingAndRejected()
+    {
+        var auditorA = await CreateAuthenticatedClientAsync("auditorA@test.local");
+        var resp = await auditorA.GetAsync("/api/financial/totals?currency=ETB");
+        resp.EnsureSuccessStatusCode();
+
+        using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+        var approvedIncome = doc.RootElement.GetProperty("approvedIncome").GetDecimal();
+        var approvedExpenses = doc.RootElement.GetProperty("approvedExpenses").GetDecimal();
+        var approvedBalance = doc.RootElement.GetProperty("approvedBalance").GetDecimal();
+
+        // Only seeded Id=101 (1000m) is APPROVED income for Church 10, and Id=400 (300m) is APPROVED expense
+        Assert.Equal(1000m, approvedIncome);
+        Assert.Equal(300m, approvedExpenses);
+        Assert.Equal(700m, approvedBalance);
+    }
+
+    [Fact]
+    public async Task AT26_IdempotencyKey_PreventsDuplicateIncomeAndExpense()
+    {
+        var treasurerA = await CreateAuthenticatedClientAsync("treasurerA@test.local");
+        var clientKey = Guid.NewGuid().ToString();
+
+        var first = await treasurerA.PostAsJsonAsync("/api/financial/income", new
+        {
+            churchId = 10,
+            amount = 125m,
+            currency = "ETB",
+            source = "Cash",
+            category = "Tithe",
+            clientTransactionId = clientKey
+        });
+        first.EnsureSuccessStatusCode();
+        var firstIncome = await first.Content.ReadFromJsonAsync<Income>();
+
+        var retry = await treasurerA.PostAsJsonAsync("/api/financial/income", new
+        {
+            churchId = 10,
+            amount = 125m,
+            currency = "ETB",
+            source = "Cash",
+            category = "Tithe",
+            clientTransactionId = clientKey
+        });
+        retry.EnsureSuccessStatusCode();
+        var retryIncome = await retry.Content.ReadFromJsonAsync<Income>();
+
+        Assert.Equal(firstIncome!.Id, retryIncome!.Id);
+    }
+
+    [Fact]
+    public async Task AT07_MemberContribution_CreateIsolateAndApprove()
+    {
+        var treasurerA = await CreateAuthenticatedClientAsync("treasurerA@test.local");
+        var approverA = await CreateAuthenticatedClientAsync("approverA@test.local");
+
+        // MemberId=6 (Auditor in Church 10) is valid for Church 10
+        var createResp = await treasurerA.PostAsJsonAsync("/api/financial/contributions", new
+        {
+            churchId = 10,
+            memberId = 6,
+            amount = 350m,
+            currency = "ETB",
+            category = "Tithe",
+            clientTransactionId = Guid.NewGuid().ToString()
+        });
+        createResp.EnsureSuccessStatusCode();
+        var created = await createResp.Content.ReadFromJsonAsync<MemberContribution>();
+        Assert.Equal(6, created!.MemberId);
+        Assert.Equal("SUBMITTED", created.Status);
+
+        // MemberId=7 belongs to Church 20 -> rejected
+        var invalidMember = await treasurerA.PostAsJsonAsync("/api/financial/contributions", new
+        {
+            churchId = 10,
+            memberId = 7,
+            amount = 100m,
+            currency = "ETB",
+            category = "Tithe"
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, invalidMember.StatusCode);
+
+        // Approver A approves contribution
+        var approveResp = await approverA.PostAsync($"/api/financial/contributions/{created.Id}/approve", null);
+        Assert.Equal(HttpStatusCode.OK, approveResp.StatusCode);
+    }
+
+    [Fact]
+    public async Task LoginRateLimit_Returns429WhenExceeded()
+    {
+        using var limitedFactory = _factory.WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureAppConfiguration((_, cfg) =>
+            {
+                cfg.AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["RateLimiting:LoginPermitLimit"] = "2"
+                });
+            });
+        });
+        var client = limitedFactory.CreateClient();
+
+        var r1 = await client.PostAsJsonAsync("/api/auth/login", new { email = "treasurerA@test.local", password = "Wrong" });
+        var r2 = await client.PostAsJsonAsync("/api/auth/login", new { email = "treasurerA@test.local", password = "Wrong" });
+        var r3 = await client.PostAsJsonAsync("/api/auth/login", new { email = "treasurerA@test.local", password = "Wrong" });
+
+        Assert.Equal(HttpStatusCode.Unauthorized, r1.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, r2.StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, r3.StatusCode);
+    }
+}
