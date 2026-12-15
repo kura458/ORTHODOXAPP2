@@ -2,6 +2,8 @@ package com.example.orthodoxapp.data.local
 
 import androidx.room.Database
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.orthodoxapp.data.local.dao.FinanceDao
 import com.example.orthodoxapp.data.local.dao.UserDao
 import com.example.orthodoxapp.data.local.dao.SyncDao
@@ -45,7 +47,7 @@ import com.example.orthodoxapp.data.model.Certificate
         ChurchAsset::class,
         FinancialApproval::class
     ],
-    version = 25,
+    version = 26,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -57,6 +59,13 @@ abstract class AppDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
+        val MIGRATION_25_26 = object : Migration(25, 26) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE income ADD COLUMN clientTransactionId TEXT")
+                db.execSQL("ALTER TABLE expenses ADD COLUMN clientTransactionId TEXT")
+            }
+        }
+
         fun getDatabase(context: android.content.Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = androidx.room.Room.databaseBuilder(
@@ -64,7 +73,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "orthodox_database"
                 )
-                .fallbackToDestructiveMigration()
+                .addMigrations(MIGRATION_25_26)
                 .build()
                 INSTANCE = instance
                 instance

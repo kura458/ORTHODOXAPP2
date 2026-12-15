@@ -3,18 +3,33 @@ package com.example.orthodoxapp.data.repository
 import android.util.Log
 import com.example.orthodoxapp.data.local.dao.FinanceDao
 import com.example.orthodoxapp.data.local.dao.SyncDao
-import com.example.orthodoxapp.data.model.*
+import com.example.orthodoxapp.data.model.SyncQueue
 import com.example.orthodoxapp.data.network.ApiService
 import com.example.orthodoxapp.data.network.PaymentRequest
+import com.example.orthodoxapp.security.SecurityManager
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import java.io.IOException
+
+sealed class SyncItemOutcome {
+    object Synced : SyncItemOutcome()
+    data class TransientFailure(val reason: String) : SyncItemOutcome()
+    data class PermanentFailure(val reason: String) : SyncItemOutcome()
+}
+
+data class SyncBatchResult(
+    val syncedCount: Int,
+    val transientFailureCount: Int,
+    val permanentFailureCount: Int
+)
 
 /**
- * PRODUCTION SYNC MANAGER (Offline-First)
- * 
- * Orchestrates background synchronization between local Room DB 
- * and the ASP.NET Core Backend via Retrofit.
+ * Durable Offline-First Sync Manager.
+ *
+ * Processes pending Room SyncQueue items against the ASP.NET Core Backend.
+ * - Explicitly handles INCOME, EXPENSE, and PAYMENT.
+ * - Fails visibly on unknown entity types (never silently marks synced).
+ * - Retains failed items in the queue for retry or manual recovery.
  */
 class SyncManager(
     private val syncDao: SyncDao,
@@ -22,84 +37,125 @@ class SyncManager(
     private val api: ApiService
 ) {
 
-    suspend fun startSyncWorker() = withContext(Dispatchers.IO) {
+    suspend fun syncPendingQueue(): SyncBatchResult = withContext(Dispatchers.IO) {
+        var synced = 0
+        var transientFailures = 0
+        var permanentFailures = 0
+        val attemptedIds = mutableSetOf<Long>()
+
         while (true) {
-            val next = syncDao.getNextInQueue()
-            if (next != null) {
-                processSyncItem(next)
+            val next = syncDao.getNextInQueue() ?: break
+            if (!attemptedIds.add(next.id)) {
+                // Avoid spinning on the same head item within a single pass
+                break
             }
-            delay(5000) // Poll every 5 seconds for new changes
+
+            when (val outcome = processSyncItem(next)) {
+                is SyncItemOutcome.Synced -> synced++
+                is SyncItemOutcome.TransientFailure -> {
+                    transientFailures++
+                    // Stop batch on transient connectivity/server outage; WorkManager will retry with backoff
+                    break
+                }
+                is SyncItemOutcome.PermanentFailure -> permanentFailures++
+            }
         }
+
+        SyncBatchResult(
+            syncedCount = synced,
+            transientFailureCount = transientFailures,
+            permanentFailureCount = permanentFailures
+        )
     }
 
-    private suspend fun processSyncItem(item: SyncQueue) {
-        try {
-            Log.d("SyncWorker", "Processing: ${item.entityType} ID:${item.entityId}")
-            
-            val success = when (item.entityType) {
+    internal suspend fun processSyncItem(item: SyncQueue): SyncItemOutcome {
+        return try {
+            val outcome = when (item.entityType.uppercase()) {
                 "INCOME" -> syncIncome(item.entityId)
-                "PAYMENT" -> syncPayment(item.entityId) // Added Offline Payment Sync
-                else -> true
+                "EXPENSE" -> syncExpense(item.entityId)
+                "PAYMENT" -> syncPayment(item.entityId)
+                else -> SyncItemOutcome.PermanentFailure("Unsupported sync entityType: ${item.entityType}")
             }
 
-            if (success) {
-                syncDao.markAsSynced(item.id)
-                syncDao.removeFromQueue(item)
-                Log.d("SyncWorker", "Successfully synced to .NET Backend.")
-            } else {
-                handleSyncFailure(item, "Network Error")
+            when (outcome) {
+                is SyncItemOutcome.Synced -> {
+                    syncDao.markAsSynced(item.id)
+                    syncDao.removeFromQueue(item)
+                }
+                is SyncItemOutcome.TransientFailure -> recordFailure(item, outcome.reason)
+                is SyncItemOutcome.PermanentFailure -> recordFailure(item, outcome.reason)
             }
+
+            outcome
+        } catch (e: IOException) {
+            val reason = e.message ?: "Network I/O error"
+            recordFailure(item, reason)
+            SyncItemOutcome.TransientFailure(reason)
         } catch (e: Exception) {
-            handleSyncFailure(item, e.message ?: "Unknown Error")
+            val reason = e.message ?: "Unexpected sync error"
+            recordFailure(item, reason)
+            SyncItemOutcome.PermanentFailure(reason)
         }
     }
 
-    private suspend fun syncPayment(id: Long): Boolean {
-        // Retrieve offline payment from FinanceDao (assuming similar structure to Income)
-        val payment = financeDao.getIncomeById(id) ?: return true
-        
+    private suspend fun syncIncome(id: Long): SyncItemOutcome {
+        val income = financeDao.getIncomeById(id)
+            ?: return SyncItemOutcome.PermanentFailure("Local income record #$id not found")
+
+        val response = api.recordIncome(income)
+        return classifyHttpResponse(response.isSuccessful, response.code(), response.message())
+    }
+
+    private suspend fun syncExpense(id: Long): SyncItemOutcome {
+        val expense = financeDao.getExpenseById(id)
+            ?: return SyncItemOutcome.PermanentFailure("Local expense record #$id not found")
+
+        val response = api.recordExpense(expense)
+        return classifyHttpResponse(response.isSuccessful, response.code(), response.message())
+    }
+
+    private suspend fun syncPayment(id: Long): SyncItemOutcome {
+        val payment = financeDao.getIncomeById(id)
+            ?: return SyncItemOutcome.PermanentFailure("Local payment record #$id not found")
+
+        val currentUser = SecurityManager.getAuthenticatedUser()
+            ?: return SyncItemOutcome.PermanentFailure("Authenticated user profile required to sync payment #$id")
+
+        val nameParts = currentUser.name.trim().split(Regex("\\s+"), limit = 2)
+        val firstName = nameParts.getOrNull(0)?.takeIf { it.isNotBlank() } ?: currentUser.name
+        val lastName = nameParts.getOrNull(1)?.takeIf { it.isNotBlank() } ?: "-"
+
         val request = PaymentRequest(
             amount = payment.amount,
             currency = "ETB",
-            email = "offline@church.local",
-            firstName = "Offline",
-            lastName = "Payment",
-            purpose = payment.category ?: "TITHE",
-            provider = "OFFLINE"
+            email = currentUser.email,
+            firstName = firstName,
+            lastName = lastName,
+            purpose = payment.category?.ifBlank { "TITHE" } ?: "TITHE",
+            provider = payment.paymentMethod ?: "OFFLINE"
         )
 
-        return try {
-            val response = api.initializePayment(request)
-            if (response.isSuccessful) {
-                // In production, we'd save the returned Receipt metadata locally
-                true
-            } else false
-        } catch (e: Exception) {
-            false
+        val response = api.initializePayment(request)
+        return classifyHttpResponse(response.isSuccessful, response.code(), response.message())
+    }
+
+    private fun classifyHttpResponse(isSuccessful: Boolean, code: Int, message: String): SyncItemOutcome {
+        if (isSuccessful) return SyncItemOutcome.Synced
+        return if (code in 500..599 || code == 408 || code == 429) {
+            SyncItemOutcome.TransientFailure("Server error HTTP $code: $message")
+        } else {
+            SyncItemOutcome.PermanentFailure("Rejected HTTP $code: $message")
         }
     }
 
-    private suspend fun syncIncome(id: Long): Boolean {
-        val income = financeDao.getIncomeById(id) ?: return true
-        
-        return try {
-            val response = api.recordIncome(income)
-            response.isSuccessful
-        } catch (e: Exception) {
-            false
-        }
-    }
-
-    private suspend fun handleSyncFailure(item: SyncQueue, error: String) {
+    private suspend fun recordFailure(item: SyncQueue, error: String) {
         val updated = item.copy(
             retryCount = item.retryCount + 1,
             lastError = error
         )
-        if (updated.retryCount > 10) {
-            syncDao.removeFromQueue(item)
-            Log.e("SyncWorker", "Max retries reached. Discarding sync item.")
-        } else {
-            syncDao.updateQueueItem(updated)
+        syncDao.updateQueueItem(updated)
+        runCatching {
+            Log.w("SyncManager", "Sync failed for ${item.entityType}#${item.entityId} (attempt ${updated.retryCount}): $error")
         }
     }
 }

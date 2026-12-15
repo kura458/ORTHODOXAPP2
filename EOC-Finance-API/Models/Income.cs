@@ -55,5 +55,8 @@ namespace EOC.Finance.API.Models
         public string? PaymentMethod { get; set; } = "Cash";
 
         public string? ReferenceNumber { get; set; }
+
+        [MaxLength(64)]
+        public string? ClientTransactionId { get; set; }
     }
 }
