@@ -27,3 +27,16 @@ local.properties
 PRESENTATION_DEFENSE_GUIDE.md 
 *DEFENSE* 
 *PRESENTATION* 
+
+# Signing & Secrets
+*.keystore
+*.jks
+keystore.properties
+appsettings.Development.json
+
+# Build / Release / Archive Artifacts
+*.apk
+*.aab
+*.zip
+gradle_error.txt
+PROJECT_STRUCTURE.txt

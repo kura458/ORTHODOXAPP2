@@ -1,0 +1,112 @@
+using System.Security.Claims;
+using EOC.Finance.API.Constants;
+using EOC.Finance.API.Data;
+using Microsoft.EntityFrameworkCore;
+
+namespace EOC.Finance.API.Services;
+
+public sealed record UserScope(long UserId, string Role, long? ChurchId, long? DioceseId);
+
+public interface IChurchScopeService
+{
+    UserScope? GetUserScope(ClaimsPrincipal user);
+    Task<bool> CanAccessChurchAsync(ClaimsPrincipal user, long targetChurchId, CancellationToken ct = default);
+    Task<IReadOnlyList<long>?> GetScopedChurchIdsAsync(ClaimsPrincipal user, CancellationToken ct = default);
+}
+
+/// <summary>
+/// Enforces server-side church and diocese ownership using authenticated JWT claims
+/// and database relationships (never client-supplied scope IDs).
+/// </summary>
+public sealed class ChurchScopeService : IChurchScopeService
+{
+    private readonly AppDbContext _context;
+
+    public ChurchScopeService(AppDbContext context)
+    {
+        _context = context;
+    }
+
+    public UserScope? GetUserScope(ClaimsPrincipal user)
+    {
+        var userIdStr = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        var role = user.FindFirst(ClaimTypes.Role)?.Value;
+
+        if (!long.TryParse(userIdStr, out var userId) || string.IsNullOrWhiteSpace(role) || !AppRoles.IsKnownRole(role))
+        {
+            return null;
+        }
+
+        long? churchId = long.TryParse(user.FindFirst("ChurchId")?.Value, out var cid) ? cid : null;
+        long? dioceseId = long.TryParse(user.FindFirst("DioceseId")?.Value, out var did) ? did : null;
+
+        return new UserScope(userId, role, churchId, dioceseId);
+    }
+
+    public async Task<bool> CanAccessChurchAsync(ClaimsPrincipal user, long targetChurchId, CancellationToken ct = default)
+    {
+        var scope = GetUserScope(user);
+        if (scope == null || targetChurchId <= 0)
+        {
+            return false;
+        }
+
+        if (scope.Role == AppRoles.SynodAdmin)
+        {
+            return await _context.Churches.AnyAsync(c => c.Id == targetChurchId, ct);
+        }
+
+        if (scope.Role == AppRoles.DioceseAdmin)
+        {
+            if (!scope.DioceseId.HasValue)
+            {
+                return false;
+            }
+
+            return await _context.Churches.AnyAsync(
+                c => c.Id == targetChurchId && c.DioceseId == scope.DioceseId.Value,
+                ct);
+        }
+
+        if (scope.Role is AppRoles.ChurchAdmin or AppRoles.Treasurer or AppRoles.Approver or AppRoles.Auditor or AppRoles.Member)
+        {
+            return scope.ChurchId.HasValue && scope.ChurchId.Value == targetChurchId;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Returns null for SYNOD_ADMIN (unrestricted), or the list of accessible ChurchIds for scoped roles.
+    /// </summary>
+    public async Task<IReadOnlyList<long>?> GetScopedChurchIdsAsync(ClaimsPrincipal user, CancellationToken ct = default)
+    {
+        var scope = GetUserScope(user);
+        if (scope == null)
+        {
+            return Array.Empty<long>();
+        }
+
+        if (scope.Role == AppRoles.SynodAdmin)
+        {
+            return null;
+        }
+
+        if (scope.Role == AppRoles.DioceseAdmin)
+        {
+            if (!scope.DioceseId.HasValue)
+            {
+                return Array.Empty<long>();
+            }
+
+            return await _context.Churches
+                .Where(c => c.DioceseId == scope.DioceseId.Value)
+                .Select(c => c.Id)
+                .ToListAsync(ct);
+        }
+
+        return scope.ChurchId.HasValue
+            ? new[] { scope.ChurchId.Value }
+            : Array.Empty<long>();
+    }
+}
