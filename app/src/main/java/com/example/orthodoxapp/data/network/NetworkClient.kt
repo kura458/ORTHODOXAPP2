@@ -1,40 +1,56 @@
 package com.example.orthodoxapp.data.network
 
+import com.example.orthodoxapp.BuildConfig
+import com.example.orthodoxapp.security.SecurityManager
+import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
-import com.example.orthodoxapp.security.SecurityManager
+import java.util.concurrent.TimeUnit
 
 /**
  * Network Client - The Central Connection Hub
  */
 object NetworkClient {
-    
-    private const val BASE_URL = "http://10.0.2.2:5000/api/"
+
     private const val EXCHANGE_API_BASE_URL = "https://api.exchangerate-api.com/v4/"
 
-    // AUTH INTERCEPTOR: Automatically attaches JWT to all requests
-    private val authInterceptor = okhttp3.Interceptor { chain ->
+    private val authInterceptor = Interceptor { chain ->
         val original = chain.request()
         val token = SecurityManager.getAuthToken()
 
         val requestBuilder = original.newBuilder()
-        if (token != null) {
+        if (!token.isNullOrBlank()) {
             requestBuilder.header("Authorization", "Bearer $token")
         }
-        
+
         chain.proceed(requestBuilder.build())
     }
 
-    private val okHttpClient = OkHttpClient.Builder()
-        .addInterceptor(authInterceptor)
-        .addInterceptor(HttpLoggingInterceptor().apply { level = HttpLoggingInterceptor.Level.BODY })
-        .build()
+    private val okHttpClient: OkHttpClient by lazy {
+        val builder = OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .writeTimeout(30, TimeUnit.SECONDS)
+            .addInterceptor(authInterceptor)
+
+        if (BuildConfig.DEBUG) {
+            val logging = HttpLoggingInterceptor().apply {
+                level = HttpLoggingInterceptor.Level.BASIC
+                redactHeader("Authorization")
+                redactHeader("Cookie")
+                redactHeader("Set-Cookie")
+            }
+            builder.addInterceptor(logging)
+        }
+
+        builder.build()
+    }
 
     val apiService: ApiService by lazy {
         Retrofit.Builder()
-            .baseUrl(BASE_URL)
+            .baseUrl(BuildConfig.API_BASE_URL)
             .client(okHttpClient)
             .addConverterFactory(GsonConverterFactory.create())
             .build()
@@ -44,6 +60,12 @@ object NetworkClient {
     val exchangeRateApiService: ExchangeRateApiService by lazy {
         Retrofit.Builder()
             .baseUrl(EXCHANGE_API_BASE_URL)
+            .client(
+                OkHttpClient.Builder()
+                    .connectTimeout(15, TimeUnit.SECONDS)
+                    .readTimeout(15, TimeUnit.SECONDS)
+                    .build()
+            )
             .addConverterFactory(GsonConverterFactory.create())
             .build()
             .create(ExchangeRateApiService::class.java)

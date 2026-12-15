@@ -1,10 +1,11 @@
 
-using System.IdentityModel.Tokens.Jwt;
+using Microsoft.IdentityModel.JsonWebTokens;
 using System.Security.Claims;
 using System.Text;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
+using EOC.Finance.API.Constants;
 using EOC.Finance.API.Models;
 using EOC.Finance.API.Data;
 using EOC.Finance.API.DTOs;
@@ -122,13 +123,7 @@ namespace EOC.Finance.API.Services
                     "JWT signing key must contain at least 32 bytes.");
             }
 
-            var roleName = user.RoleId switch
-            {
-                1 => "SYNOD_ADMIN",
-                2 => "DIOCESE_ADMIN",
-                3 => "CHURCH_ADMIN",
-                _ => "MEMBER"
-            };
+            var roleName = AppRoles.FromRoleId(user.RoleId);
 
             var claimsList = new List<Claim>
             {
@@ -160,14 +155,11 @@ namespace EOC.Finance.API.Services
 
                 SigningCredentials = new SigningCredentials(
                     new SymmetricSecurityKey(key),
-                    SecurityAlgorithms.HmacSha256Signature)
+                    SecurityAlgorithms.HmacSha256)
             };
 
-            var tokenHandler = new JwtSecurityTokenHandler();
-
-            var token = tokenHandler.CreateToken(tokenDescriptor);
-
-            return tokenHandler.WriteToken(token);
+            var tokenHandler = new JsonWebTokenHandler();
+            return tokenHandler.CreateToken(tokenDescriptor);
         }
     }
 }
