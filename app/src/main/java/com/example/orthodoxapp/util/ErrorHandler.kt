@@ -3,6 +3,8 @@ package com.example.orthodoxapp.util
 import android.util.Log
 import com.example.orthodoxapp.data.local.dao.FinanceDao
 import com.example.orthodoxapp.data.model.AuditLog
+import java.io.IOException
+import java.net.SocketTimeoutException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -11,6 +13,28 @@ import kotlinx.coroutines.launch
  * Production Error Handler & Analytics Interceptor
  */
 object ErrorHandler {
+
+    fun toUserMessage(httpCode: Int, serverMessage: String? = null): String {
+        return when (httpCode) {
+            400 -> serverMessage?.takeIf { it.isNotBlank() } ?: "Please check the entered details and try again."
+            401 -> "Your session has expired. Please sign in again."
+            403 -> serverMessage?.takeIf { it.isNotBlank() } ?: "You do not have permission to perform this action."
+            404 -> "The requested record could not be found."
+            409 -> serverMessage?.takeIf { it.isNotBlank() } ?: "This record was already updated or cannot be changed in its current state."
+            429 -> "Too many attempts. Please wait a minute and try again."
+            in 500..599 -> "The server is temporarily unavailable. Please try again shortly."
+            else -> "Unable to complete request (HTTP $httpCode)."
+        }
+    }
+
+    fun toUserMessage(error: Throwable): String {
+        return when (error) {
+            is SocketTimeoutException -> "Connection timed out. Please check your network and try again."
+            is IOException -> "No internet connection. Changes will remain saved locally."
+            is SecurityException -> error.message ?: "Access denied."
+            else -> "An unexpected error occurred. Please try again."
+        }
+    }
     
     private var dao: FinanceDao? = null
     private val scope = CoroutineScope(Dispatchers.IO)
