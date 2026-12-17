@@ -30,13 +30,13 @@ This graduation MVP improves the existing **ORTHODOXAPP2** Android application a
 
 ---
 
-## 👥 Group 4 — Equal 3-Member Student Contribution Table
+## 👥 Group 4 — Team Contribution Table
 
-| Student Name / Username | Student ID | Work Allocation (%) | Assigned Module & Verified Responsibilities | GitHub Fork Repository | Active Branch |
-| :--- | :--- | :---: | :--- | :--- | :--- |
-| **Member 1 (kura458)** | `ID/XXXX/15` | **33.3%** | **Security, Auth, RBAC & Release Hardening**: 6-role ecclesiastical RBAC (`AppRoles`), server-side `ChurchScopeService` isolation, JWT auth & login rate limiting (`429`), login audit logging, `/api/v1/` versioning, non-blocking `BackgroundLogService`, `ProblemDetails` exception handling, Android `EncryptedSharedPreferences`, HTTPS-only release config, R8 & signing config, API contract & runbook docs | [kura458/ORTHODOXAPP2](https://github.com/kura458/ORTHODOXAPP2) | `feature/member1-rbac-auth` |
-| **Member 2 (biniyamagegnehu)** | `ID/XXXX/15` | **33.3%** | **Financial Ledger, Workflows & Offline Sync**: Income, Expense & `MemberContribution` APIs, request DTOs (`Create*Request`), `decimal(18,2)` precision, `RowVersion` optimistic concurrency, `SUBMITTED`-only approval/rejection with separation of duties, `ClientTransactionId` idempotency, church-scoped `audit-logs`, EF Core migrations, Room `MIGRATION_25_26`, and durable `WorkManager` offline sync (`SyncManager`, `SyncWorker`, `FinancialSyncService`) | [biniyamagegnehu/ORTHODOXAPP2](https://github.com/biniyamagegnehu/ORTHODOXAPP2) | `feature/member2-ledger-sync` |
-| **Member 3 (Ruhama27)** | `ID/XXXX/15` | **33.3%** | **Automated Testing, QA & Localization/Cleanup**: `EOC-Finance-API.Tests` xUnit integration suite (12 tests covering auth, 6 roles, church/diocese isolation, state guards, separation of duties, idempotency, contributions, rate limiting & audit logs), Android unit/ViewModel/sync tests (`AuthViewModelUnitTest`, `SyncExtendedUnitTest`, `SecurityAndSyncUnitTest`, `AppDatabaseAndModelUnitTest`), Room instrumented & migration tests (`RoomInstrumentedTest`, `RoomMigrationTest`), duplicate package/repo cleanup, and Amharic localization resources (`values-am`) | [Ruhama27/ORTHODOXAPP2](https://github.com/Ruhama27/ORTHODOXAPP2) | `feature/member3-chure-localization` |
+| Team Member | GitHub Username | Assigned Module & Verified Responsibilities | GitHub Fork Repository | Active Branch |
+| :--- | :--- | :--- | :--- | :--- |
+| **Kura** | `kura458` | **Security, Auth, RBAC & Release Hardening**: 6-role ecclesiastical RBAC (`AppRoles`), server-side `ChurchScopeService` isolation, JWT auth & login rate limiting (`429`), login audit logging, `/api/v1/` versioning, non-blocking `BackgroundLogService`, `ProblemDetails` exception handling, Android `EncryptedSharedPreferences`, HTTPS-only release config, R8 & signing config, API contract & runbook docs | [kura458/ORTHODOXAPP2](https://github.com/kura458/ORTHODOXAPP2) | `feature/member1-rbac-auth` |
+| **Biniyam** | `biniyamagegnehu` | **Financial Ledger, Workflows & Offline Sync**: Income, Expense & `MemberContribution` APIs, request DTOs (`Create*Request`), `decimal(18,2)` precision, `RowVersion` optimistic concurrency, `SUBMITTED`-only approval/rejection with separation of duties, `ClientTransactionId` idempotency, church-scoped `audit-logs`, EF Core migrations, Room `MIGRATION_25_26`, and durable `WorkManager` offline sync (`SyncManager`, `SyncWorker`, `FinancialSyncService`) | [biniyamagegnehu/ORTHODOXAPP2](https://github.com/biniyamagegnehu/ORTHODOXAPP2) | `feature/member2-ledger-sync` |
+| **Ruhama** | `Ruhama27` | **Automated Testing, QA & Localization/Cleanup**: `EOC-Finance-API.Tests` xUnit integration suite (12 tests covering auth, 6 roles, church/diocese isolation, state guards, separation of duties, idempotency, contributions, rate limiting & audit logs), Android unit/ViewModel/sync tests (`AuthViewModelUnitTest`, `SyncExtendedUnitTest`, `SecurityAndSyncUnitTest`, `AppDatabaseAndModelUnitTest`), Room instrumented & migration tests (`RoomInstrumentedTest`, `RoomMigrationTest`), duplicate package/repo cleanup, and Amharic localization resources (`values-am`) | [Ruhama27/ORTHODOXAPP2](https://github.com/Ruhama27/ORTHODOXAPP2) | `feature/member3-chure-localization` |
 
 ---
 
@@ -50,9 +50,9 @@ Group 4 adheres strictly to the mandatory Git branching workflow:
    │ (Pull Request after Testing)
   develop (Ongoing Integration Branch)
    ▲
-   ├─────── feature/member1-rbac-auth (kura458 - 33.3%)
-   ├─────── feature/member2-ledger-sync (biniyamagegnehu - 33.3%)
-   └─────── feature/member3-chure-localization (Ruhama27 - 33.3%)
+   ├─────── feature/member1-rbac-auth (Kura - kura458)
+   ├─────── feature/member2-ledger-sync (Biniyam - biniyamagegnehu)
+   └─────── feature/member3-chure-localization (Ruhama - Ruhama27)
 ```
 
 1. **`main`**: Contains stable, tested release code.
@@ -70,9 +70,9 @@ Group 4 follows an **Agile methodology** with weekly progress reviews and propor
 
 ```mermaid
 graph LR
-    Sprint1["Sprint 1<br/>Auth, 6-Role RBAC & Tenant Scoping<br/>(kura458 Lead)"] --> Check1["Progress Check 1"]
-    Check1 --> Sprint2["Sprint 2<br/>Ledger, Idempotency & WorkManager Sync<br/>(biniyamagegnehu Lead)"]
-    Check1 --> Sprint3["Sprint 3<br/>API/Android Tests, Cleanup & Localization<br/>(Ruhama27 Lead)"]
+    Sprint1["Sprint 1<br/>Auth, 6-Role RBAC & Tenant Scoping<br/>(Kura Lead)"] --> Check1["Progress Check 1"]
+    Check1 --> Sprint2["Sprint 2<br/>Ledger, Idempotency & WorkManager Sync<br/>(Biniyam Lead)"]
+    Check1 --> Sprint3["Sprint 3<br/>API/Android Tests, Cleanup & Localization<br/>(Ruhama Lead)"]
     Sprint2 --> Check2["Progress Check 2"]
     Sprint3 --> Check2
     Check2 --> Sprint4["Sprint 4<br/>End-to-End Device Testing, Video Demo & Release<br/>(Equal Team Effort)"]
