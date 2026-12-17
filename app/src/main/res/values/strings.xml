@@ -33,4 +33,13 @@
     <string name="msg_expense_rejected">Your expense has been rejected</string>
     <string name="msg_low_funds_warning">Warning: Your balance is below %s Birr.</string>
     <string name="msg_payment_received">Payment received</string>
+
+    <!-- Transaction & Sync Statuses -->
+    <string name="status_draft">Draft (Local)</string>
+    <string name="status_submitted">Submitted for Approval</string>
+    <string name="status_approved">Approved</string>
+    <string name="status_rejected">Rejected</string>
+    <string name="sync_pending">Pending Sync</string>
+    <string name="sync_synced">Synced</string>
+    <string name="sync_failed">Sync Failed</string>
 </resources>

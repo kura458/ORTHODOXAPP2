@@ -31,4 +31,13 @@
     <string name="msg_payment_received">ክፍያ ተቀብለናል</string>
     <string name="msg_expense_approved">ወጪዎ ተፈቅዷል</string>
     <string name="msg_expense_rejected">ወጪዎ ውድቅ ተደርጓል</string>
+
+    <!-- Transaction & Sync Statuses -->
+    <string name="status_draft">ረቂቅ (በስልክ ላይ)</string>
+    <string name="status_submitted">ለማጽደቅ ቀርቧል</string>
+    <string name="status_approved">ጸድቋል</string>
+    <string name="status_rejected">ውድቅ ተደርጓል</string>
+    <string name="sync_pending">ለመላክ በመጠባበቅ ላይ</string>
+    <string name="sync_synced">ተመሳስሏል</string>
+    <string name="sync_failed">ማመሳሰል አልተሳካም</string>
 </resources>
