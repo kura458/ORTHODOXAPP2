@@ -9,6 +9,7 @@ namespace EOC.Finance.API.Controllers
     [Authorize]
     [ApiController]
     [Route("api/[controller]")]
+    [Route("api/v1/[controller]")]
     public class ReportController : ControllerBase
     {
         private readonly IReportService _reportService;
