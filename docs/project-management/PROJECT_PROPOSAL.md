@@ -150,15 +150,15 @@ To design, implement, and deploy an upgraded, enterprise-grade, offline-first Fi
 
 ---
 
-## **7. Team Composition & Equal Work Allocation**
+## **7. Team Composition & Responsibilities**
 
-In compliance with course requirements for fair, balanced, and proportional student contributions, Group 4 operates under an **Equal 3-Member Contribution Model**:
+In compliance with course requirements for balanced and proportional student contributions, Group 4 consists of **Kura**, **Biniyam**, and **Ruhama**:
 
 | Team Member | Scope of Module Responsibility |
 | :--- | :--- |
-| **Member 1 (`kura458`)** | Core System Architecture, Room/EF Core Schemas, JWT Auth, 4-Tier RBAC & Navigation Security Guards (`ProtectedRoute.kt`, `NavGraph.kt`). |
-| **Member 2 (`biniyamagegnehu`)** | Financial Ledger (Income/Expense), Multi-Currency Rate Engine, Multi-Stage Approvals & Offline Room Sync Queue (`RecordIncomeScreen.kt`, `ApprovalsScreen.kt`, `SyncManager.kt`). |
-| **Member 3 (`Ruhama27`)** | Digitized *Chure* Mutual Aid Subsystem, SignalR Live Dashboard Hub & Multilingual Localization Engine (`ChureScreen.kt`, `SignalRManager.kt`, `LanguageScreen.kt`). |
+| **Kura (`kura458`)** | Core System Architecture, Room/EF Core Schemas, JWT Auth, 6-Role RBAC & Navigation Security Guards (`ProtectedRoute.kt`, `NavGraph.kt`, `ChurchScopeService.cs`). |
+| **Biniyam (`biniyamagegnehu`)** | Financial Ledger (Income/Expense/Contributions), Multi-Stage Approvals, Idempotency & Offline Room/WorkManager Sync (`RecordIncomeScreen.kt`, `ApprovalsScreen.kt`, `SyncManager.kt`). |
+| **Ruhama (`Ruhama27`)** | Automated API & Android Testing (`EOC-Finance-API.Tests`, `RoomMigrationTest.kt`), QA Cleanup & Multilingual Localization Engine (`LanguageScreen.kt`, `Localization.kt`, `values-am`). |
 
 ---
 
