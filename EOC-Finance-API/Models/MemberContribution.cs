@@ -55,4 +55,7 @@ public class MemberContribution
 
     [MaxLength(64)]
     public string? ClientTransactionId { get; set; }
+
+    [Timestamp]
+    public byte[]? RowVersion { get; set; }
 }
