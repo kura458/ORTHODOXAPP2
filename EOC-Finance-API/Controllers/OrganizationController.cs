@@ -8,6 +8,7 @@ namespace EOC.Finance.API.Controllers
     [Authorize]
     [ApiController]
     [Route("api/[controller]")]
+    [Route("api/v1/[controller]")]
     public class OrganizationController : ControllerBase
     {
         private readonly AppDbContext _context;

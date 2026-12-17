@@ -52,8 +52,32 @@ namespace EOC.Finance.API.Services
                 .FirstOrDefaultAsync(
                     u => u.Email.ToLower() == normalizedEmail);
 
-            if (user == null || !user.IsActive)
+            if (user == null)
             {
+                _context.AuditLogs.Add(new AuditLog
+                {
+                    UserId = null,
+                    Action = "LOGIN_FAILED",
+                    TableName = "Users",
+                    Details = $"Failed login attempt for unknown account",
+                    Timestamp = DateTime.UtcNow
+                });
+                await _context.SaveChangesAsync();
+                return null;
+            }
+
+            if (!user.IsActive)
+            {
+                _context.AuditLogs.Add(new AuditLog
+                {
+                    UserId = user.Id,
+                    Action = "LOGIN_INACTIVE",
+                    TableName = "Users",
+                    RecordId = user.Id,
+                    Details = $"Inactive account login blocked; ChurchId={user.ChurchId}",
+                    Timestamp = DateTime.UtcNow
+                });
+                await _context.SaveChangesAsync();
                 return null;
             }
 
@@ -65,6 +89,16 @@ namespace EOC.Finance.API.Services
 
             if (verificationResult == PasswordVerificationResult.Failed)
             {
+                _context.AuditLogs.Add(new AuditLog
+                {
+                    UserId = user.Id,
+                    Action = "LOGIN_FAILED",
+                    TableName = "Users",
+                    RecordId = user.Id,
+                    Details = $"Invalid password; ChurchId={user.ChurchId}",
+                    Timestamp = DateTime.UtcNow
+                });
+                await _context.SaveChangesAsync();
                 return null;
             }
 
@@ -74,9 +108,18 @@ namespace EOC.Finance.API.Services
             {
                 user.PasswordHash =
                     _passwordHasher.HashPassword(user, password);
-
-                await _context.SaveChangesAsync();
             }
+
+            _context.AuditLogs.Add(new AuditLog
+            {
+                UserId = user.Id,
+                Action = "LOGIN_SUCCESS",
+                TableName = "Users",
+                RecordId = user.Id,
+                Details = $"Role={AppRoles.FromRoleId(user.RoleId)}; ChurchId={user.ChurchId}",
+                Timestamp = DateTime.UtcNow
+            });
+            await _context.SaveChangesAsync();
 
             var token = GenerateJwtToken(user);
 
