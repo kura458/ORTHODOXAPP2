@@ -21,7 +21,16 @@ data class SyncBatchResult(
     val syncedCount: Int,
     val transientFailureCount: Int,
     val permanentFailureCount: Int
-)
+) {
+    val hasFailures: Boolean
+        get() = transientFailureCount > 0 || permanentFailureCount > 0
+
+    fun summaryMessage(): String = when {
+        syncedCount == 0 && !hasFailures -> "All local records are up to date."
+        !hasFailures -> "Synced $syncedCount record(s) to server."
+        else -> "Synced $syncedCount; $transientFailureCount pending retry, $permanentFailureCount failed."
+    }
+}
 
 /**
  * Durable Offline-First Sync Manager.
