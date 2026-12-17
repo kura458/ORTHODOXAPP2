@@ -1,5 +1,6 @@
 using EOC.Finance.API.Constants;
 using EOC.Finance.API.Data;
+using EOC.Finance.API.DTOs;
 using EOC.Finance.API.Models;
 using EOC.Finance.API.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -11,6 +12,7 @@ namespace EOC.Finance.API.Controllers;
 [Authorize]
 [ApiController]
 [Route("api/[controller]")]
+[Route("api/v1/[controller]")]
 public class FinancialController : ControllerBase
 {
     private readonly AppDbContext _context;
@@ -69,17 +71,17 @@ public class FinancialController : ControllerBase
 
     [HttpPost("income")]
     [Authorize(Roles = $"{AppRoles.Treasurer},{AppRoles.ChurchAdmin},{AppRoles.SynodAdmin}")]
-    public async Task<IActionResult> RecordIncome([FromBody] Income income, CancellationToken ct = default)
+    public async Task<IActionResult> RecordIncome([FromBody] CreateIncomeRequest request, CancellationToken ct = default)
     {
         var scope = _scopeService.GetUserScope(User);
         if (scope == null) return Unauthorized();
 
-        if (income.Amount <= 0)
+        if (request.Amount <= 0)
         {
             return BadRequest(new { code = "INVALID_AMOUNT", message = "Amount must be greater than zero." });
         }
 
-        if (!await _scopeService.CanAccessChurchAsync(User, income.ChurchId, ct))
+        if (!await _scopeService.CanAccessChurchAsync(User, request.ChurchId, ct))
         {
             return StatusCode(StatusCodes.Status403Forbidden, new
             {
@@ -88,27 +90,40 @@ public class FinancialController : ControllerBase
             });
         }
 
-        if (!string.IsNullOrWhiteSpace(income.ClientTransactionId))
+        string? normalizedKey = null;
+        if (!string.IsNullOrWhiteSpace(request.ClientTransactionId))
         {
-            var normalizedKey = income.ClientTransactionId.Trim();
+            normalizedKey = request.ClientTransactionId.Trim();
             var existing = await _context.IncomeRecords.AsNoTracking()
-                .FirstOrDefaultAsync(i => i.ChurchId == income.ChurchId && i.ClientTransactionId == normalizedKey, ct);
+                .FirstOrDefaultAsync(i => i.ChurchId == request.ChurchId && i.ClientTransactionId == normalizedKey, ct);
             if (existing != null)
             {
                 return Ok(existing);
             }
-            income.ClientTransactionId = normalizedKey;
         }
 
-        var initialStatus = string.Equals(income.Status, "DRAFT", StringComparison.OrdinalIgnoreCase)
+        var initialStatus = string.Equals(request.Status, "DRAFT", StringComparison.OrdinalIgnoreCase)
             ? "DRAFT"
             : "SUBMITTED";
 
-        income.Id = 0;
-        income.CreatedBy = scope.UserId;
-        income.ApprovedBy = null;
-        income.Date = DateTime.UtcNow;
-        income.Status = initialStatus;
+        var income = new Income
+        {
+            ChurchId = request.ChurchId,
+            Amount = request.Amount,
+            Currency = string.IsNullOrWhiteSpace(request.Currency) ? "ETB" : request.Currency.Trim().ToUpperInvariant(),
+            OriginalAmount = request.OriginalAmount,
+            OriginalCurrency = request.OriginalCurrency,
+            Source = request.Source.Trim(),
+            Category = request.Category.Trim(),
+            Description = request.Description,
+            PaymentMethod = request.PaymentMethod,
+            ReferenceNumber = request.ReferenceNumber,
+            ClientTransactionId = normalizedKey,
+            CreatedBy = scope.UserId,
+            ApprovedBy = null,
+            Date = DateTime.UtcNow,
+            Status = initialStatus
+        };
 
         _context.IncomeRecords.Add(income);
         await _context.SaveChangesAsync(ct);
@@ -220,7 +235,14 @@ public class FinancialController : ControllerBase
             Timestamp = DateTime.UtcNow
         });
 
-        await _context.SaveChangesAsync(ct);
+        try
+        {
+            await _context.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return Conflict(new { code = "CONCURRENT_MODIFICATION", message = "This income record was modified by another user." });
+        }
         return Ok(new { message = "Income record approved successfully.", income });
     }
 
@@ -325,17 +347,17 @@ public class FinancialController : ControllerBase
 
     [HttpPost("expenses")]
     [Authorize(Roles = $"{AppRoles.Treasurer},{AppRoles.ChurchAdmin},{AppRoles.SynodAdmin}")]
-    public async Task<IActionResult> RecordExpense([FromBody] Expense expense, CancellationToken ct = default)
+    public async Task<IActionResult> RecordExpense([FromBody] CreateExpenseRequest request, CancellationToken ct = default)
     {
         var scope = _scopeService.GetUserScope(User);
         if (scope == null) return Unauthorized();
 
-        if (expense.Amount <= 0)
+        if (request.Amount <= 0)
         {
             return BadRequest(new { code = "INVALID_AMOUNT", message = "Amount must be greater than zero." });
         }
 
-        if (!await _scopeService.CanAccessChurchAsync(User, expense.ChurchId, ct))
+        if (!await _scopeService.CanAccessChurchAsync(User, request.ChurchId, ct))
         {
             return StatusCode(StatusCodes.Status403Forbidden, new
             {
@@ -344,28 +366,39 @@ public class FinancialController : ControllerBase
             });
         }
 
-        if (!string.IsNullOrWhiteSpace(expense.ClientTransactionId))
+        string? normalizedKey = null;
+        if (!string.IsNullOrWhiteSpace(request.ClientTransactionId))
         {
-            var normalizedKey = expense.ClientTransactionId.Trim();
+            normalizedKey = request.ClientTransactionId.Trim();
             var existing = await _context.Expenses.AsNoTracking()
-                .FirstOrDefaultAsync(e => e.ChurchId == expense.ChurchId && e.ClientTransactionId == normalizedKey, ct);
+                .FirstOrDefaultAsync(e => e.ChurchId == request.ChurchId && e.ClientTransactionId == normalizedKey, ct);
             if (existing != null)
             {
                 return Ok(existing);
             }
-            expense.ClientTransactionId = normalizedKey;
         }
 
-        var initialStatus = string.Equals(expense.Status, "DRAFT", StringComparison.OrdinalIgnoreCase)
+        var initialStatus = string.Equals(request.Status, "DRAFT", StringComparison.OrdinalIgnoreCase)
             ? "DRAFT"
             : "SUBMITTED";
 
-        expense.Id = 0;
-        expense.RequestedBy = scope.UserId;
-        expense.ApprovedBy = null;
-        expense.RejectionReason = null;
-        expense.Date = DateTime.UtcNow;
-        expense.Status = initialStatus;
+        var expense = new Expense
+        {
+            ChurchId = request.ChurchId,
+            Amount = request.Amount,
+            Currency = string.IsNullOrWhiteSpace(request.Currency) ? "ETB" : request.Currency.Trim().ToUpperInvariant(),
+            Recipient = request.Recipient.Trim(),
+            Category = request.Category.Trim(),
+            Description = request.Description,
+            PaymentMethod = request.PaymentMethod,
+            ReferenceNumber = request.ReferenceNumber,
+            ClientTransactionId = normalizedKey,
+            RequestedBy = scope.UserId,
+            ApprovedBy = null,
+            RejectionReason = null,
+            Date = DateTime.UtcNow,
+            Status = initialStatus
+        };
 
         _context.Expenses.Add(expense);
         await _context.SaveChangesAsync(ct);
@@ -626,17 +659,17 @@ public class FinancialController : ControllerBase
 
     [HttpPost("contributions")]
     [Authorize(Roles = $"{AppRoles.Treasurer},{AppRoles.ChurchAdmin},{AppRoles.SynodAdmin}")]
-    public async Task<IActionResult> RecordContribution([FromBody] MemberContribution contribution, CancellationToken ct = default)
+    public async Task<IActionResult> RecordContribution([FromBody] CreateContributionRequest request, CancellationToken ct = default)
     {
         var scope = _scopeService.GetUserScope(User);
         if (scope == null) return Unauthorized();
 
-        if (contribution.Amount <= 0)
+        if (request.Amount <= 0)
         {
             return BadRequest(new { code = "INVALID_AMOUNT", message = "Amount must be greater than zero." });
         }
 
-        if (!await _scopeService.CanAccessChurchAsync(User, contribution.ChurchId, ct))
+        if (!await _scopeService.CanAccessChurchAsync(User, request.ChurchId, ct))
         {
             return StatusCode(StatusCodes.Status403Forbidden, new
             {
@@ -646,35 +679,45 @@ public class FinancialController : ControllerBase
         }
 
         var memberValid = await _context.Users.AnyAsync(
-            u => u.Id == contribution.MemberId && u.ChurchId == contribution.ChurchId,
+            u => u.Id == request.MemberId && u.ChurchId == request.ChurchId,
             ct);
         if (!memberValid)
         {
             return BadRequest(new { code = "INVALID_MEMBER", message = "Member does not belong to the specified church." });
         }
 
-        if (!string.IsNullOrWhiteSpace(contribution.ClientTransactionId))
+        string? normalizedKey = null;
+        if (!string.IsNullOrWhiteSpace(request.ClientTransactionId))
         {
-            var normalizedKey = contribution.ClientTransactionId.Trim();
+            normalizedKey = request.ClientTransactionId.Trim();
             var existing = await _context.MemberContributions.AsNoTracking()
-                .FirstOrDefaultAsync(c => c.ChurchId == contribution.ChurchId && c.ClientTransactionId == normalizedKey, ct);
+                .FirstOrDefaultAsync(c => c.ChurchId == request.ChurchId && c.ClientTransactionId == normalizedKey, ct);
             if (existing != null)
             {
                 return Ok(existing);
             }
-            contribution.ClientTransactionId = normalizedKey;
         }
 
-        var initialStatus = string.Equals(contribution.Status, "DRAFT", StringComparison.OrdinalIgnoreCase)
+        var initialStatus = string.Equals(request.Status, "DRAFT", StringComparison.OrdinalIgnoreCase)
             ? "DRAFT"
             : "SUBMITTED";
 
-        contribution.Id = 0;
-        contribution.CreatedBy = scope.UserId;
-        contribution.ApprovedBy = null;
-        contribution.RejectionReason = null;
-        contribution.Date = DateTime.UtcNow;
-        contribution.Status = initialStatus;
+        var contribution = new MemberContribution
+        {
+            ChurchId = request.ChurchId,
+            MemberId = request.MemberId,
+            Amount = request.Amount,
+            Currency = string.IsNullOrWhiteSpace(request.Currency) ? "ETB" : request.Currency.Trim().ToUpperInvariant(),
+            Category = request.Category.Trim(),
+            ReferenceNumber = request.ReferenceNumber,
+            Notes = request.Notes,
+            ClientTransactionId = normalizedKey,
+            CreatedBy = scope.UserId,
+            ApprovedBy = null,
+            RejectionReason = null,
+            Date = DateTime.UtcNow,
+            Status = initialStatus
+        };
 
         _context.MemberContributions.Add(contribution);
         await _context.SaveChangesAsync(ct);
@@ -800,6 +843,46 @@ public class FinancialController : ControllerBase
 
         await _context.SaveChangesAsync(ct);
         return Ok(new { message = "Contribution rejected.", reason = trimmedReason });
+    }
+
+    // --- AUDIT LOG VIEWING (FR-019) ---
+
+    [HttpGet("audit-logs")]
+    [Authorize(Roles = $"{AppRoles.Auditor},{AppRoles.ChurchAdmin},{AppRoles.DioceseAdmin},{AppRoles.SynodAdmin}")]
+    public async Task<IActionResult> GetAuditLogs(
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 50,
+        CancellationToken ct = default)
+    {
+        var scopedChurchIds = await _scopeService.GetScopedChurchIdsAsync(User, ct);
+        IQueryable<AuditLog> query = _context.AuditLogs.AsNoTracking();
+
+        if (scopedChurchIds != null)
+        {
+            if (scopedChurchIds.Count == 0)
+            {
+                return Ok(Array.Empty<AuditLog>());
+            }
+
+            var scopedUserIds = await _context.Users.AsNoTracking()
+                .Where(u => u.ChurchId.HasValue && scopedChurchIds.Contains(u.ChurchId.Value))
+                .Select(u => u.Id)
+                .ToListAsync(ct);
+
+            query = query.Where(a => a.UserId.HasValue && scopedUserIds.Contains(a.UserId.Value));
+        }
+
+        page = Math.Max(1, page);
+        pageSize = Math.Clamp(pageSize, 1, 200);
+
+        var logs = await query
+            .OrderByDescending(a => a.Timestamp)
+            .ThenByDescending(a => a.Id)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync(ct);
+
+        return Ok(logs);
     }
 }
 

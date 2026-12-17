@@ -55,5 +55,8 @@ namespace EOC.Finance.API.Models
 
         [MaxLength(64)]
         public string? ClientTransactionId { get; set; }
+
+        [Timestamp]
+        public byte[]? RowVersion { get; set; }
     }
 }

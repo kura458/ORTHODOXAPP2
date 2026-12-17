@@ -288,8 +288,8 @@ namespace EOCFinanceAPI.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
 
-                    b.Property<double>("Amount")
-                        .HasColumnType("float");
+                    b.Property<decimal>("Amount")
+                        .HasColumnType("decimal(18,2)");
 
                     b.Property<long?>("ApprovedBy")
                         .HasColumnType("bigint");
@@ -301,12 +301,40 @@ namespace EOCFinanceAPI.Migrations
                     b.Property<long>("ChurchId")
                         .HasColumnType("bigint");
 
+                    b.Property<string>("ClientTransactionId")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<DateTime>("Date")
                         .HasColumnType("datetime2");
+
+                    b.Property<string>("Description")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("PaymentMethod")
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<string>("Recipient")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("ReferenceNumber")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("RejectionReason")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<long>("RequestedBy")
+                        .HasColumnType("bigint");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -314,7 +342,13 @@ namespace EOCFinanceAPI.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("ChurchId");
+                    b.HasIndex("ApprovedBy");
+
+                    b.HasIndex("RequestedBy");
+
+                    b.HasIndex("ChurchId", "ClientTransactionId")
+                        .IsUnique()
+                        .HasFilter("[ClientTransactionId] IS NOT NULL");
 
                     b.ToTable("Expenses");
                 });
@@ -327,8 +361,11 @@ namespace EOCFinanceAPI.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
 
-                    b.Property<double>("Amount")
-                        .HasColumnType("float");
+                    b.Property<decimal>("Amount")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<long?>("ApprovedBy")
+                        .HasColumnType("bigint");
 
                     b.Property<string>("Category")
                         .IsRequired()
@@ -337,11 +374,39 @@ namespace EOCFinanceAPI.Migrations
                     b.Property<long>("ChurchId")
                         .HasColumnType("bigint");
 
+                    b.Property<string>("ClientTransactionId")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
                     b.Property<long>("CreatedBy")
                         .HasColumnType("bigint");
 
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<DateTime>("Date")
                         .HasColumnType("datetime2");
+
+                    b.Property<string>("Description")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<decimal?>("OriginalAmount")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("OriginalCurrency")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("PaymentMethod")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("ReferenceNumber")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
 
                     b.Property<string>("Source")
                         .IsRequired()
@@ -353,9 +418,13 @@ namespace EOCFinanceAPI.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("ChurchId");
+                    b.HasIndex("ApprovedBy");
 
                     b.HasIndex("CreatedBy");
+
+                    b.HasIndex("ChurchId", "ClientTransactionId")
+                        .IsUnique()
+                        .HasFilter("[ClientTransactionId] IS NOT NULL");
 
                     b.ToTable("IncomeRecords");
                 });
@@ -383,6 +452,77 @@ namespace EOCFinanceAPI.Migrations
                     b.HasIndex("UserId");
 
                     b.ToTable("LoginHistory");
+                });
+
+            modelBuilder.Entity("EOC.Finance.API.Models.MemberContribution", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<decimal>("Amount")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<long?>("ApprovedBy")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<long>("ChurchId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("ClientTransactionId")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<long>("CreatedBy")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime>("Date")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long>("MemberId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Notes")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("ReferenceNumber")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("RejectionReason")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ApprovedBy");
+
+                    b.HasIndex("CreatedBy");
+
+                    b.HasIndex("MemberId");
+
+                    b.HasIndex("ChurchId", "ClientTransactionId")
+                        .IsUnique()
+                        .HasFilter("[ClientTransactionId] IS NOT NULL");
+
+                    b.ToTable("MemberContributions");
                 });
 
             modelBuilder.Entity("EOC.Finance.API.Models.Notification", b =>
@@ -641,17 +781,35 @@ namespace EOCFinanceAPI.Migrations
 
             modelBuilder.Entity("EOC.Finance.API.Models.Expense", b =>
                 {
+                    b.HasOne("EOC.Finance.API.Models.User", "Approver")
+                        .WithMany()
+                        .HasForeignKey("ApprovedBy");
+
                     b.HasOne("EOC.Finance.API.Models.Church", "Church")
                         .WithMany()
                         .HasForeignKey("ChurchId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("EOC.Finance.API.Models.User", "Requester")
+                        .WithMany()
+                        .HasForeignKey("RequestedBy")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Approver");
+
                     b.Navigation("Church");
+
+                    b.Navigation("Requester");
                 });
 
             modelBuilder.Entity("EOC.Finance.API.Models.Income", b =>
                 {
+                    b.HasOne("EOC.Finance.API.Models.User", "Approver")
+                        .WithMany()
+                        .HasForeignKey("ApprovedBy");
+
                     b.HasOne("EOC.Finance.API.Models.Church", "Church")
                         .WithMany()
                         .HasForeignKey("ChurchId")
@@ -663,6 +821,8 @@ namespace EOCFinanceAPI.Migrations
                         .HasForeignKey("CreatedBy")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.Navigation("Approver");
 
                     b.Navigation("Church");
 
@@ -678,6 +838,39 @@ namespace EOCFinanceAPI.Migrations
                         .IsRequired();
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("EOC.Finance.API.Models.MemberContribution", b =>
+                {
+                    b.HasOne("EOC.Finance.API.Models.User", "Approver")
+                        .WithMany()
+                        .HasForeignKey("ApprovedBy");
+
+                    b.HasOne("EOC.Finance.API.Models.Church", "Church")
+                        .WithMany()
+                        .HasForeignKey("ChurchId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("EOC.Finance.API.Models.User", "Creator")
+                        .WithMany()
+                        .HasForeignKey("CreatedBy")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("EOC.Finance.API.Models.User", "Member")
+                        .WithMany()
+                        .HasForeignKey("MemberId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Approver");
+
+                    b.Navigation("Church");
+
+                    b.Navigation("Creator");
+
+                    b.Navigation("Member");
                 });
 
             modelBuilder.Entity("EOC.Finance.API.Models.Notification", b =>
