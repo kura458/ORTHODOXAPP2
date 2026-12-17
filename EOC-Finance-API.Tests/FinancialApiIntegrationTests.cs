@@ -391,4 +391,24 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
         Assert.Equal(HttpStatusCode.Unauthorized, r2.StatusCode);
         Assert.Equal(HttpStatusCode.TooManyRequests, r3.StatusCode);
     }
+
+    [Fact]
+    public async Task FR18_FR19_AuditLogs_ScopedAndRestrictedToAuthorizedRoles()
+    {
+        var auditorA = await CreateAuthenticatedClientAsync("auditorA@test.local");
+        var treasurerA = await CreateAuthenticatedClientAsync("treasurerA@test.local");
+
+        // Treasurer cannot view audit logs -> 403
+        var treasResp = await treasurerA.GetAsync("/api/v1/financial/audit-logs");
+        Assert.Equal(HttpStatusCode.Forbidden, treasResp.StatusCode);
+
+        // Auditor can view scoped audit logs via /api/v1/
+        var auditorResp = await auditorA.GetAsync("/api/v1/financial/audit-logs");
+        auditorResp.EnsureSuccessStatusCode();
+        var logs = await auditorResp.Content.ReadFromJsonAsync<List<AuditLog>>();
+        Assert.NotNull(logs);
+        Assert.Contains(logs!, l => l.Action == "LOGIN_SUCCESS");
+        // Must not contain Church B approver (UserId=7) logs
+        Assert.DoesNotContain(logs!, l => l.UserId == 7);
+    }
 }

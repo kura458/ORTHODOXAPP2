@@ -1,0 +1,136 @@
+package com.example.orthodoxapp
+
+import com.example.orthodoxapp.data.local.dao.FinanceDao
+import com.example.orthodoxapp.data.local.dao.SyncDao
+import com.example.orthodoxapp.data.model.Income
+import com.example.orthodoxapp.data.model.SyncQueue
+import com.example.orthodoxapp.data.model.User
+import com.example.orthodoxapp.data.network.ApiService
+import com.example.orthodoxapp.data.network.PaymentInitResponse
+import com.example.orthodoxapp.data.network.PaymentRequest
+import com.example.orthodoxapp.data.repository.SyncItemOutcome
+import com.example.orthodoxapp.data.repository.SyncManager
+import com.example.orthodoxapp.security.SecurityManager
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.runBlocking
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.ResponseBody.Companion.toResponseBody
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Test
+import retrofit2.Response
+import java.lang.reflect.Proxy
+
+class SyncExtendedUnitTest {
+
+    @After
+    fun cleanup() {
+        SecurityManager.logout()
+    }
+
+    @Test
+    fun syncBatch_handlesIncomeAndTransient503StopsWithRetryCount() = runBlocking {
+        val queue = mutableListOf(
+            SyncQueue(id = 1L, entityType = "INCOME", entityId = 10L, action = "CREATE"),
+            SyncQueue(id = 2L, entityType = "INCOME", entityId = 11L, action = "CREATE")
+        )
+        val syncedIds = mutableListOf<Long>()
+
+        val syncDao = object : SyncDao {
+            override suspend fun addToQueue(item: SyncQueue): Long = item.id
+            override fun getQueue(): Flow<List<SyncQueue>> = emptyFlow()
+            override suspend fun getNextInQueue(): SyncQueue? = queue.firstOrNull { it.isSynced == 0 }
+            override suspend fun markAsSynced(id: Long) { syncedIds.add(id) }
+            override suspend fun removeFromQueue(item: SyncQueue) { queue.removeIf { it.id == item.id } }
+            override suspend fun updateQueueItem(item: SyncQueue) {
+                val idx = queue.indexOfFirst { it.id == item.id }
+                if (idx >= 0) queue[idx] = item
+            }
+            override suspend fun clearQueue() { queue.clear() }
+        }
+
+        val inc10 = Income(id = 10L, churchId = 1L, accountId = 1L, amount = 100.0, source = "Tithe", createdBy = 4L)
+        val inc11 = Income(id = 11L, churchId = 1L, accountId = 1L, amount = 200.0, source = "Tithe", createdBy = 4L)
+        val financeDao = Proxy.newProxyInstance(
+            FinanceDao::class.java.classLoader,
+            arrayOf(FinanceDao::class.java)
+        ) { _, method, args ->
+            when (method.name) {
+                "getIncomeById" -> if (args?.get(0) == 10L) inc10 else inc11
+                else -> null
+            }
+        } as FinanceDao
+
+        val apiService = Proxy.newProxyInstance(
+            ApiService::class.java.classLoader,
+            arrayOf(ApiService::class.java)
+        ) { _, method, args ->
+            when (method.name) {
+                "recordIncome" -> {
+                    val body = args?.get(0) as Income
+                    if (body.id == 10L) Response.success(body)
+                    else Response.error<Income>(503, "Service Unavailable".toResponseBody("text/plain".toMediaType()))
+                }
+                else -> Response.success(Unit)
+            }
+        } as ApiService
+
+        val result = SyncManager(syncDao, financeDao, apiService).syncPendingQueue()
+        assertEquals(1, result.syncedCount)
+        assertEquals(1, result.transientFailureCount)
+        assertEquals(listOf(1L), syncedIds)
+        assertEquals(1, queue.size)
+        assertEquals(1, queue[0].retryCount)
+        assertTrue(queue[0].lastError?.contains("503") == true)
+    }
+
+    @Test
+    fun syncPayment_requiresAuthenticatedUser_andUsesRealProfile() = runBlocking {
+        val syncDao = object : SyncDao {
+            override suspend fun addToQueue(item: SyncQueue): Long = 1L
+            override fun getQueue(): Flow<List<SyncQueue>> = emptyFlow()
+            override suspend fun getNextInQueue(): SyncQueue? = null
+            override suspend fun markAsSynced(id: Long) {}
+            override suspend fun removeFromQueue(item: SyncQueue) {}
+            override suspend fun updateQueueItem(item: SyncQueue) {}
+            override suspend fun clearQueue() {}
+        }
+
+        val paymentRecord = Income(id = 55L, churchId = 1L, accountId = 1L, amount = 500.0, source = "Tithe", createdBy = 4L, category = "TITHE")
+        val financeDao = Proxy.newProxyInstance(
+            FinanceDao::class.java.classLoader,
+            arrayOf(FinanceDao::class.java)
+        ) { _, method, _ ->
+            if (method.name == "getIncomeById") paymentRecord else null
+        } as FinanceDao
+
+        var capturedEmail: String? = null
+        val apiService = Proxy.newProxyInstance(
+            ApiService::class.java.classLoader,
+            arrayOf(ApiService::class.java)
+        ) { _, method, args ->
+            if (method.name == "initializePayment") {
+                val req = args?.get(0) as PaymentRequest
+                capturedEmail = req.email
+                Response.success(PaymentInitResponse("https://checkout.local", "TX-55"))
+            } else Response.success(Unit)
+        } as ApiService
+
+        val manager = SyncManager(syncDao, financeDao, apiService)
+
+        // Unauthenticated -> fails visibly
+        SecurityManager.logout()
+        val unauth = manager.processSyncItem(SyncQueue(id = 9L, entityType = "PAYMENT", entityId = 55L, action = "CREATE"))
+        assertTrue(unauth is SyncItemOutcome.PermanentFailure)
+
+        // Authenticated -> uses real user email (never offline@church.local)
+        SecurityManager.authenticate(
+            User(id = 4L, name = "Abba Tesfaye", email = "tesfaye@church.org", passwordHash = "", roleId = 4L, churchId = 1L),
+            "jwt-token"
+        )
+        val auth = manager.processSyncItem(SyncQueue(id = 10L, entityType = "PAYMENT", entityId = 55L, action = "CREATE"))
+        assertTrue(auth is SyncItemOutcome.Synced)
+        assertEquals("tesfaye@church.org", capturedEmail)
+    }
+}
