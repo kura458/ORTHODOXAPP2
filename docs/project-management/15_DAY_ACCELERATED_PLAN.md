@@ -42,14 +42,10 @@ This accelerated execution roadmap compresses the development lifecycle into a s
 
 #### **Day 2: Authentication & Role-Based Access Control (RBAC)**
 - **Tasks**:
-  1. Test JWT token issuance & claim-based authorization on the .NET API (`AuthService.cs`).
-  2. Verify strict navigation guardrails in Android Compose (`ProtectedRoute.kt` and `NavGraph.kt`).
-  3. Validate role views:
-     - `SYNOD_ADMIN` -> National Synod Dashboard (`SynodDashboardScreen.kt`).
-     - `DIOCESE_ADMIN` -> Diocese Dashboard (`DioceseDashboardScreen.kt`).
-     - `CHURCH_ADMIN` -> Local Church Dashboard (`ChurchDashboardScreen.kt`).
-     - `MEMBER` -> Member View & Chure Participation (`ChureScreen.kt`).
-- **Deliverable**: Verified RBAC authentication flow across all 4 user tiers.
+  1. Test JWT token issuance & claim-based authorization on the .NET API (`AuthService.cs`, `AppRoles.cs`, `ChurchScopeService.cs`).
+  2. Verify role-aware navigation in Android Compose (`ProtectedRoute.kt`, `NavGraph.kt`, `SecurityManager.kt`).
+  3. Validate canonical roles (`SYNOD_ADMIN`, `DIOCESE_ADMIN`, `CHURCH_ADMIN`, `TREASURER`, `APPROVER`, `AUDITOR`, `MEMBER`).
+- **Deliverable**: Verified RBAC authentication & church/diocese isolation across all roles.
 
 #### **Day 3: Income Recording & Multi-Currency Engine**
 - **Tasks**:
@@ -58,14 +54,12 @@ This accelerated execution roadmap compresses the development lifecycle into a s
   3. Validate database inserts into the `income` table and audit log entry.
 - **Deliverable**: Functioning Income entry module with live exchange rate conversion.
 
-#### **Day 4: Expense Entry & Multi-Tier Approval Workflow**
+#### **Day 4: Expense Entry & Approval Workflow**
 - **Tasks**:
-  1. Validate Expense creation (`RecordExpenseScreen.kt`).
-  2. Test multi-tier expense approval rules (`ApprovalWorkflowService.cs` & `ApprovalsScreen.kt`):
-     - Standard expense (< 50,000 ETB): Single Parish Admin sign-off.
-     - High-value expense (>= 50,000 ETB): Triggers PENDING state requiring Diocese/Synod approval.
-  3. Verify status updates: `PENDING` -> `APPROVED` / `REJECTED`.
-- **Deliverable**: Complete multi-stage expense approval workflow.
+  1. Validate Expense creation (`RecordExpenseScreen.kt`, `CreateExpenseRequest` DTO).
+  2. Enforce `SUBMITTED`-only approval/rejection rules with creator/approver separation of duties and mandatory rejection reasons (no unconfirmed ETB auto-approval thresholds).
+  3. Verify status transitions: `DRAFT` -> `SUBMITTED` -> `APPROVED` / `REJECTED` with `RowVersion` concurrency.
+- **Deliverable**: Complete separation-of-duties expense approval workflow.
 
 #### **Day 5: Milestone Review 1 — Core Ledger Verification**
 - **Tasks**:
@@ -135,7 +129,7 @@ This accelerated execution roadmap compresses the development lifecycle into a s
      - User registration & login -> Income/Expense entry -> Approval -> Offline sync -> Chure payout -> Report export.
   2. Verify audit logs (`AuditLogScreen.kt`) capture all state changes correctly.
   3. Fix edge cases, null pointer exceptions, or styling overflow issues.
-- **Deliverable**: Production-ready, bug-free APK release (`releases/app-release.apk`).
+- **Deliverable**: Signed release APK distributed via **GitHub Releases** (`v1.0.0`).
 
 #### **Day 14: Project Documentation & Defense Slides Preparation**
 - **Tasks**:
