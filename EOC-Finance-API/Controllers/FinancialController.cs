@@ -39,31 +39,22 @@ public class FinancialController : ControllerBase
 
         if (scopedChurchIds != null)
         {
-            if (scopedChurchIds.Count == 0)
-            {
-                return Ok(Array.Empty<Income>());
-            }
+            if (scopedChurchIds.Count == 0) return Ok(Array.Empty<Income>());
             query = query.Where(i => scopedChurchIds.Contains(i.ChurchId));
         }
 
         if (!string.IsNullOrWhiteSpace(status))
-        {
             query = query.Where(i => i.Status == status.Trim().ToUpperInvariant());
-        }
 
         if (!string.IsNullOrWhiteSpace(category))
-        {
             query = query.Where(i => i.Category == category.Trim());
-        }
 
-        page = Math.Max(1, page);
-        pageSize = Math.Clamp(pageSize, 1, 200);
-
+        var (safePage, safeSize) = NormalizePagination(page, pageSize);
         var list = await query
             .OrderByDescending(i => i.Date)
             .ThenByDescending(i => i.Id)
-            .Skip((page - 1) * pageSize)
-            .Take(pageSize)
+            .Skip((safePage - 1) * safeSize)
+            .Take(safeSize)
             .ToListAsync(ct);
 
         return Ok(list);
@@ -73,44 +64,23 @@ public class FinancialController : ControllerBase
     [Authorize(Roles = $"{AppRoles.Treasurer},{AppRoles.ChurchAdmin},{AppRoles.SynodAdmin}")]
     public async Task<IActionResult> RecordIncome([FromBody] CreateIncomeRequest request, CancellationToken ct = default)
     {
-        var scope = _scopeService.GetUserScope(User);
-        if (scope == null) return Unauthorized();
+        var (scope, error) = await ValidateCreateScopeAsync(request.ChurchId, request.Amount, "record income", ct);
+        if (error != null) return error;
 
-        if (request.Amount <= 0)
+        var normalizedKey = NormalizeKey(request.ClientTransactionId);
+        if (normalizedKey != null)
         {
-            return BadRequest(new { code = "INVALID_AMOUNT", message = "Amount must be greater than zero." });
-        }
-
-        if (!await _scopeService.CanAccessChurchAsync(User, request.ChurchId, ct))
-        {
-            return StatusCode(StatusCodes.Status403Forbidden, new
-            {
-                code = "CHURCH_SCOPE_FORBIDDEN",
-                message = "You are not authorized to record income for this church."
-            });
-        }
-
-        string? normalizedKey = null;
-        if (!string.IsNullOrWhiteSpace(request.ClientTransactionId))
-        {
-            normalizedKey = request.ClientTransactionId.Trim();
             var existing = await _context.IncomeRecords.AsNoTracking()
                 .FirstOrDefaultAsync(i => i.ChurchId == request.ChurchId && i.ClientTransactionId == normalizedKey, ct);
-            if (existing != null)
-            {
-                return Ok(existing);
-            }
+            if (existing != null) return Ok(existing);
         }
 
-        var initialStatus = string.Equals(request.Status, "DRAFT", StringComparison.OrdinalIgnoreCase)
-            ? "DRAFT"
-            : "SUBMITTED";
-
+        var initialStatus = ResolveInitialStatus(request.Status);
         var income = new Income
         {
             ChurchId = request.ChurchId,
             Amount = request.Amount,
-            Currency = string.IsNullOrWhiteSpace(request.Currency) ? "ETB" : request.Currency.Trim().ToUpperInvariant(),
+            Currency = NormalizeCurrency(request.Currency),
             OriginalAmount = request.OriginalAmount,
             OriginalCurrency = request.OriginalCurrency,
             Source = request.Source.Trim(),
@@ -119,7 +89,7 @@ public class FinancialController : ControllerBase
             PaymentMethod = request.PaymentMethod,
             ReferenceNumber = request.ReferenceNumber,
             ClientTransactionId = normalizedKey,
-            CreatedBy = scope.UserId,
+            CreatedBy = scope!.UserId,
             ApprovedBy = null,
             Date = DateTime.UtcNow,
             Status = initialStatus
@@ -128,15 +98,8 @@ public class FinancialController : ControllerBase
         _context.IncomeRecords.Add(income);
         await _context.SaveChangesAsync(ct);
 
-        _context.AuditLogs.Add(new AuditLog
-        {
-            UserId = scope.UserId,
-            Action = $"INCOME_{initialStatus}",
-            TableName = "IncomeRecords",
-            RecordId = income.Id,
-            Details = $"Role={scope.Role}; ChurchId={income.ChurchId}; Amount={income.Amount} {income.Currency}",
-            Timestamp = DateTime.UtcNow
-        });
+        AddAuditLog(scope.UserId, $"INCOME_{initialStatus}", "IncomeRecords", income.Id,
+            $"Role={scope.Role}; ChurchId={income.ChurchId}; Amount={income.Amount} {income.Currency}");
         await _context.SaveChangesAsync(ct);
 
         return Ok(income);
@@ -146,40 +109,15 @@ public class FinancialController : ControllerBase
     [Authorize(Roles = $"{AppRoles.Treasurer},{AppRoles.ChurchAdmin},{AppRoles.SynodAdmin}")]
     public async Task<IActionResult> SubmitIncome(long id, CancellationToken ct = default)
     {
-        var scope = _scopeService.GetUserScope(User);
-        if (scope == null) return Unauthorized();
-
         var income = await _context.IncomeRecords.FindAsync(new object[] { id }, ct);
         if (income == null) return NotFound(new { message = "Income record not found." });
 
-        if (!await _scopeService.CanAccessChurchAsync(User, income.ChurchId, ct))
-        {
-            return StatusCode(StatusCodes.Status403Forbidden, new
-            {
-                code = "CHURCH_SCOPE_FORBIDDEN",
-                message = "You are not authorized to submit income for this church."
-            });
-        }
+        var (scope, error) = await ValidateSubmitAsync(income.ChurchId, income.Status, "income", ct);
+        if (error != null) return error;
 
-        if (!string.Equals(income.Status, "DRAFT", StringComparison.OrdinalIgnoreCase))
-        {
-            return Conflict(new
-            {
-                code = "INVALID_TRANSACTION_STATE",
-                message = $"Only DRAFT records can be submitted. Current status: {income.Status}."
-            });
-        }
-
-        income.Status = "SUBMITTED";
-        _context.AuditLogs.Add(new AuditLog
-        {
-            UserId = scope.UserId,
-            Action = "INCOME_SUBMITTED",
-            TableName = "IncomeRecords",
-            RecordId = income.Id,
-            Details = $"Role={scope.Role}; ChurchId={income.ChurchId}",
-            Timestamp = DateTime.UtcNow
-        });
+        income.Status = TransactionStatuses.Submitted;
+        AddAuditLog(scope!.UserId, "INCOME_SUBMITTED", "IncomeRecords", income.Id,
+            $"Role={scope.Role}; ChurchId={income.ChurchId}");
 
         await _context.SaveChangesAsync(ct);
         return Ok(income);
@@ -189,60 +127,20 @@ public class FinancialController : ControllerBase
     [Authorize(Roles = $"{AppRoles.Approver},{AppRoles.ChurchAdmin},{AppRoles.DioceseAdmin},{AppRoles.SynodAdmin}")]
     public async Task<IActionResult> ApproveIncome(long id, CancellationToken ct = default)
     {
-        var scope = _scopeService.GetUserScope(User);
-        if (scope == null) return Unauthorized();
-
         var income = await _context.IncomeRecords.FindAsync(new object[] { id }, ct);
         if (income == null) return NotFound(new { message = "Income record not found." });
 
-        if (!await _scopeService.CanAccessChurchAsync(User, income.ChurchId, ct))
-        {
-            return StatusCode(StatusCodes.Status403Forbidden, new
-            {
-                code = "CHURCH_SCOPE_FORBIDDEN",
-                message = "You are not authorized to approve income for this church."
-            });
-        }
+        var (scope, error) = await ValidateApproveAsync(income.ChurchId, income.Status, income.CreatedBy, "income", ct);
+        if (error != null) return error;
 
-        if (!string.Equals(income.Status, "SUBMITTED", StringComparison.OrdinalIgnoreCase))
-        {
-            return Conflict(new
-            {
-                code = "INVALID_TRANSACTION_STATE",
-                message = $"Only SUBMITTED records can be approved. Current status: {income.Status}."
-            });
-        }
+        income.ApprovedBy = scope!.UserId;
+        income.Status = TransactionStatuses.Approved;
+        AddAuditLog(scope.UserId, "INCOME_APPROVED", "IncomeRecords", income.Id,
+            $"Role={scope.Role}; ChurchId={income.ChurchId}; Amount={income.Amount} {income.Currency}");
 
-        if (income.CreatedBy == scope.UserId && scope.Role != AppRoles.SynodAdmin)
-        {
-            return StatusCode(StatusCodes.Status403Forbidden, new
-            {
-                code = "SELF_APPROVAL_NOT_ALLOWED",
-                message = "Separation of duties violation: Creator cannot approve their own transaction."
-            });
-        }
+        var concurrencyError = await SaveWithConcurrencyAsync("This income record was modified by another user.", ct);
+        if (concurrencyError != null) return concurrencyError;
 
-        income.ApprovedBy = scope.UserId;
-        income.Status = "APPROVED";
-
-        _context.AuditLogs.Add(new AuditLog
-        {
-            UserId = scope.UserId,
-            Action = "INCOME_APPROVED",
-            TableName = "IncomeRecords",
-            RecordId = income.Id,
-            Details = $"Role={scope.Role}; ChurchId={income.ChurchId}; Amount={income.Amount} {income.Currency}",
-            Timestamp = DateTime.UtcNow
-        });
-
-        try
-        {
-            await _context.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            return Conflict(new { code = "CONCURRENT_MODIFICATION", message = "This income record was modified by another user." });
-        }
         return Ok(new { message = "Income record approved successfully.", income });
     }
 
@@ -250,53 +148,19 @@ public class FinancialController : ControllerBase
     [Authorize(Roles = $"{AppRoles.Approver},{AppRoles.ChurchAdmin},{AppRoles.DioceseAdmin},{AppRoles.SynodAdmin}")]
     public async Task<IActionResult> RejectIncome(long id, [FromBody] RejectRequest? request, CancellationToken ct = default)
     {
-        var scope = _scopeService.GetUserScope(User);
-        if (scope == null) return Unauthorized();
-
-        if (request == null || string.IsNullOrWhiteSpace(request.Reason))
-        {
-            return BadRequest(new
-            {
-                code = "REJECTION_REASON_REQUIRED",
-                message = "A non-empty rejection reason is required."
-            });
-        }
-
         var income = await _context.IncomeRecords.FindAsync(new object[] { id }, ct);
         if (income == null) return NotFound(new { message = "Income record not found." });
 
-        if (!await _scopeService.CanAccessChurchAsync(User, income.ChurchId, ct))
-        {
-            return StatusCode(StatusCodes.Status403Forbidden, new
-            {
-                code = "CHURCH_SCOPE_FORBIDDEN",
-                message = "You are not authorized to reject income for this church."
-            });
-        }
+        var (scope, trimmedReason, error) = await ValidateRejectAsync(income.ChurchId, income.Status, request, "income", ct);
+        if (error != null) return error;
 
-        if (!string.Equals(income.Status, "SUBMITTED", StringComparison.OrdinalIgnoreCase))
-        {
-            return Conflict(new
-            {
-                code = "INVALID_TRANSACTION_STATE",
-                message = $"Only SUBMITTED records can be rejected. Current status: {income.Status}."
-            });
-        }
+        income.Status = TransactionStatuses.Rejected;
+        AddAuditLog(scope!.UserId, "INCOME_REJECTED", "IncomeRecords", income.Id,
+            $"Role={scope.Role}; ChurchId={income.ChurchId}; Reason={trimmedReason}");
 
-        var trimmedReason = request.Reason.Trim();
-        income.Status = "REJECTED";
+        var concurrencyError = await SaveWithConcurrencyAsync("This income record was modified by another user.", ct);
+        if (concurrencyError != null) return concurrencyError;
 
-        _context.AuditLogs.Add(new AuditLog
-        {
-            UserId = scope.UserId,
-            Action = "INCOME_REJECTED",
-            TableName = "IncomeRecords",
-            RecordId = income.Id,
-            Details = $"Role={scope.Role}; ChurchId={income.ChurchId}; Reason={trimmedReason}",
-            Timestamp = DateTime.UtcNow
-        });
-
-        await _context.SaveChangesAsync(ct);
         return Ok(new { message = "Income record rejected.", reason = trimmedReason });
     }
 
@@ -315,31 +179,22 @@ public class FinancialController : ControllerBase
 
         if (scopedChurchIds != null)
         {
-            if (scopedChurchIds.Count == 0)
-            {
-                return Ok(Array.Empty<Expense>());
-            }
+            if (scopedChurchIds.Count == 0) return Ok(Array.Empty<Expense>());
             query = query.Where(e => scopedChurchIds.Contains(e.ChurchId));
         }
 
         if (!string.IsNullOrWhiteSpace(status))
-        {
             query = query.Where(e => e.Status == status.Trim().ToUpperInvariant());
-        }
 
         if (!string.IsNullOrWhiteSpace(category))
-        {
             query = query.Where(e => e.Category == category.Trim());
-        }
 
-        page = Math.Max(1, page);
-        pageSize = Math.Clamp(pageSize, 1, 200);
-
+        var (safePage, safeSize) = NormalizePagination(page, pageSize);
         var list = await query
             .OrderByDescending(e => e.Date)
             .ThenByDescending(e => e.Id)
-            .Skip((page - 1) * pageSize)
-            .Take(pageSize)
+            .Skip((safePage - 1) * safeSize)
+            .Take(safeSize)
             .ToListAsync(ct);
 
         return Ok(list);
@@ -349,51 +204,30 @@ public class FinancialController : ControllerBase
     [Authorize(Roles = $"{AppRoles.Treasurer},{AppRoles.ChurchAdmin},{AppRoles.SynodAdmin}")]
     public async Task<IActionResult> RecordExpense([FromBody] CreateExpenseRequest request, CancellationToken ct = default)
     {
-        var scope = _scopeService.GetUserScope(User);
-        if (scope == null) return Unauthorized();
+        var (scope, error) = await ValidateCreateScopeAsync(request.ChurchId, request.Amount, "record expenses", ct);
+        if (error != null) return error;
 
-        if (request.Amount <= 0)
+        var normalizedKey = NormalizeKey(request.ClientTransactionId);
+        if (normalizedKey != null)
         {
-            return BadRequest(new { code = "INVALID_AMOUNT", message = "Amount must be greater than zero." });
-        }
-
-        if (!await _scopeService.CanAccessChurchAsync(User, request.ChurchId, ct))
-        {
-            return StatusCode(StatusCodes.Status403Forbidden, new
-            {
-                code = "CHURCH_SCOPE_FORBIDDEN",
-                message = "You are not authorized to record expenses for this church."
-            });
-        }
-
-        string? normalizedKey = null;
-        if (!string.IsNullOrWhiteSpace(request.ClientTransactionId))
-        {
-            normalizedKey = request.ClientTransactionId.Trim();
             var existing = await _context.Expenses.AsNoTracking()
                 .FirstOrDefaultAsync(e => e.ChurchId == request.ChurchId && e.ClientTransactionId == normalizedKey, ct);
-            if (existing != null)
-            {
-                return Ok(existing);
-            }
+            if (existing != null) return Ok(existing);
         }
 
-        var initialStatus = string.Equals(request.Status, "DRAFT", StringComparison.OrdinalIgnoreCase)
-            ? "DRAFT"
-            : "SUBMITTED";
-
+        var initialStatus = ResolveInitialStatus(request.Status);
         var expense = new Expense
         {
             ChurchId = request.ChurchId,
             Amount = request.Amount,
-            Currency = string.IsNullOrWhiteSpace(request.Currency) ? "ETB" : request.Currency.Trim().ToUpperInvariant(),
+            Currency = NormalizeCurrency(request.Currency),
             Recipient = request.Recipient.Trim(),
             Category = request.Category.Trim(),
             Description = request.Description,
             PaymentMethod = request.PaymentMethod,
             ReferenceNumber = request.ReferenceNumber,
             ClientTransactionId = normalizedKey,
-            RequestedBy = scope.UserId,
+            RequestedBy = scope!.UserId,
             ApprovedBy = null,
             RejectionReason = null,
             Date = DateTime.UtcNow,
@@ -403,15 +237,8 @@ public class FinancialController : ControllerBase
         _context.Expenses.Add(expense);
         await _context.SaveChangesAsync(ct);
 
-        _context.AuditLogs.Add(new AuditLog
-        {
-            UserId = scope.UserId,
-            Action = $"EXPENSE_{initialStatus}",
-            TableName = "Expenses",
-            RecordId = expense.Id,
-            Details = $"Role={scope.Role}; ChurchId={expense.ChurchId}; Amount={expense.Amount} {expense.Currency}",
-            Timestamp = DateTime.UtcNow
-        });
+        AddAuditLog(scope.UserId, $"EXPENSE_{initialStatus}", "Expenses", expense.Id,
+            $"Role={scope.Role}; ChurchId={expense.ChurchId}; Amount={expense.Amount} {expense.Currency}");
         await _context.SaveChangesAsync(ct);
 
         return Ok(expense);
@@ -421,40 +248,15 @@ public class FinancialController : ControllerBase
     [Authorize(Roles = $"{AppRoles.Treasurer},{AppRoles.ChurchAdmin},{AppRoles.SynodAdmin}")]
     public async Task<IActionResult> SubmitExpense(long id, CancellationToken ct = default)
     {
-        var scope = _scopeService.GetUserScope(User);
-        if (scope == null) return Unauthorized();
-
         var expense = await _context.Expenses.FindAsync(new object[] { id }, ct);
         if (expense == null) return NotFound(new { message = "Expense record not found." });
 
-        if (!await _scopeService.CanAccessChurchAsync(User, expense.ChurchId, ct))
-        {
-            return StatusCode(StatusCodes.Status403Forbidden, new
-            {
-                code = "CHURCH_SCOPE_FORBIDDEN",
-                message = "You are not authorized to submit expenses for this church."
-            });
-        }
+        var (scope, error) = await ValidateSubmitAsync(expense.ChurchId, expense.Status, "expenses", ct);
+        if (error != null) return error;
 
-        if (!string.Equals(expense.Status, "DRAFT", StringComparison.OrdinalIgnoreCase))
-        {
-            return Conflict(new
-            {
-                code = "INVALID_TRANSACTION_STATE",
-                message = $"Only DRAFT records can be submitted. Current status: {expense.Status}."
-            });
-        }
-
-        expense.Status = "SUBMITTED";
-        _context.AuditLogs.Add(new AuditLog
-        {
-            UserId = scope.UserId,
-            Action = "EXPENSE_SUBMITTED",
-            TableName = "Expenses",
-            RecordId = expense.Id,
-            Details = $"Role={scope.Role}; ChurchId={expense.ChurchId}",
-            Timestamp = DateTime.UtcNow
-        });
+        expense.Status = TransactionStatuses.Submitted;
+        AddAuditLog(scope!.UserId, "EXPENSE_SUBMITTED", "Expenses", expense.Id,
+            $"Role={scope.Role}; ChurchId={expense.ChurchId}");
 
         await _context.SaveChangesAsync(ct);
         return Ok(expense);
@@ -464,53 +266,20 @@ public class FinancialController : ControllerBase
     [Authorize(Roles = $"{AppRoles.Approver},{AppRoles.ChurchAdmin},{AppRoles.DioceseAdmin},{AppRoles.SynodAdmin}")]
     public async Task<IActionResult> ApproveExpense(long id, CancellationToken ct = default)
     {
-        var scope = _scopeService.GetUserScope(User);
-        if (scope == null) return Unauthorized();
-
         var expense = await _context.Expenses.FindAsync(new object[] { id }, ct);
         if (expense == null) return NotFound(new { message = "Expense record not found." });
 
-        if (!await _scopeService.CanAccessChurchAsync(User, expense.ChurchId, ct))
-        {
-            return StatusCode(StatusCodes.Status403Forbidden, new
-            {
-                code = "CHURCH_SCOPE_FORBIDDEN",
-                message = "You are not authorized to approve expenses for this church."
-            });
-        }
+        var (scope, error) = await ValidateApproveAsync(expense.ChurchId, expense.Status, expense.RequestedBy, "expenses", ct);
+        if (error != null) return error;
 
-        if (!string.Equals(expense.Status, "SUBMITTED", StringComparison.OrdinalIgnoreCase))
-        {
-            return Conflict(new
-            {
-                code = "INVALID_TRANSACTION_STATE",
-                message = $"Only SUBMITTED records can be approved. Current status: {expense.Status}."
-            });
-        }
+        expense.ApprovedBy = scope!.UserId;
+        expense.Status = TransactionStatuses.Approved;
+        AddAuditLog(scope.UserId, "EXPENSE_APPROVED", "Expenses", expense.Id,
+            $"Role={scope.Role}; ChurchId={expense.ChurchId}; Amount={expense.Amount} {expense.Currency}");
 
-        if (expense.RequestedBy == scope.UserId && scope.Role != AppRoles.SynodAdmin)
-        {
-            return StatusCode(StatusCodes.Status403Forbidden, new
-            {
-                code = "SELF_APPROVAL_NOT_ALLOWED",
-                message = "Separation of duties violation: Creator cannot approve their own transaction."
-            });
-        }
+        var concurrencyError = await SaveWithConcurrencyAsync("This expense record was modified by another user.", ct);
+        if (concurrencyError != null) return concurrencyError;
 
-        expense.ApprovedBy = scope.UserId;
-        expense.Status = "APPROVED";
-
-        _context.AuditLogs.Add(new AuditLog
-        {
-            UserId = scope.UserId,
-            Action = "EXPENSE_APPROVED",
-            TableName = "Expenses",
-            RecordId = expense.Id,
-            Details = $"Role={scope.Role}; ChurchId={expense.ChurchId}; Amount={expense.Amount} {expense.Currency}",
-            Timestamp = DateTime.UtcNow
-        });
-
-        await _context.SaveChangesAsync(ct);
         return Ok(new { message = "Expense record approved successfully.", expense });
     }
 
@@ -518,54 +287,20 @@ public class FinancialController : ControllerBase
     [Authorize(Roles = $"{AppRoles.Approver},{AppRoles.ChurchAdmin},{AppRoles.DioceseAdmin},{AppRoles.SynodAdmin}")]
     public async Task<IActionResult> RejectExpense(long id, [FromBody] RejectRequest? request, CancellationToken ct = default)
     {
-        var scope = _scopeService.GetUserScope(User);
-        if (scope == null) return Unauthorized();
-
-        if (request == null || string.IsNullOrWhiteSpace(request.Reason))
-        {
-            return BadRequest(new
-            {
-                code = "REJECTION_REASON_REQUIRED",
-                message = "A non-empty rejection reason is required."
-            });
-        }
-
         var expense = await _context.Expenses.FindAsync(new object[] { id }, ct);
         if (expense == null) return NotFound(new { message = "Expense record not found." });
 
-        if (!await _scopeService.CanAccessChurchAsync(User, expense.ChurchId, ct))
-        {
-            return StatusCode(StatusCodes.Status403Forbidden, new
-            {
-                code = "CHURCH_SCOPE_FORBIDDEN",
-                message = "You are not authorized to reject expenses for this church."
-            });
-        }
+        var (scope, trimmedReason, error) = await ValidateRejectAsync(expense.ChurchId, expense.Status, request, "expenses", ct);
+        if (error != null) return error;
 
-        if (!string.Equals(expense.Status, "SUBMITTED", StringComparison.OrdinalIgnoreCase))
-        {
-            return Conflict(new
-            {
-                code = "INVALID_TRANSACTION_STATE",
-                message = $"Only SUBMITTED records can be rejected. Current status: {expense.Status}."
-            });
-        }
-
-        var trimmedReason = request.Reason.Trim();
-        expense.Status = "REJECTED";
+        expense.Status = TransactionStatuses.Rejected;
         expense.RejectionReason = trimmedReason;
+        AddAuditLog(scope!.UserId, "EXPENSE_REJECTED", "Expenses", expense.Id,
+            $"Role={scope.Role}; ChurchId={expense.ChurchId}; Reason={trimmedReason}");
 
-        _context.AuditLogs.Add(new AuditLog
-        {
-            UserId = scope.UserId,
-            Action = "EXPENSE_REJECTED",
-            TableName = "Expenses",
-            RecordId = expense.Id,
-            Details = $"Role={scope.Role}; ChurchId={expense.ChurchId}; Reason={trimmedReason}",
-            Timestamp = DateTime.UtcNow
-        });
+        var concurrencyError = await SaveWithConcurrencyAsync("This expense record was modified by another user.", ct);
+        if (concurrencyError != null) return concurrencyError;
 
-        await _context.SaveChangesAsync(ct);
         return Ok(new { message = "Expense record rejected.", reason = trimmedReason });
     }
 
@@ -575,12 +310,12 @@ public class FinancialController : ControllerBase
     public async Task<IActionResult> GetApprovedTotals([FromQuery] string currency = "ETB", CancellationToken ct = default)
     {
         var scopedChurchIds = await _scopeService.GetScopedChurchIdsAsync(User, ct);
-        var normalizedCurrency = string.IsNullOrWhiteSpace(currency) ? "ETB" : currency.Trim().ToUpperInvariant();
+        var normalizedCurrency = NormalizeCurrency(currency);
 
         var incomeQuery = _context.IncomeRecords.AsNoTracking()
-            .Where(i => i.Status == "APPROVED" && i.Currency == normalizedCurrency);
+            .Where(i => i.Status == TransactionStatuses.Approved && i.Currency == normalizedCurrency);
         var expenseQuery = _context.Expenses.AsNoTracking()
-            .Where(e => e.Status == "APPROVED" && e.Currency == normalizedCurrency);
+            .Where(e => e.Status == TransactionStatuses.Approved && e.Currency == normalizedCurrency);
 
         if (scopedChurchIds != null)
         {
@@ -622,36 +357,24 @@ public class FinancialController : ControllerBase
 
         if (scopedChurchIds != null)
         {
-            if (scopedChurchIds.Count == 0)
-            {
-                return Ok(Array.Empty<MemberContribution>());
-            }
+            if (scopedChurchIds.Count == 0) return Ok(Array.Empty<MemberContribution>());
             query = query.Where(c => scopedChurchIds.Contains(c.ChurchId));
         }
 
-        // Regular members can only view their own contribution history
         if (scope.Role == AppRoles.Member)
-        {
             query = query.Where(c => c.MemberId == scope.UserId);
-        }
         else if (memberId.HasValue)
-        {
             query = query.Where(c => c.MemberId == memberId.Value);
-        }
 
         if (!string.IsNullOrWhiteSpace(status))
-        {
             query = query.Where(c => c.Status == status.Trim().ToUpperInvariant());
-        }
 
-        page = Math.Max(1, page);
-        pageSize = Math.Clamp(pageSize, 1, 200);
-
+        var (safePage, safeSize) = NormalizePagination(page, pageSize);
         var list = await query
             .OrderByDescending(c => c.Date)
             .ThenByDescending(c => c.Id)
-            .Skip((page - 1) * pageSize)
-            .Take(pageSize)
+            .Skip((safePage - 1) * safeSize)
+            .Take(safeSize)
             .ToListAsync(ct);
 
         return Ok(list);
@@ -661,22 +384,8 @@ public class FinancialController : ControllerBase
     [Authorize(Roles = $"{AppRoles.Treasurer},{AppRoles.ChurchAdmin},{AppRoles.SynodAdmin}")]
     public async Task<IActionResult> RecordContribution([FromBody] CreateContributionRequest request, CancellationToken ct = default)
     {
-        var scope = _scopeService.GetUserScope(User);
-        if (scope == null) return Unauthorized();
-
-        if (request.Amount <= 0)
-        {
-            return BadRequest(new { code = "INVALID_AMOUNT", message = "Amount must be greater than zero." });
-        }
-
-        if (!await _scopeService.CanAccessChurchAsync(User, request.ChurchId, ct))
-        {
-            return StatusCode(StatusCodes.Status403Forbidden, new
-            {
-                code = "CHURCH_SCOPE_FORBIDDEN",
-                message = "You are not authorized to record contributions for this church."
-            });
-        }
+        var (scope, error) = await ValidateCreateScopeAsync(request.ChurchId, request.Amount, "record contributions", ct);
+        if (error != null) return error;
 
         var memberValid = await _context.Users.AnyAsync(
             u => u.Id == request.MemberId && u.ChurchId == request.ChurchId,
@@ -686,33 +395,26 @@ public class FinancialController : ControllerBase
             return BadRequest(new { code = "INVALID_MEMBER", message = "Member does not belong to the specified church." });
         }
 
-        string? normalizedKey = null;
-        if (!string.IsNullOrWhiteSpace(request.ClientTransactionId))
+        var normalizedKey = NormalizeKey(request.ClientTransactionId);
+        if (normalizedKey != null)
         {
-            normalizedKey = request.ClientTransactionId.Trim();
             var existing = await _context.MemberContributions.AsNoTracking()
                 .FirstOrDefaultAsync(c => c.ChurchId == request.ChurchId && c.ClientTransactionId == normalizedKey, ct);
-            if (existing != null)
-            {
-                return Ok(existing);
-            }
+            if (existing != null) return Ok(existing);
         }
 
-        var initialStatus = string.Equals(request.Status, "DRAFT", StringComparison.OrdinalIgnoreCase)
-            ? "DRAFT"
-            : "SUBMITTED";
-
+        var initialStatus = ResolveInitialStatus(request.Status);
         var contribution = new MemberContribution
         {
             ChurchId = request.ChurchId,
             MemberId = request.MemberId,
             Amount = request.Amount,
-            Currency = string.IsNullOrWhiteSpace(request.Currency) ? "ETB" : request.Currency.Trim().ToUpperInvariant(),
+            Currency = NormalizeCurrency(request.Currency),
             Category = request.Category.Trim(),
             ReferenceNumber = request.ReferenceNumber,
             Notes = request.Notes,
             ClientTransactionId = normalizedKey,
-            CreatedBy = scope.UserId,
+            CreatedBy = scope!.UserId,
             ApprovedBy = null,
             RejectionReason = null,
             Date = DateTime.UtcNow,
@@ -722,15 +424,8 @@ public class FinancialController : ControllerBase
         _context.MemberContributions.Add(contribution);
         await _context.SaveChangesAsync(ct);
 
-        _context.AuditLogs.Add(new AuditLog
-        {
-            UserId = scope.UserId,
-            Action = $"CONTRIBUTION_{initialStatus}",
-            TableName = "MemberContributions",
-            RecordId = contribution.Id,
-            Details = $"Role={scope.Role}; ChurchId={contribution.ChurchId}; MemberId={contribution.MemberId}; Amount={contribution.Amount} {contribution.Currency}",
-            Timestamp = DateTime.UtcNow
-        });
+        AddAuditLog(scope.UserId, $"CONTRIBUTION_{initialStatus}", "MemberContributions", contribution.Id,
+            $"Role={scope.Role}; ChurchId={contribution.ChurchId}; MemberId={contribution.MemberId}; Amount={contribution.Amount} {contribution.Currency}");
         await _context.SaveChangesAsync(ct);
 
         return Ok(contribution);
@@ -740,53 +435,20 @@ public class FinancialController : ControllerBase
     [Authorize(Roles = $"{AppRoles.Approver},{AppRoles.ChurchAdmin},{AppRoles.DioceseAdmin},{AppRoles.SynodAdmin}")]
     public async Task<IActionResult> ApproveContribution(long id, CancellationToken ct = default)
     {
-        var scope = _scopeService.GetUserScope(User);
-        if (scope == null) return Unauthorized();
-
         var contribution = await _context.MemberContributions.FindAsync(new object[] { id }, ct);
         if (contribution == null) return NotFound(new { message = "Contribution record not found." });
 
-        if (!await _scopeService.CanAccessChurchAsync(User, contribution.ChurchId, ct))
-        {
-            return StatusCode(StatusCodes.Status403Forbidden, new
-            {
-                code = "CHURCH_SCOPE_FORBIDDEN",
-                message = "You are not authorized to approve contributions for this church."
-            });
-        }
+        var (scope, error) = await ValidateApproveAsync(contribution.ChurchId, contribution.Status, contribution.CreatedBy, "contributions", ct);
+        if (error != null) return error;
 
-        if (!string.Equals(contribution.Status, "SUBMITTED", StringComparison.OrdinalIgnoreCase))
-        {
-            return Conflict(new
-            {
-                code = "INVALID_TRANSACTION_STATE",
-                message = $"Only SUBMITTED records can be approved. Current status: {contribution.Status}."
-            });
-        }
+        contribution.ApprovedBy = scope!.UserId;
+        contribution.Status = TransactionStatuses.Approved;
+        AddAuditLog(scope.UserId, "CONTRIBUTION_APPROVED", "MemberContributions", contribution.Id,
+            $"Role={scope.Role}; ChurchId={contribution.ChurchId}; MemberId={contribution.MemberId}; Amount={contribution.Amount} {contribution.Currency}");
 
-        if (contribution.CreatedBy == scope.UserId && scope.Role != AppRoles.SynodAdmin)
-        {
-            return StatusCode(StatusCodes.Status403Forbidden, new
-            {
-                code = "SELF_APPROVAL_NOT_ALLOWED",
-                message = "Separation of duties violation: Creator cannot approve their own transaction."
-            });
-        }
+        var concurrencyError = await SaveWithConcurrencyAsync("This contribution record was modified by another user.", ct);
+        if (concurrencyError != null) return concurrencyError;
 
-        contribution.ApprovedBy = scope.UserId;
-        contribution.Status = "APPROVED";
-
-        _context.AuditLogs.Add(new AuditLog
-        {
-            UserId = scope.UserId,
-            Action = "CONTRIBUTION_APPROVED",
-            TableName = "MemberContributions",
-            RecordId = contribution.Id,
-            Details = $"Role={scope.Role}; ChurchId={contribution.ChurchId}; MemberId={contribution.MemberId}; Amount={contribution.Amount} {contribution.Currency}",
-            Timestamp = DateTime.UtcNow
-        });
-
-        await _context.SaveChangesAsync(ct);
         return Ok(new { message = "Contribution approved successfully.", contribution });
     }
 
@@ -794,54 +456,20 @@ public class FinancialController : ControllerBase
     [Authorize(Roles = $"{AppRoles.Approver},{AppRoles.ChurchAdmin},{AppRoles.DioceseAdmin},{AppRoles.SynodAdmin}")]
     public async Task<IActionResult> RejectContribution(long id, [FromBody] RejectRequest? request, CancellationToken ct = default)
     {
-        var scope = _scopeService.GetUserScope(User);
-        if (scope == null) return Unauthorized();
-
-        if (request == null || string.IsNullOrWhiteSpace(request.Reason))
-        {
-            return BadRequest(new
-            {
-                code = "REJECTION_REASON_REQUIRED",
-                message = "A non-empty rejection reason is required."
-            });
-        }
-
         var contribution = await _context.MemberContributions.FindAsync(new object[] { id }, ct);
         if (contribution == null) return NotFound(new { message = "Contribution record not found." });
 
-        if (!await _scopeService.CanAccessChurchAsync(User, contribution.ChurchId, ct))
-        {
-            return StatusCode(StatusCodes.Status403Forbidden, new
-            {
-                code = "CHURCH_SCOPE_FORBIDDEN",
-                message = "You are not authorized to reject contributions for this church."
-            });
-        }
+        var (scope, trimmedReason, error) = await ValidateRejectAsync(contribution.ChurchId, contribution.Status, request, "contributions", ct);
+        if (error != null) return error;
 
-        if (!string.Equals(contribution.Status, "SUBMITTED", StringComparison.OrdinalIgnoreCase))
-        {
-            return Conflict(new
-            {
-                code = "INVALID_TRANSACTION_STATE",
-                message = $"Only SUBMITTED records can be rejected. Current status: {contribution.Status}."
-            });
-        }
-
-        var trimmedReason = request.Reason.Trim();
-        contribution.Status = "REJECTED";
+        contribution.Status = TransactionStatuses.Rejected;
         contribution.RejectionReason = trimmedReason;
+        AddAuditLog(scope!.UserId, "CONTRIBUTION_REJECTED", "MemberContributions", contribution.Id,
+            $"Role={scope.Role}; ChurchId={contribution.ChurchId}; Reason={trimmedReason}");
 
-        _context.AuditLogs.Add(new AuditLog
-        {
-            UserId = scope.UserId,
-            Action = "CONTRIBUTION_REJECTED",
-            TableName = "MemberContributions",
-            RecordId = contribution.Id,
-            Details = $"Role={scope.Role}; ChurchId={contribution.ChurchId}; Reason={trimmedReason}",
-            Timestamp = DateTime.UtcNow
-        });
+        var concurrencyError = await SaveWithConcurrencyAsync("This contribution record was modified by another user.", ct);
+        if (concurrencyError != null) return concurrencyError;
 
-        await _context.SaveChangesAsync(ct);
         return Ok(new { message = "Contribution rejected.", reason = trimmedReason });
     }
 
@@ -859,10 +487,7 @@ public class FinancialController : ControllerBase
 
         if (scopedChurchIds != null)
         {
-            if (scopedChurchIds.Count == 0)
-            {
-                return Ok(Array.Empty<AuditLog>());
-            }
+            if (scopedChurchIds.Count == 0) return Ok(Array.Empty<AuditLog>());
 
             var scopedUserIds = await _context.Users.AsNoTracking()
                 .Where(u => u.ChurchId.HasValue && scopedChurchIds.Contains(u.ChurchId.Value))
@@ -872,18 +497,158 @@ public class FinancialController : ControllerBase
             query = query.Where(a => a.UserId.HasValue && scopedUserIds.Contains(a.UserId.Value));
         }
 
-        page = Math.Max(1, page);
-        pageSize = Math.Clamp(pageSize, 1, 200);
-
+        var (safePage, safeSize) = NormalizePagination(page, pageSize);
         var logs = await query
             .OrderByDescending(a => a.Timestamp)
             .ThenByDescending(a => a.Id)
-            .Skip((page - 1) * pageSize)
-            .Take(pageSize)
+            .Skip((safePage - 1) * safeSize)
+            .Take(safeSize)
             .ToListAsync(ct);
 
         return Ok(logs);
     }
+
+    // --- SHARED WORKFLOW HELPERS ---
+
+    private async Task<(UserScope? Scope, IActionResult? Error)> ValidateCreateScopeAsync(
+        long churchId, decimal amount, string actionVerb, CancellationToken ct)
+    {
+        var scope = _scopeService.GetUserScope(User);
+        if (scope == null) return (null, Unauthorized());
+
+        if (amount <= 0)
+        {
+            return (null, BadRequest(new { code = "INVALID_AMOUNT", message = "Amount must be greater than zero." }));
+        }
+
+        if (!await _scopeService.CanAccessChurchAsync(User, churchId, ct))
+        {
+            return (null, ForbiddenChurch($"You are not authorized to {actionVerb} for this church."));
+        }
+
+        return (scope, null);
+    }
+
+    private async Task<(UserScope? Scope, IActionResult? Error)> ValidateSubmitAsync(
+        long churchId, string currentStatus, string entityLabel, CancellationToken ct)
+    {
+        var scope = _scopeService.GetUserScope(User);
+        if (scope == null) return (null, Unauthorized());
+
+        if (!await _scopeService.CanAccessChurchAsync(User, churchId, ct))
+        {
+            return (null, ForbiddenChurch($"You are not authorized to submit {entityLabel} for this church."));
+        }
+
+        if (!string.Equals(currentStatus, TransactionStatuses.Draft, StringComparison.OrdinalIgnoreCase))
+        {
+            return (null, InvalidState($"Only DRAFT records can be submitted. Current status: {currentStatus}."));
+        }
+
+        return (scope, null);
+    }
+
+    private async Task<(UserScope? Scope, IActionResult? Error)> ValidateApproveAsync(
+        long churchId, string currentStatus, long createdBy, string entityLabel, CancellationToken ct)
+    {
+        var scope = _scopeService.GetUserScope(User);
+        if (scope == null) return (null, Unauthorized());
+
+        if (!await _scopeService.CanAccessChurchAsync(User, churchId, ct))
+        {
+            return (null, ForbiddenChurch($"You are not authorized to approve {entityLabel} for this church."));
+        }
+
+        if (!string.Equals(currentStatus, TransactionStatuses.Submitted, StringComparison.OrdinalIgnoreCase))
+        {
+            return (null, InvalidState($"Only SUBMITTED records can be approved. Current status: {currentStatus}."));
+        }
+
+        if (createdBy == scope.UserId && scope.Role != AppRoles.SynodAdmin)
+        {
+            return (null, StatusCode(StatusCodes.Status403Forbidden, new
+            {
+                code = "SELF_APPROVAL_NOT_ALLOWED",
+                message = "Separation of duties violation: Creator cannot approve their own transaction."
+            }));
+        }
+
+        return (scope, null);
+    }
+
+    private async Task<(UserScope? Scope, string Reason, IActionResult? Error)> ValidateRejectAsync(
+        long churchId, string currentStatus, RejectRequest? request, string entityLabel, CancellationToken ct)
+    {
+        var scope = _scopeService.GetUserScope(User);
+        if (scope == null) return (null, string.Empty, Unauthorized());
+
+        if (request == null || string.IsNullOrWhiteSpace(request.Reason))
+        {
+            return (null, string.Empty, BadRequest(new
+            {
+                code = "REJECTION_REASON_REQUIRED",
+                message = "A non-empty rejection reason is required."
+            }));
+        }
+
+        if (!await _scopeService.CanAccessChurchAsync(User, churchId, ct))
+        {
+            return (null, string.Empty, ForbiddenChurch($"You are not authorized to reject {entityLabel} for this church."));
+        }
+
+        if (!string.Equals(currentStatus, TransactionStatuses.Submitted, StringComparison.OrdinalIgnoreCase))
+        {
+            return (null, string.Empty, InvalidState($"Only SUBMITTED records can be rejected. Current status: {currentStatus}."));
+        }
+
+        return (scope, request.Reason.Trim(), null);
+    }
+
+    private async Task<IActionResult?> SaveWithConcurrencyAsync(string conflictMessage, CancellationToken ct)
+    {
+        try
+        {
+            await _context.SaveChangesAsync(ct);
+            return null;
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return Conflict(new { code = "CONCURRENT_MODIFICATION", message = conflictMessage });
+        }
+    }
+
+    private void AddAuditLog(long userId, string action, string tableName, long recordId, string details)
+    {
+        _context.AuditLogs.Add(new AuditLog
+        {
+            UserId = userId,
+            Action = action,
+            TableName = tableName,
+            RecordId = recordId,
+            Details = details,
+            Timestamp = DateTime.UtcNow
+        });
+    }
+
+    private IActionResult ForbiddenChurch(string message) =>
+        StatusCode(StatusCodes.Status403Forbidden, new { code = "CHURCH_SCOPE_FORBIDDEN", message });
+
+    private IActionResult InvalidState(string message) =>
+        Conflict(new { code = "INVALID_TRANSACTION_STATE", message });
+
+    private static string ResolveInitialStatus(string? requestedStatus) =>
+        string.Equals(requestedStatus, TransactionStatuses.Draft, StringComparison.OrdinalIgnoreCase)
+            ? TransactionStatuses.Draft
+            : TransactionStatuses.Submitted;
+
+    private static string NormalizeCurrency(string? currency) =>
+        string.IsNullOrWhiteSpace(currency) ? "ETB" : currency.Trim().ToUpperInvariant();
+
+    private static string? NormalizeKey(string? key) =>
+        string.IsNullOrWhiteSpace(key) ? null : key.Trim();
+
+    private static (int Page, int PageSize) NormalizePagination(int page, int pageSize) =>
+        (Math.Max(1, page), Math.Clamp(pageSize, 1, 200));
 }
 
 public class RejectRequest
