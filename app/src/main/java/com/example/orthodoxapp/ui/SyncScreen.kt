@@ -1,42 +1,55 @@
 package com.example.orthodoxapp.ui
 
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
+import com.example.orthodoxapp.data.local.AppDatabase
+import com.example.orthodoxapp.sync.SyncWorker
+import com.example.orthodoxapp.ui.components.OfflineStatusBanner
+import com.example.orthodoxapp.ui.theme.OrthodoxBlue
+import com.example.orthodoxapp.ui.theme.SuccessGreen
+import com.example.orthodoxapp.ui.theme.WarningOrange
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SyncScreen(onBack: () -> Unit) {
-    var isSyncing by remember { mutableStateOf(false) }
-    var lastSync by remember { mutableStateOf("2 hours ago") }
-    var pendingItems by remember { mutableIntStateOf(12) }
-    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val db = remember { AppDatabase.getDatabase(context) }
+    val pendingQueue by db.syncDao().getQueue().collectAsState(initial = emptyList())
+    val pendingCount = pendingQueue.size
+    val failedCount = pendingQueue.count { it.retryCount > 0 }
+    val isOffline = remember(pendingCount) { !isNetworkConnected(context) }
 
-    val infiniteTransition = rememberInfiniteTransition()
+    var syncRequested by remember { mutableStateOf(false) }
+
+    val infiniteTransition = rememberInfiniteTransition(label = "sync_rotation")
     val rotation by infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
             animation = tween(1000, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
-        )
+        ),
+        label = "sync_angle"
     )
 
     Scaffold(
@@ -48,7 +61,7 @@ fun SyncScreen(onBack: () -> Unit) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = Color.White)
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF3F3D89))
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = OrthodoxBlue)
             )
         }
     ) { padding ->
@@ -60,14 +73,21 @@ fun SyncScreen(onBack: () -> Unit) {
                 .padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(modifier = Modifier.height(40.dp))
+            OfflineStatusBanner(isOffline = isOffline, pendingCount = pendingCount)
 
-            // Sync Status Animation
+            Spacer(modifier = Modifier.height(24.dp))
+
+            val statusColor = when {
+                syncRequested -> Color(0xFF2196F3)
+                failedCount > 0 -> WarningOrange
+                else -> SuccessGreen
+            }
+
             Box(contentAlignment = Alignment.Center) {
                 Surface(
                     modifier = Modifier.size(120.dp),
                     shape = CircleShape,
-                    color = if (isSyncing) Color(0xFF2196F3).copy(alpha = 0.1f) else Color(0xFF4CAF50).copy(alpha = 0.1f)
+                    color = statusColor.copy(alpha = 0.12f)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
@@ -75,67 +95,80 @@ fun SyncScreen(onBack: () -> Unit) {
                             contentDescription = null,
                             modifier = Modifier
                                 .size(60.dp)
-                                .then(if (isSyncing) Modifier.rotate(rotation) else Modifier),
-                            tint = if (isSyncing) Color(0xFF2196F3) else Color(0xFF4CAF50)
+                                .then(if (syncRequested) Modifier.rotate(rotation) else Modifier),
+                            tint = statusColor
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(32.dp))
+            Spacer(modifier = Modifier.height(28.dp))
 
             Text(
-                if (isSyncing) "Synchronizing Data..." else "System is Healthy",
+                text = when {
+                    syncRequested -> "Sync Scheduled..."
+                    pendingCount == 0 -> "All Records Synced"
+                    failedCount > 0 -> "$failedCount Item(s) Need Retry"
+                    else -> "$pendingCount Item(s) Pending Sync"
+                },
                 fontWeight = FontWeight.Bold,
                 fontSize = 22.sp,
-                color = if (isSyncing) Color(0xFF2196F3) else Color(0xFF4CAF50)
+                color = statusColor
             )
-            
+
             Text(
-                if (isSyncing) "Syncing Offline Payments..." else "All offline records are secured and synced to the National Server.",
+                text = if (pendingCount == 0) {
+                    "All local drafts and financial records are synchronized with the server."
+                } else {
+                    "Pending items are safely stored on this device and will sync automatically when connected."
+                },
                 textAlign = TextAlign.Center,
                 color = Color.Gray,
                 modifier = Modifier.padding(top = 8.dp)
             )
 
-            Spacer(modifier = Modifier.height(48.dp))
+            Spacer(modifier = Modifier.height(36.dp))
 
-            // Sync Stats
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                SyncStatCard("Last Sync", lastSync, Icons.Default.History, Modifier.weight(1f))
-                SyncStatCard("Pending Payments", "$pendingItems offline", Icons.Default.Storage, Modifier.weight(1f))
+                SyncStatCard("Pending Queue", "$pendingCount item(s)", Icons.Default.Storage, Modifier.weight(1f))
+                SyncStatCard("Retrying / Failed", "$failedCount item(s)", Icons.Default.WarningAmber, Modifier.weight(1f))
             }
 
             Spacer(modifier = Modifier.weight(1f))
 
             Button(
                 onClick = {
-                    scope.launch {
-                        isSyncing = true
-                        delay(3000) // Simulate sync
-                        isSyncing = false
-                        lastSync = "Just now"
-                        pendingItems = 0
-                    }
+                    syncRequested = true
+                    SyncWorker.enqueue(context)
                 },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(56.dp),
-                enabled = !isSyncing,
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF3F3D89)),
+                colors = ButtonDefaults.buttonColors(containerColor = OrthodoxBlue),
                 shape = RoundedCornerShape(12.dp)
             ) {
-                Text("Sync Now", fontWeight = FontWeight.Bold)
+                Text(
+                    if (failedCount > 0) "Retry Failed & Sync Now" else "Sync Now",
+                    fontWeight = FontWeight.Bold
+                )
             }
-            
-            TextButton(
-                onClick = { /* Auto sync settings */ },
-                modifier = Modifier.padding(top = 8.dp)
-            ) {
-                Text("Auto-Sync is ON", color = Color(0xFF4CAF50), fontWeight = FontWeight.Bold)
-            }
+
+            Text(
+                text = "Background WorkManager Auto-Sync is ON",
+                color = SuccessGreen,
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(top = 12.dp)
+            )
         }
     }
+}
+
+private fun isNetworkConnected(context: Context): Boolean {
+    val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+    val network = cm.activeNetwork ?: return false
+    val caps = cm.getNetworkCapabilities(network) ?: return false
+    return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
 }
 
 @Composable
