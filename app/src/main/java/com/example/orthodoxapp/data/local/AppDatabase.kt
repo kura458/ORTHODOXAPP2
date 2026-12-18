@@ -9,6 +9,7 @@ import com.example.orthodoxapp.data.local.dao.UserDao
 import com.example.orthodoxapp.data.local.dao.SyncDao
 import com.example.orthodoxapp.data.model.*
 import com.example.orthodoxapp.data.model.Certificate
+import com.example.orthodoxapp.utils.Constants
 
 @Database(
     entities = [
@@ -71,7 +72,7 @@ abstract class AppDatabase : RoomDatabase() {
                 val instance = androidx.room.Room.databaseBuilder(
                     context.applicationContext,
                     AppDatabase::class.java,
-                    "orthodox_database"
+                    Constants.DATABASE_NAME
                 )
                 .addMigrations(MIGRATION_25_26)
                 .build()

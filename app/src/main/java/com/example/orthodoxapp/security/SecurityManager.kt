@@ -4,6 +4,7 @@ import android.content.Context
 import com.example.orthodoxapp.data.local.SharedPrefsHelper
 import com.example.orthodoxapp.data.model.User
 import com.example.orthodoxapp.data.model.UserRole
+import com.example.orthodoxapp.utils.Constants
 
 /**
  * Ecclesiastical Security Manager
@@ -123,13 +124,13 @@ object SecurityManager {
 
     fun getRoleFromId(id: Long): UserRole? {
         return when (id) {
-            1L -> UserRole.SYNOD_ADMIN
-            2L -> UserRole.DIOCESE_ADMIN
-            3L -> UserRole.CHURCH_ADMIN
-            4L -> UserRole.TREASURER
-            5L -> UserRole.APPROVER
-            6L -> UserRole.AUDITOR
-            7L -> UserRole.MEMBER
+            Constants.ROLE_SYNOD_ADMIN -> UserRole.SYNOD_ADMIN
+            Constants.ROLE_DIOCESE_ADMIN -> UserRole.DIOCESE_ADMIN
+            Constants.ROLE_CHURCH_ADMIN -> UserRole.CHURCH_ADMIN
+            Constants.ROLE_TREASURER -> UserRole.TREASURER
+            Constants.ROLE_APPROVER -> UserRole.APPROVER
+            Constants.ROLE_AUDITOR -> UserRole.AUDITOR
+            Constants.ROLE_MEMBER -> UserRole.MEMBER
             else -> null // Fail closed for unknown role IDs
         }
     }
