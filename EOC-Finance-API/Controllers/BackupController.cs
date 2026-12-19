@@ -1,13 +1,14 @@
+using EOC.Finance.API.Constants;
+using EOC.Finance.API.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using EOC.Finance.API.Services;
-using System.Threading.Tasks;
 
 namespace EOC.Finance.API.Controllers
 {
-    [Authorize(Roles = "SYNOD_ADMIN")]
+    [Authorize(Roles = AppRoles.SynodAdmin)]
     [ApiController]
     [Route("api/[controller]")]
+    [Route("api/v1/[controller]")]
     public class BackupController : ControllerBase
     {
         private readonly IBackupService _backupService;
@@ -18,11 +19,10 @@ namespace EOC.Finance.API.Controllers
         }
 
         [HttpPost("create")]
-        public async Task<IActionResult> TriggerManualBackup()
+        public async Task<IActionResult> TriggerManualBackup(CancellationToken ct = default)
         {
-            // Restricted to Super Admin in production
-            var fileName = await _backupService.CreateBackupAsync();
-            return Ok(new { message = "Backup created successfully", fileName });
+            var fileName = await _backupService.CreateBackupAsync(ct);
+            return Ok(new { message = "Encrypted backup created and verified successfully.", fileName });
         }
 
         [HttpGet("list")]
@@ -31,12 +31,32 @@ namespace EOC.Finance.API.Controllers
             return Ok(_backupService.GetAvailableBackups());
         }
 
-        [HttpPost("restore/{fileName}")]
-        public async Task<IActionResult> Restore(string fileName)
+        [HttpGet("verify/{fileName}")]
+        public async Task<IActionResult> VerifyBackup(string fileName, CancellationToken ct = default)
         {
-            var success = await _backupService.RestoreBackupAsync(fileName);
-            if (success) return Ok(new { message = "System restored successfully to " + fileName });
-            return BadRequest(new { message = "Restore failed" });
+            var valid = await _backupService.VerifyBackupIntegrityAsync(fileName, ct);
+            if (!valid)
+            {
+                return BadRequest(new { code = "BACKUP_INTEGRITY_FAILED", message = "Backup file is missing, corrupted, or failed integrity verification." });
+            }
+            return Ok(new { valid = true, fileName });
+        }
+
+        [HttpPost("restore/{fileName}")]
+        public async Task<IActionResult> Restore(string fileName, CancellationToken ct = default)
+        {
+            var result = await _backupService.RestoreBackupAsync(fileName, ct);
+            if (result.Succeeded)
+            {
+                return Ok(new
+                {
+                    message = $"System restored and verified from {fileName}.",
+                    restoredTables = result.RestoredTables,
+                    restoredRecords = result.RestoredRecords
+                });
+            }
+
+            return StatusCode(result.StatusCode, new { code = result.ErrorCode, message = result.ErrorMessage });
         }
     }
 }
