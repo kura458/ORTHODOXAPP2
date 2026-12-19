@@ -63,6 +63,12 @@ interface ApiService {
     @POST("payments/initialize")
     suspend fun initializePayment(@Body request: PaymentRequest): Response<PaymentInitResponse>
 
+    @POST("payment/initiate")
+    suspend fun initiateGatewayPayment(@Body request: GatewayPaymentInitiateRequest): Response<GatewayPaymentInitiateResponse>
+
+    @GET("payment/status/{receiptNumber}")
+    suspend fun getGatewayPaymentStatus(@Path("receiptNumber") receiptNumber: String): Response<GatewayPaymentStatusResponse>
+
     @GET("payments/verify/{transactionRef}")
     suspend fun verifyPayment(@Path("transactionRef") txRef: String): Response<PaymentVerificationResponse>
 }
@@ -139,4 +145,32 @@ data class PaymentVerificationResponse(
     val amountPaid: Double,
     val transactionReference: String,
     val message: String
+)
+
+data class GatewayPaymentInitiateRequest(
+    val paymentType: String,
+    val originalAmount: Double,
+    val currencyCode: String = "ETB",
+    val churchId: Long,
+    val memberId: Long? = null,
+    val paymentMethod: String,
+    val referenceNumber: String? = null
+)
+
+data class GatewayPaymentInitiateResponse(
+    val paymentId: String,
+    val receiptNumber: String,
+    val status: String,
+    val provider: String,
+    val checkoutUrl: String,
+    val amountEtb: Double
+)
+
+data class GatewayPaymentStatusResponse(
+    val paymentId: String,
+    val receiptNumber: String,
+    val status: String,
+    val paymentMethod: String,
+    val amountEtb: Double,
+    val verifiedAtUtc: String? = null
 )

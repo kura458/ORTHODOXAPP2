@@ -46,6 +46,10 @@ namespace EOC.Finance.API.Models
 
         public string ReceiptNumber { get; set; } = string.Empty;
 
+        public string? ProviderTransactionId { get; set; }
+        public string? ProviderEventId { get; set; }
+        public DateTime? VerifiedAtUtc { get; set; }
+
         [Required]
         public long CreatedBy { get; set; }
     }

@@ -60,7 +60,8 @@ public class TestApiFactory : WebApplicationFactory<Program>
                 ["Jwt:Key"] = TestJwtKey,
                 ["Jwt:Issuer"] = TestIssuer,
                 ["Jwt:Audience"] = TestAudience,
-                ["RateLimiting:LoginPermitLimit"] = "200"
+                ["RateLimiting:LoginPermitLimit"] = "200",
+                ["PaymentGateway:WebhookSecret"] = "TEST_GATEWAY_WEBHOOK_SECRET_AT_LEAST_32_BYTES!"
             });
         });
 
@@ -738,5 +739,93 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
         Assert.StartsWith("%PDF-1.4", pdfText);
         Assert.Contains("%%EOF", pdfText);
         Assert.DoesNotContain("PDF_BINARY_DATA_PLACEHOLDER", pdfText);
+    }
+
+    [Fact]
+    public async Task GatewayPayment_RequiresServerVerification_RejectsInvalidWebhook_AndPreventsDuplicates()
+    {
+        await _factory.SeedAsync();
+        var anonClient = _factory.CreateClient();
+        var synod = await CreateAuthenticatedClientAsync("synod@test.local");
+        using var sigScope = _factory.Services.CreateScope();
+        var sigService = sigScope.ServiceProvider.GetRequiredService<IGatewaySignatureService>();
+
+        // 1. Initiate payment on Church 20 -> creates Pending payment and does NOT enter IncomeRecords ledger yet
+        var initResp = await synod.PostAsJsonAsync("/api/v1/payment/initiate", new PaymentInitiateDto
+        {
+            PaymentType = "Tithe",
+            OriginalAmount = 750.00m,
+            CurrencyCode = "ETB",
+            ChurchId = 20,
+            PaymentMethod = "Chapa",
+            ReferenceNumber = "CHAPA-INIT-001"
+        });
+        Assert.Equal(HttpStatusCode.OK, initResp.StatusCode);
+        var initiated = await initResp.Content.ReadFromJsonAsync<PaymentInitiateResponseDto>();
+        Assert.NotNull(initiated);
+        Assert.Equal("Pending", initiated!.Status);
+        Assert.False(string.IsNullOrWhiteSpace(initiated.CheckoutUrl));
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            Assert.False(await db.IncomeRecords.AnyAsync(i => i.Description != null && i.Description.Contains(initiated.ReceiptNumber)));
+        }
+
+        // 2. Unauthenticated / invalid HMAC signature webhook is rejected -> 401
+        var webhookPayload = JsonSerializer.Serialize(new PaymentWebhookDto
+        {
+            EventId = "evt_chapa_1001",
+            ReceiptNumber = initiated.ReceiptNumber,
+            ProviderTransactionId = "chapa_tx_999",
+            Status = "SUCCEEDED",
+            Amount = 750.00m,
+            CurrencyCode = "ETB"
+        });
+
+        var forgedReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/payment/webhook/Chapa")
+        {
+            Content = new StringContent(webhookPayload, System.Text.Encoding.UTF8, "application/json")
+        };
+        forgedReq.Headers.Add("X-Gateway-Signature", "0000000000000000");
+        var forgedResp = await anonClient.SendAsync(forgedReq);
+        Assert.Equal(HttpStatusCode.Unauthorized, forgedResp.StatusCode);
+
+        // Status must still be Pending
+        var pendingStatus = await synod.GetFromJsonAsync<PaymentStatusDto>($"/api/v1/payment/status/{initiated.ReceiptNumber}");
+        Assert.Equal("Pending", pendingStatus?.Status);
+
+        // 3. Valid HMAC-signed provider callback verifies payment and records income once
+        var validSig = sigService.ComputeSignature("Chapa", webhookPayload);
+        var validReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/payment/webhook/Chapa")
+        {
+            Content = new StringContent(webhookPayload, System.Text.Encoding.UTF8, "application/json")
+        };
+        validReq.Headers.Add("X-Gateway-Signature", validSig);
+        var validResp = await anonClient.SendAsync(validReq);
+        Assert.Equal(HttpStatusCode.OK, validResp.StatusCode);
+
+        // Status is now Completed
+        var completedStatus = await synod.GetFromJsonAsync<PaymentStatusDto>($"/api/v1/payment/status/{initiated.ReceiptNumber}");
+        Assert.Equal("Completed", completedStatus?.Status);
+        Assert.NotNull(completedStatus?.VerifiedAtUtc);
+
+        // 4. Duplicate callback with same EventId is idempotent and does not duplicate ledger Income
+        var dupReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/payment/webhook/Chapa")
+        {
+            Content = new StringContent(webhookPayload, System.Text.Encoding.UTF8, "application/json")
+        };
+        dupReq.Headers.Add("X-Gateway-Signature", validSig);
+        var dupResp = await anonClient.SendAsync(dupReq);
+        Assert.Equal(HttpStatusCode.OK, dupResp.StatusCode);
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var matchingIncomes = await db.IncomeRecords
+                .Where(i => i.ClientTransactionId == "GW-evt_chapa_1001")
+                .CountAsync();
+            Assert.Equal(1, matchingIncomes);
+        }
     }
 }

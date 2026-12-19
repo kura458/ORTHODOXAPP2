@@ -96,6 +96,38 @@ class FinanceRepository(
         }
     }
 
+    suspend fun initiateGatewayPayment(
+        request: com.example.orthodoxapp.data.network.GatewayPaymentInitiateRequest
+    ): Result<com.example.orthodoxapp.data.network.GatewayPaymentInitiateResponse> {
+        return try {
+            val response = api.initiateGatewayPayment(request)
+            val body = response.body()
+            if (response.isSuccessful && body != null) {
+                Result.success(body)
+            } else {
+                Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(response.code())))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(e)))
+        }
+    }
+
+    suspend fun getGatewayPaymentStatus(
+        receiptNumber: String
+    ): Result<com.example.orthodoxapp.data.network.GatewayPaymentStatusResponse> {
+        return try {
+            val response = api.getGatewayPaymentStatus(receiptNumber)
+            val body = response.body()
+            if (response.isSuccessful && body != null) {
+                Result.success(body)
+            } else {
+                Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(response.code())))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(e)))
+        }
+    }
+
     suspend fun confirmPasswordReset(email: String, resetToken: String, newPassword: String): Result<Unit> {
         return try {
             val response = api.confirmPasswordReset(
