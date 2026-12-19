@@ -13,6 +13,20 @@ public static class AppRoles
     public const string Auditor = "AUDITOR";
     public const string Member = "MEMBER";
 
+    /// <summary>
+    /// Roles permitted to read church-wide/scoped income, expenses, and financial totals.
+    /// Excludes MEMBER so members cannot read other people's financial records.
+    /// </summary>
+    public const string FinancialReadRoles = $"{SynodAdmin},{DioceseAdmin},{ChurchAdmin},{Treasurer},{Approver},{Auditor}";
+
+    /// <summary>
+    /// Roles permitted to query contribution endpoints (members are further restricted to own records).
+    /// </summary>
+    public const string ContributionReadRoles = $"{FinancialReadRoles},{Member}";
+
+    public static bool IsFinancialStaff(string? role) => role is
+        SynodAdmin or DioceseAdmin or ChurchAdmin or Treasurer or Approver or Auditor;
+
     public static string FromRoleId(long roleId) => roleId switch
     {
         1 => SynodAdmin,
