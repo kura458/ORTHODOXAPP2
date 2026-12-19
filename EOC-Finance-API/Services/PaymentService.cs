@@ -27,9 +27,19 @@ namespace EOC.Finance.API.Services
         long ChurchId,
         PaymentReceiptDto Receipt);
 
+    public record PaymentWebhookResult(
+        bool Succeeded,
+        int StatusCode,
+        string? ErrorCode,
+        string? ErrorMessage,
+        bool Duplicate);
+
     public interface IPaymentService
     {
         Task<PaymentReceiptDto> ProcessPaymentAsync(PaymentCreateDto dto, long currentUserId);
+        Task<PaymentInitiateResponseDto> InitiatePaymentAsync(PaymentInitiateDto dto, long currentUserId, CancellationToken ct = default);
+        Task<(long ChurchId, PaymentStatusDto Status)?> GetPaymentStatusAsync(string receiptNumber, CancellationToken ct = default);
+        Task<PaymentWebhookResult> HandleProviderWebhookAsync(string provider, PaymentWebhookDto dto, CancellationToken ct = default);
         Task<PaymentVerificationResult> VerifyReceiptAsync(string receiptNumber, CancellationToken ct = default);
         Task<PaymentReceiptLookupResult?> GetReceiptForDownloadAsync(string receiptNumber, CancellationToken ct = default);
     }
@@ -37,10 +47,12 @@ namespace EOC.Finance.API.Services
     public class PaymentService : IPaymentService
     {
         private readonly AppDbContext _context;
+        private readonly IConfiguration? _config;
 
-        public PaymentService(AppDbContext context)
+        public PaymentService(AppDbContext context, IConfiguration? config = null)
         {
             _context = context;
+            _config = config;
         }
 
         public async Task<PaymentReceiptDto> ProcessPaymentAsync(PaymentCreateDto dto, long currentUserId)
@@ -98,7 +110,7 @@ namespace EOC.Finance.API.Services
                 Amount = finalEtbValue, // Unified ETB for Reporting
                 Source = dto.PaymentMethod,
                 Category = dto.PaymentType,
-                Status = "APPROVED", 
+                Status = "SUBMITTED",
                 CreatedBy = currentUserId,
                 Date = DateTime.UtcNow
             };
@@ -225,6 +237,178 @@ namespace EOC.Finance.API.Services
             };
 
             return new PaymentReceiptLookupResult(payment.ChurchId, dto);
+        }
+
+        public async Task<PaymentInitiateResponseDto> InitiatePaymentAsync(
+            PaymentInitiateDto dto,
+            long currentUserId,
+            CancellationToken ct = default)
+        {
+            decimal exchangeRate = 1.0m;
+            if (!string.Equals(dto.CurrencyCode, "ETB", StringComparison.OrdinalIgnoreCase))
+            {
+                var rateRecord = await _context.Set<CurrencyRate>().FindAsync(new object[] { dto.CurrencyCode }, ct);
+                exchangeRate = rateRecord?.RateToEtb ?? 1.0m;
+            }
+
+            decimal finalEtbValue = dto.OriginalAmount * exchangeRate;
+            string receiptNo = $"RCPT-{DateTime.UtcNow:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..8].ToUpperInvariant()}";
+
+            var payment = new Payment
+            {
+                Id = Guid.NewGuid(),
+                PaymentType = dto.PaymentType,
+                OriginalAmount = dto.OriginalAmount,
+                Amount = finalEtbValue,
+                CurrencyCode = dto.CurrencyCode.ToUpperInvariant(),
+                ExchangeRate = exchangeRate,
+                PaymentDate = DateTime.UtcNow,
+                ChurchId = dto.ChurchId,
+                MemberId = dto.MemberId,
+                PaymentMethod = dto.PaymentMethod,
+                ReferenceNumber = dto.ReferenceNumber,
+                Status = "Pending",
+                CreatedBy = currentUserId,
+                ReceiptNumber = receiptNo
+            };
+
+            _context.Payments.Add(payment);
+            _context.AuditLogs.Add(new AuditLog
+            {
+                UserId = currentUserId,
+                Action = "PAYMENT_INITIATED",
+                TableName = "Payments",
+                RecordId = payment.ChurchId,
+                Details = $"Initiated {dto.OriginalAmount} {payment.CurrencyCode} via {dto.PaymentMethod}; Receipt={receiptNo}; Status=Pending",
+                Timestamp = DateTime.UtcNow
+            });
+
+            await _context.SaveChangesAsync(ct);
+
+            var gatewayBase = (_config?["PaymentGateway:BaseCheckoutUrl"] ?? "https://checkout.tewahedo-finance.org").TrimEnd('/');
+            var checkoutUrl = $"{gatewayBase}/pay/{Uri.EscapeDataString(dto.PaymentMethod)}?receipt={Uri.EscapeDataString(receiptNo)}";
+
+            return new PaymentInitiateResponseDto
+            {
+                PaymentId = payment.Id,
+                ReceiptNumber = receiptNo,
+                Status = "Pending",
+                Provider = dto.PaymentMethod,
+                CheckoutUrl = checkoutUrl,
+                AmountEtb = finalEtbValue
+            };
+        }
+
+        public async Task<(long ChurchId, PaymentStatusDto Status)?> GetPaymentStatusAsync(
+            string receiptNumber,
+            CancellationToken ct = default)
+        {
+            var normalized = (receiptNumber ?? string.Empty).Trim();
+            if (string.IsNullOrWhiteSpace(normalized)) return null;
+
+            var payment = await _context.Payments
+                .AsNoTracking()
+                .FirstOrDefaultAsync(p => p.ReceiptNumber == normalized, ct);
+            if (payment == null) return null;
+
+            return (payment.ChurchId, new PaymentStatusDto
+            {
+                PaymentId = payment.Id,
+                ReceiptNumber = payment.ReceiptNumber,
+                Status = payment.Status,
+                PaymentMethod = payment.PaymentMethod,
+                AmountEtb = payment.Amount,
+                VerifiedAtUtc = payment.VerifiedAtUtc
+            });
+        }
+
+        public async Task<PaymentWebhookResult> HandleProviderWebhookAsync(
+            string provider,
+            PaymentWebhookDto dto,
+            CancellationToken ct = default)
+        {
+            if (string.IsNullOrWhiteSpace(dto.ReceiptNumber) ||
+                string.IsNullOrWhiteSpace(dto.EventId) ||
+                string.IsNullOrWhiteSpace(dto.ProviderTransactionId))
+            {
+                return new PaymentWebhookResult(false, 400, "INVALID_WEBHOOK_PAYLOAD", "ReceiptNumber, EventId, and ProviderTransactionId are required.", false);
+            }
+
+            var payment = await _context.Payments
+                .FirstOrDefaultAsync(p => p.ReceiptNumber == dto.ReceiptNumber.Trim(), ct);
+            if (payment == null)
+            {
+                return new PaymentWebhookResult(false, 404, "PAYMENT_NOT_FOUND", "Payment record not found.", false);
+            }
+
+            // Duplicate callback protection (idempotent by EventId or already-verified status)
+            if (string.Equals(payment.ProviderEventId, dto.EventId.Trim(), StringComparison.Ordinal) ||
+                string.Equals(payment.Status, "Completed", StringComparison.OrdinalIgnoreCase))
+            {
+                return new PaymentWebhookResult(true, 200, null, null, true);
+            }
+
+            if (dto.Amount != payment.OriginalAmount ||
+                !string.Equals(dto.CurrencyCode.Trim(), payment.CurrencyCode, StringComparison.OrdinalIgnoreCase))
+            {
+                return new PaymentWebhookResult(false, 400, "PAYMENT_AMOUNT_MISMATCH", "Webhook amount or currency does not match initiated payment.", false);
+            }
+
+            var normalizedStatus = (dto.Status ?? string.Empty).Trim().ToUpperInvariant();
+            if (normalizedStatus is "SUCCEEDED" or "COMPLETED")
+            {
+                payment.Status = "Completed";
+                payment.ProviderTransactionId = dto.ProviderTransactionId.Trim();
+                payment.ProviderEventId = dto.EventId.Trim();
+                payment.VerifiedAtUtc = DateTime.UtcNow;
+
+                _context.IncomeRecords.Add(new Income
+                {
+                    ChurchId = payment.ChurchId,
+                    Amount = payment.Amount,
+                    Source = $"{payment.PaymentMethod} ({provider})",
+                    Category = payment.PaymentType,
+                    Description = $"Gateway verified payment {payment.ReceiptNumber} ({payment.ProviderTransactionId})",
+                    Status = "APPROVED",
+                    CreatedBy = payment.CreatedBy,
+                    ClientTransactionId = $"GW-{dto.EventId.Trim()}",
+                    Date = DateTime.UtcNow
+                });
+
+                _context.AuditLogs.Add(new AuditLog
+                {
+                    UserId = payment.CreatedBy,
+                    Action = "PAYMENT_GATEWAY_VERIFIED",
+                    TableName = "Payments",
+                    RecordId = payment.ChurchId,
+                    Details = $"Provider={provider}; Receipt={payment.ReceiptNumber}; ProviderTx={payment.ProviderTransactionId}; EventId={payment.ProviderEventId}",
+                    Timestamp = DateTime.UtcNow
+                });
+
+                await _context.SaveChangesAsync(ct);
+                return new PaymentWebhookResult(true, 200, null, null, false);
+            }
+
+            if (normalizedStatus is "FAILED" or "CANCELLED")
+            {
+                payment.Status = normalizedStatus == "CANCELLED" ? "Cancelled" : "Failed";
+                payment.ProviderEventId = dto.EventId.Trim();
+
+                _context.AuditLogs.Add(new AuditLog
+                {
+                    UserId = payment.CreatedBy,
+                    Action = "PAYMENT_GATEWAY_FAILED",
+                    TableName = "Payments",
+                    RecordId = payment.ChurchId,
+                    Details = $"Provider={provider}; Receipt={payment.ReceiptNumber}; Status={payment.Status}; EventId={payment.ProviderEventId}",
+                    Timestamp = DateTime.UtcNow
+                });
+
+                await _context.SaveChangesAsync(ct);
+                return new PaymentWebhookResult(true, 200, null, null, false);
+            }
+
+            return new PaymentWebhookResult(false, 400, "UNSUPPORTED_WEBHOOK_STATUS", "Unsupported gateway status.", false);
         }
     }
 }
