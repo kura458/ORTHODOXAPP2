@@ -633,4 +633,110 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
         });
         Assert.Equal(HttpStatusCode.OK, newLogin.StatusCode);
     }
+
+    [Fact]
+    public async Task PaymentReceiptVerification_QueriesDatabase_DistinguishesStates_AndGeneratesRealPdf()
+    {
+        await _factory.SeedAsync();
+        var anonClient = _factory.CreateClient();
+        var treasurerA = await CreateAuthenticatedClientAsync("treasurerA@test.local");
+        var approverB = await CreateAuthenticatedClientAsync("approverB@test.local");
+
+        // 1. Missing receipt -> 404 RECEIPT NOT FOUND (never falsely verified)
+        var missingResp = await anonClient.GetAsync("/api/v1/payment/verify/RCPT-MISSING-9999");
+        Assert.Equal(HttpStatusCode.NotFound, missingResp.StatusCode);
+        var missingHtml = await missingResp.Content.ReadAsStringAsync();
+        Assert.Contains("RECEIPT NOT FOUND", missingHtml);
+        Assert.DoesNotContain("OFFICIAL RECEIPT VERIFIED", missingHtml);
+
+        // 2. Invalid format -> 400 INVALID RECEIPT FORMAT
+        var invalidResp = await anonClient.GetAsync("/api/v1/payment/verify/BAD!RECEIPT");
+        Assert.Equal(HttpStatusCode.BadRequest, invalidResp.StatusCode);
+        var invalidHtml = await invalidResp.Content.ReadAsStringAsync();
+        Assert.Contains("INVALID RECEIPT FORMAT", invalidHtml);
+
+        // 3. Seed Pending and Reversed payments directly, plus a Completed payment via API
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.Payments.AddRange(
+                new Payment
+                {
+                    Id = Guid.NewGuid(),
+                    PaymentType = "Tithe",
+                    OriginalAmount = 250m,
+                    Amount = 250m,
+                    CurrencyCode = "ETB",
+                    ExchangeRate = 1m,
+                    ChurchId = 10,
+                    PaymentMethod = "Telebirr",
+                    Status = "Pending",
+                    ReceiptNumber = "RCPT-TEST-PENDING",
+                    CreatedBy = 1
+                },
+                new Payment
+                {
+                    Id = Guid.NewGuid(),
+                    PaymentType = "Donation",
+                    OriginalAmount = 500m,
+                    Amount = 500m,
+                    CurrencyCode = "ETB",
+                    ExchangeRate = 1m,
+                    ChurchId = 10,
+                    PaymentMethod = "BankTransfer",
+                    Status = "Reversed",
+                    ReceiptNumber = "RCPT-TEST-REVERSED",
+                    CreatedBy = 1
+                });
+            await db.SaveChangesAsync();
+        }
+
+        var pendingResp = await anonClient.GetAsync("/api/v1/payment/verify/RCPT-TEST-PENDING");
+        Assert.Equal(HttpStatusCode.OK, pendingResp.StatusCode);
+        Assert.Contains("PAYMENT PENDING VERIFICATION", await pendingResp.Content.ReadAsStringAsync());
+
+        var reversedResp = await anonClient.GetAsync("/api/v1/payment/verify/RCPT-TEST-REVERSED");
+        Assert.Equal(HttpStatusCode.OK, reversedResp.StatusCode);
+        Assert.Contains("RECEIPT REVERSED / VOIDED", await reversedResp.Content.ReadAsStringAsync());
+
+        // 4. Process a completed payment via API (with sensitive reference & member)
+        var processResp = await treasurerA.PostAsJsonAsync("/api/v1/payment/process", new PaymentCreateDto
+        {
+            PaymentType = "Tithe",
+            OriginalAmount = 1234.56m,
+            CurrencyCode = "ETB",
+            ChurchId = 10,
+            MemberId = 1,
+            PaymentMethod = "Cash",
+            ReferenceNumber = "SECRET-BANK-REF-888",
+            Status = "Completed"
+        });
+        Assert.Equal(HttpStatusCode.OK, processResp.StatusCode);
+        var createdReceipt = await processResp.Content.ReadFromJsonAsync<PaymentReceiptDto>();
+        Assert.NotNull(createdReceipt);
+
+        // Public verification confirms Completed state without exposing PII or sensitive financial details
+        var verifiedResp = await anonClient.GetAsync($"/api/v1/payment/verify/{createdReceipt!.ReceiptNumber}");
+        Assert.Equal(HttpStatusCode.OK, verifiedResp.StatusCode);
+        var verifiedHtml = await verifiedResp.Content.ReadAsStringAsync();
+        Assert.Contains("OFFICIAL RECEIPT VERIFIED", verifiedHtml);
+        Assert.DoesNotContain("SECRET-BANK-REF-888", verifiedHtml);
+        Assert.DoesNotContain("1234.56", verifiedHtml);
+
+        // 5. Receipt download enforces church scope and returns real PDF bytes
+        var crossChurchDownload = await approverB.GetAsync($"/api/v1/payment/download/{createdReceipt.ReceiptNumber}");
+        Assert.Equal(HttpStatusCode.Forbidden, crossChurchDownload.StatusCode);
+
+        var missingDownload = await treasurerA.GetAsync("/api/v1/payment/download/RCPT-MISSING-9999");
+        Assert.Equal(HttpStatusCode.NotFound, missingDownload.StatusCode);
+
+        var downloadResp = await treasurerA.GetAsync($"/api/v1/payment/download/{createdReceipt.ReceiptNumber}");
+        Assert.Equal(HttpStatusCode.OK, downloadResp.StatusCode);
+        Assert.Equal("application/pdf", downloadResp.Content.Headers.ContentType?.MediaType);
+        var pdfBytes = await downloadResp.Content.ReadAsByteArrayAsync();
+        var pdfText = System.Text.Encoding.ASCII.GetString(pdfBytes);
+        Assert.StartsWith("%PDF-1.4", pdfText);
+        Assert.Contains("%%EOF", pdfText);
+        Assert.DoesNotContain("PDF_BINARY_DATA_PLACEHOLDER", pdfText);
+    }
 }
