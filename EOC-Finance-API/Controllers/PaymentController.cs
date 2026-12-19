@@ -17,11 +17,16 @@ namespace EOC.Finance.API.Controllers
     {
         private readonly IPaymentService _paymentService;
         private readonly IChurchScopeService _scopeService;
+        private readonly IReceiptService _receiptService;
 
-        public PaymentController(IPaymentService paymentService, IChurchScopeService scopeService)
+        public PaymentController(
+            IPaymentService paymentService,
+            IChurchScopeService scopeService,
+            IReceiptService receiptService)
         {
             _paymentService = paymentService;
             _scopeService = scopeService;
+            _receiptService = receiptService;
         }
 
         [HttpPost("process")]
@@ -48,18 +53,69 @@ namespace EOC.Finance.API.Controllers
         }
 
         [HttpGet("download/{receiptNumber}")]
-        public async Task<IActionResult> DownloadReceipt(string receiptNumber)
+        public async Task<IActionResult> DownloadReceipt(string receiptNumber, CancellationToken ct = default)
         {
-            return File(Encoding.UTF8.GetBytes("PDF_BINARY_DATA_PLACEHOLDER"), "application/pdf", $"Receipt_{receiptNumber}.pdf");
+            var lookup = await _paymentService.GetReceiptForDownloadAsync(receiptNumber, ct);
+            if (lookup == null)
+            {
+                return NotFound(new { code = "RECEIPT_NOT_FOUND", message = "Receipt not found." });
+            }
+
+            if (!await _scopeService.CanAccessChurchAsync(User, lookup.ChurchId, ct))
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new
+                {
+                    code = "CHURCH_SCOPE_FORBIDDEN",
+                    message = "You are not authorized to download receipts for this church."
+                });
+            }
+
+            var pdfBytes = _receiptService.GeneratePdfReceipt(lookup.Receipt);
+            return File(pdfBytes, "application/pdf", $"Receipt_{lookup.Receipt.ReceiptNumber}.pdf");
         }
 
         [AllowAnonymous]
         [HttpGet("verify/{receiptNumber}")]
-        public async Task<IActionResult> VerifyReceipt(string receiptNumber)
+        public async Task<IActionResult> VerifyReceipt(string receiptNumber, CancellationToken ct = default)
         {
-            // We use the AppDbContext directly here for the verification page (in a real app, use a service)
-            // But since we just need a quick HTML response, we can inject or mock the logic.
-            // For the sake of the enterprise structure, returning a dynamic HTML page:
+            var result = await _paymentService.VerifyReceiptAsync(receiptNumber, ct);
+
+            var (statusCode, heading, badgeClass, summary) = result.State switch
+            {
+                ReceiptVerificationState.Verified => (
+                    StatusCodes.Status200OK,
+                    "OFFICIAL RECEIPT VERIFIED",
+                    "valid",
+                    "This receipt matches a completed payment record in the ledger."),
+                ReceiptVerificationState.Pending => (
+                    StatusCodes.Status200OK,
+                    "PAYMENT PENDING VERIFICATION",
+                    "pending",
+                    "This receipt exists, but the payment is still pending confirmation."),
+                ReceiptVerificationState.Reversed => (
+                    StatusCodes.Status200OK,
+                    "RECEIPT REVERSED / VOIDED",
+                    "invalid",
+                    "This payment was reversed, failed, or voided and is no longer valid."),
+                ReceiptVerificationState.Invalid => (
+                    StatusCodes.Status400BadRequest,
+                    "INVALID RECEIPT FORMAT",
+                    "invalid",
+                    "The supplied receipt number format is invalid."),
+                _ => (
+                    StatusCodes.Status404NotFound,
+                    "RECEIPT NOT FOUND",
+                    "invalid",
+                    "No payment record matches this receipt number.")
+            };
+
+            // Never expose personal or sensitive financial details (donor name, member ID, bank reference, or amounts) on a public page.
+            var encodedReceipt = WebUtility.HtmlEncode(result.ReceiptNumber);
+            var metadataHtml = result.State is ReceiptVerificationState.Verified or ReceiptVerificationState.Pending or ReceiptVerificationState.Reversed
+                ? $"<p><strong>Church:</strong> {WebUtility.HtmlEncode(result.ChurchName ?? "Authorized Parish")}</p>" +
+                  $"<p><strong>Recorded Date (UTC):</strong> {result.PaymentDateUtc:yyyy-MM-dd HH:mm}</p>" +
+                  $"<p><strong>Recorded Status:</strong> {WebUtility.HtmlEncode(result.StatusLabel ?? string.Empty)}</p>"
+                : string.Empty;
 
             string html = $@"
             <html>
@@ -70,19 +126,27 @@ namespace EOC.Finance.API.Controllers
                     .card {{ background: white; padding: 30px; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); border-top: 4px solid #D4AF37; max-width: 500px; margin: 0 auto; }}
                     h1 {{ color: #0F172A; }}
                     .valid {{ color: #059669; font-weight: bold; font-size: 1.2em; }}
+                    .pending {{ color: #D97706; font-weight: bold; font-size: 1.2em; }}
+                    .invalid {{ color: #DC2626; font-weight: bold; font-size: 1.2em; }}
                 </style>
             </head>
             <body>
                 <div class='card'>
                     <h1>Holy Synod Financial Audit</h1>
-                    <p class='valid'>✅ OFFICIAL RECEIPT VERIFIED</p>
-                    <p><strong>Receipt Number:</strong> {WebUtility.HtmlEncode(receiptNumber)}</p>
-                    <p>This receipt was securely recorded in the national ecclesiastical ledger and cannot be altered or forged.</p>
+                    <p class='{badgeClass}'>{heading}</p>
+                    <p><strong>Receipt Number:</strong> {encodedReceipt}</p>
+                    {metadataHtml}
+                    <p>{WebUtility.HtmlEncode(summary)}</p>
                 </div>
             </body>
             </html>";
 
-            return Content(html, "text/html");
+            return new ContentResult
+            {
+                StatusCode = statusCode,
+                ContentType = "text/html; charset=utf-8",
+                Content = html
+            };
         }
     }
 }

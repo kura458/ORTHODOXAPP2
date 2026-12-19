@@ -7,9 +7,31 @@ using System.Threading.Tasks;
 
 namespace EOC.Finance.API.Services
 {
+    public enum ReceiptVerificationState
+    {
+        Invalid,
+        Missing,
+        Pending,
+        Reversed,
+        Verified
+    }
+
+    public record PaymentVerificationResult(
+        ReceiptVerificationState State,
+        string ReceiptNumber,
+        string? ChurchName,
+        DateTime? PaymentDateUtc,
+        string? StatusLabel);
+
+    public record PaymentReceiptLookupResult(
+        long ChurchId,
+        PaymentReceiptDto Receipt);
+
     public interface IPaymentService
     {
         Task<PaymentReceiptDto> ProcessPaymentAsync(PaymentCreateDto dto, long currentUserId);
+        Task<PaymentVerificationResult> VerifyReceiptAsync(string receiptNumber, CancellationToken ct = default);
+        Task<PaymentReceiptLookupResult?> GetReceiptForDownloadAsync(string receiptNumber, CancellationToken ct = default);
     }
 
     public class PaymentService : IPaymentService
@@ -106,6 +128,103 @@ namespace EOC.Finance.API.Services
                 GeneratedBy = creator?.Name ?? "System",
                 VerificationUrl = verificationUrl
             };
+        }
+
+        public async Task<PaymentVerificationResult> VerifyReceiptAsync(
+            string receiptNumber,
+            CancellationToken ct = default)
+        {
+            var normalized = (receiptNumber ?? string.Empty).Trim();
+            if (string.IsNullOrWhiteSpace(normalized) ||
+                normalized.Length > 64 ||
+                !normalized.All(ch => char.IsLetterOrDigit(ch) || ch == '-' || ch == '_'))
+            {
+                return new PaymentVerificationResult(
+                    ReceiptVerificationState.Invalid,
+                    normalized,
+                    null,
+                    null,
+                    "INVALID");
+            }
+
+            var payment = await _context.Payments
+                .AsNoTracking()
+                .FirstOrDefaultAsync(p => p.ReceiptNumber == normalized, ct);
+
+            if (payment == null)
+            {
+                return new PaymentVerificationResult(
+                    ReceiptVerificationState.Missing,
+                    normalized,
+                    null,
+                    null,
+                    "MISSING");
+            }
+
+            var churchName = await _context.Churches
+                .AsNoTracking()
+                .Where(c => c.Id == payment.ChurchId)
+                .Select(c => c.Name)
+                .FirstOrDefaultAsync(ct);
+
+            var status = (payment.Status ?? string.Empty).Trim().ToUpperInvariant();
+            var state = status switch
+            {
+                "COMPLETED" or "SYNCED" or "APPROVED" => ReceiptVerificationState.Verified,
+                "PENDING" or "UNDERAUDIT" => ReceiptVerificationState.Pending,
+                "REVERSED" or "VOID" or "VOIDED" or "CANCELLED" or "REFUNDED" or "FAILED" => ReceiptVerificationState.Reversed,
+                _ => ReceiptVerificationState.Pending
+            };
+
+            return new PaymentVerificationResult(
+                state,
+                payment.ReceiptNumber,
+                churchName,
+                payment.PaymentDate,
+                payment.Status);
+        }
+
+        public async Task<PaymentReceiptLookupResult?> GetReceiptForDownloadAsync(
+            string receiptNumber,
+            CancellationToken ct = default)
+        {
+            var normalized = (receiptNumber ?? string.Empty).Trim();
+            if (string.IsNullOrWhiteSpace(normalized))
+            {
+                return null;
+            }
+
+            var payment = await _context.Payments
+                .AsNoTracking()
+                .FirstOrDefaultAsync(p => p.ReceiptNumber == normalized, ct);
+
+            if (payment == null)
+            {
+                return null;
+            }
+
+            var church = await _context.Churches.AsNoTracking().FirstOrDefaultAsync(c => c.Id == payment.ChurchId, ct);
+            var member = payment.MemberId.HasValue
+                ? await _context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == payment.MemberId.Value, ct)
+                : null;
+            var creator = await _context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == payment.CreatedBy, ct);
+
+            var dto = new PaymentReceiptDto
+            {
+                PaymentId = payment.Id,
+                ReceiptNumber = payment.ReceiptNumber,
+                ChurchName = church?.Name ?? "Unknown Church",
+                MemberName = member?.Name,
+                Amount = payment.Amount,
+                PaymentType = payment.PaymentType,
+                PaymentMethod = payment.PaymentMethod,
+                ReferenceNumber = payment.ReferenceNumber,
+                PaymentDate = payment.PaymentDate,
+                GeneratedBy = creator?.Name ?? "System",
+                VerificationUrl = $"/api/v1/payment/verify/{payment.ReceiptNumber}"
+            };
+
+            return new PaymentReceiptLookupResult(payment.ChurchId, dto);
         }
     }
 }
