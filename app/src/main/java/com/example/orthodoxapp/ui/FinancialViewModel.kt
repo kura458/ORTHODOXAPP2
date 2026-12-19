@@ -78,6 +78,97 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
     private val _isRefreshing = MutableStateFlow(false)
     val isRefreshing: StateFlow<Boolean> = _isRefreshing
 
+    sealed class GatewayPaymentState {
+        object Idle : GatewayPaymentState()
+        object Initiating : GatewayPaymentState()
+        data class PendingConfirmation(
+            val receiptNumber: String,
+            val checkoutUrl: String,
+            val provider: String,
+            val amountEtb: Double
+        ) : GatewayPaymentState()
+        data class Verified(val receiptNumber: String) : GatewayPaymentState()
+        data class Failed(val message: String) : GatewayPaymentState()
+    }
+
+    private val _gatewayPaymentState = MutableStateFlow<GatewayPaymentState>(GatewayPaymentState.Idle)
+    val gatewayPaymentState: StateFlow<GatewayPaymentState> = _gatewayPaymentState
+
+    fun initiateGatewayPayment(
+        paymentType: String,
+        originalAmount: Double,
+        currencyCode: String,
+        churchId: Long,
+        paymentMethod: String,
+        referenceNumber: String?
+    ) {
+        viewModelScope.launch {
+            _gatewayPaymentState.value = GatewayPaymentState.Initiating
+            val result = repository.initiateGatewayPayment(
+                com.example.orthodoxapp.data.network.GatewayPaymentInitiateRequest(
+                    paymentType = paymentType,
+                    originalAmount = originalAmount,
+                    currencyCode = currencyCode,
+                    churchId = churchId,
+                    memberId = currentUser.value?.id,
+                    paymentMethod = paymentMethod,
+                    referenceNumber = referenceNumber
+                )
+            )
+            if (result.isSuccess) {
+                val init = result.getOrThrow()
+                _gatewayPaymentState.value = GatewayPaymentState.PendingConfirmation(
+                    receiptNumber = init.receiptNumber,
+                    checkoutUrl = init.checkoutUrl,
+                    provider = init.provider,
+                    amountEtb = init.amountEtb
+                )
+            } else {
+                _gatewayPaymentState.value = GatewayPaymentState.Failed(
+                    result.exceptionOrNull()?.message ?: "Could not initiate payment with backend."
+                )
+            }
+        }
+    }
+
+    fun refreshGatewayPaymentStatus(receiptNumber: String) {
+        viewModelScope.launch {
+            val current = _gatewayPaymentState.value
+            val result = repository.getGatewayPaymentStatus(receiptNumber)
+            if (result.isSuccess) {
+                val status = result.getOrThrow()
+                when (status.status.uppercase()) {
+                    "COMPLETED", "SYNCED", "APPROVED" -> {
+                        _gatewayPaymentState.value = GatewayPaymentState.Verified(status.receiptNumber)
+                    }
+                    "FAILED", "CANCELLED", "REVERSED" -> {
+                        _gatewayPaymentState.value = GatewayPaymentState.Failed(
+                            "Payment ${status.status.lowercase()}. No funds were recorded in the ledger."
+                        )
+                    }
+                    else -> {
+                        if (current !is GatewayPaymentState.PendingConfirmation) {
+                            _gatewayPaymentState.value = GatewayPaymentState.PendingConfirmation(
+                                receiptNumber = status.receiptNumber,
+                                checkoutUrl = "",
+                                provider = status.paymentMethod,
+                                amountEtb = status.amountEtb
+                            )
+                        }
+                    }
+                }
+            } else {
+                _gatewayPaymentState.value = GatewayPaymentState.Failed(
+                    result.exceptionOrNull()?.message ?: "Failed to verify payment status."
+                )
+            }
+        }
+    }
+
+    fun resetGatewayPaymentState() {
+        _gatewayPaymentState.value = GatewayPaymentState.Idle
+    }
+
     fun refreshData() {
         viewModelScope.launch {
             _isRefreshing.value = true

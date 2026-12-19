@@ -1,4 +1,4 @@
-package com.example.orthodoxapp.ui
+﻿package com.example.orthodoxapp.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -49,17 +49,17 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GlobalPaymentScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
-    val donationTypes = listOf("Tithe (አስራት)", "Building Fund (ህንጻ)", "Monthly Payment (ወርሃዊ)", "Vow (ስለት)", "St. George (ቅዱስ ጊዮርጊስ)", "St. Mary (ማርያም)", "Offering (ቁርባን)", "Other (ሌላ)")
+    val donationTypes = listOf("Tithe (áŠ áˆµáˆ«á‰µ)", "Building Fund (áˆ…áŠ•áŒ»)", "Monthly Payment (á‹ˆáˆ­áˆƒá‹Š)", "Vow (áˆµáˆˆá‰µ)", "St. George (á‰…á‹±áˆµ áŒŠá‹®áˆ­áŒŠáˆµ)", "St. Mary (áˆ›áˆ­á‹«áˆ)", "Offering (á‰áˆ­á‰£áŠ•)", "Other (áˆŒáˆ‹)")
     var selectedDonationType by remember { mutableStateOf(donationTypes.first()) }
     
     val liveRates by viewModel.exchangeRates.collectAsState()
     
     val currencies = remember(liveRates) {
         listOf(
-            com.example.orthodoxapp.data.model.Currency("ETB", "🇪🇹", 1.0),
-            com.example.orthodoxapp.data.model.Currency("USD", "🇺🇸", liveRates["USD"] ?: 124.50),
-            com.example.orthodoxapp.data.model.Currency("EUR", "🇪🇺", liveRates["EUR"] ?: 132.80),
-            com.example.orthodoxapp.data.model.Currency("GBP", "🇬🇧", liveRates["GBP"] ?: 156.20)
+            com.example.orthodoxapp.data.model.Currency("ETB", "ðŸ‡ªðŸ‡¹", 1.0),
+            com.example.orthodoxapp.data.model.Currency("USD", "ðŸ‡ºðŸ‡¸", liveRates["USD"] ?: 124.50),
+            com.example.orthodoxapp.data.model.Currency("EUR", "ðŸ‡ªðŸ‡º", liveRates["EUR"] ?: 132.80),
+            com.example.orthodoxapp.data.model.Currency("GBP", "ðŸ‡¬ðŸ‡§", liveRates["GBP"] ?: 156.20)
         )
     }
     var selectedCurrency by remember(currencies) { mutableStateOf<com.example.orthodoxapp.data.model.Currency>(currencies.first()) }
@@ -121,25 +121,27 @@ fun GlobalPaymentScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
     LaunchedEffect(Unit) {
         generatedRef = "REF-${System.currentTimeMillis().toString().takeLast(8)}"
     }
-    
-    val pipelineSteps = listOf(
-        "Initiating Secure Handshake",
-        "Validating Identity",
-        "Encryption of Payload",
-        "Gateway Authorization",
-        "Ledger Reconciliation",
-        "Final Receipt Generation"
-    )
-    var currentStep by remember { mutableIntStateOf(0) }
-    var isProcessing by remember { mutableStateOf(false) }
-    var showSuccess by remember { mutableStateOf(false) }
-    var isPayPalFlowActive by remember { mutableStateOf(false) }
-    var isCardFlowActive by remember { mutableStateOf(false) }
-    var isStripeFlowActive by remember { mutableStateOf(false) }
-    var payPalTransactionId by remember { mutableStateOf("") }
-    
+
+    val gatewayState by viewModel.gatewayPaymentState.collectAsState()
+    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+
+    DisposableEffect(Unit) {
+        onDispose { viewModel.resetGatewayPaymentState() }
+    }
+
+    LaunchedEffect(gatewayState) {
+        if (gatewayState is FinancialViewModel.GatewayPaymentState.PendingConfirmation) {
+            val url = (gatewayState as FinancialViewModel.GatewayPaymentState.PendingConfirmation).checkoutUrl
+            if (url.isNotBlank()) {
+                runCatching { uriHandler.openUri(url) }
+            }
+        } else if (gatewayState is FinancialViewModel.GatewayPaymentState.Failed) {
+            val msg = (gatewayState as FinancialViewModel.GatewayPaymentState.Failed).message
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -155,7 +157,8 @@ fun GlobalPaymentScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
             )
         },
         bottomBar = {
-            if (!isProcessing && !showSuccess && !isPayPalFlowActive) {
+            if (gatewayState is FinancialViewModel.GatewayPaymentState.Idle ||
+                gatewayState is FinancialViewModel.GatewayPaymentState.Failed) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shadowElevation = 16.dp,
@@ -172,41 +175,15 @@ fun GlobalPaymentScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                             
                             Button(
                                 onClick = {
-                                    if (selectedMethod.name == "PayPal") {
-                                        isPayPalFlowActive = true
-                                    } else if (selectedMethod.name == "Stripe Checkout") {
-                                        isStripeFlowActive = true
-                                    } else if (selectedMethod.name == "International Card") {
-                                        isCardFlowActive = true
-                                    } else {
-                                        // Trigger standard flow
-                                        isProcessing = true
-                                        currentStep = 0
-                                        scope.launch {
-                                            val finalRef = if (userRefInput.isNotBlank()) userRefInput else generatedRef
-                                            val convertedAmount = if (selectedCurrency.code == "ETB") enteredAmount else enteredAmount * selectedCurrency.rateToEtb
-                                            
-                                            viewModel.addIncome(
-                                                amount = convertedAmount, 
-                                                source = "${selectedMethod.name} ($selectedDonationType)", 
-                                                accountId = 1L, 
-                                                churchId = viewModel.currentUser.value?.churchId ?: 1L,
-                                                category = if (selectedDonationType.contains("Tithe")) "Tithe" else "Offering",
-                                                description = "Method: ${selectedMethod.name}. Ref: $finalRef",
-                                                paymentMethod = selectedMethod.name,
-                                                referenceNumber = finalRef,
-                                                originalAmount = enteredAmount,
-                                                originalCurrency = selectedCurrency.code
-                                            ) 
-                                            
-                                            repeat(6) {
-                                                delay(500)
-                                                currentStep++
-                                            }
-                                            isProcessing = false
-                                            showSuccess = true
-                                        }
-                                    }
+                                    val finalRef = if (userRefInput.isNotBlank()) userRefInput else generatedRef
+                                    viewModel.initiateGatewayPayment(
+                                        paymentType = if (selectedDonationType.contains("Tithe")) "Tithe" else "Offering",
+                                        originalAmount = enteredAmount,
+                                        currencyCode = selectedCurrency.code,
+                                        churchId = viewModel.currentUser.value?.churchId ?: 1L,
+                                        paymentMethod = selectedMethod.name,
+                                        referenceNumber = finalRef
+                                    )
                                 },
                                 modifier = Modifier.height(56.dp).padding(start = 16.dp).weight(1f),
                                 colors = ButtonDefaults.buttonColors(
@@ -219,18 +196,7 @@ fun GlobalPaymentScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                                 ),
                                 enabled = enteredAmount > 0 && userRefInput.isNotBlank()
                             ) {
-                                if (selectedMethod.name == "PayPal") {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text("Pay with ", fontWeight = FontWeight.Bold)
-                                        Text("PayPal", fontWeight = FontWeight.Black, style = MaterialTheme.typography.bodyLarge.copy(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic))
-                                    }
-                                } else if (selectedMethod.name == "Stripe Checkout") {
-                                    Text("Pay with Stripe", fontWeight = FontWeight.Bold)
-                                } else if (selectedMethod.name == "International Card") {
-                                    Text("Proceed to Secure Pay", fontWeight = FontWeight.Bold)
-                                } else {
-                                    Text("Submit Payment", fontWeight = FontWeight.Bold)
-                                }
+                                Text("Proceed to Gateway", fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -238,147 +204,73 @@ fun GlobalPaymentScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
             }
         }
     ) { padding ->
-        if (isPayPalFlowActive) {
-            // ... (PayPal logic remains)
-            PayPalSimulatedFlow(
-                amount = amountInput.toDoubleOrNull() ?: 0.0,
-                currency = selectedCurrency.code,
-                onComplete = { txId ->
-                    // ...
-                    payPalTransactionId = txId
-                    userRefInput = txId
-                    isPayPalFlowActive = false
-                    isProcessing = true
-                    currentStep = 0
-                    scope.launch {
-                        val convertedAmount = (amountInput.toDoubleOrNull() ?: 0.0) * selectedCurrency.rateToEtb
-                        viewModel.addIncome(
-                            amount = convertedAmount,
-                            source = "PayPal ($selectedDonationType)",
-                            accountId = 1L,
-                            churchId = viewModel.currentUser.value?.churchId ?: 1L,
-                            category = if (selectedDonationType.contains("Tithe")) "Tithe" else "Offering",
-                            description = "PayPal Transaction ID: $txId",
-                            paymentMethod = "PayPal",
-                            referenceNumber = txId,
-                            originalAmount = amountInput.toDoubleOrNull() ?: 0.0,
-                            originalCurrency = selectedCurrency.code
-                        )
-                        repeat(6) { delay(400); currentStep++ }
-                        isProcessing = false
-                        showSuccess = true
+        when (val state = gatewayState) {
+            is FinancialViewModel.GatewayPaymentState.Verified -> {
+                PaymentSuccessScreen(state.receiptNumber, onBack)
+            }
+            is FinancialViewModel.GatewayPaymentState.Initiating -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(BackgroundLight)
+                        .padding(padding)
+                        .padding(32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    CircularProgressIndicator(color = OrthodoxBlue, modifier = Modifier.size(48.dp), strokeWidth = 4.dp)
+                    Spacer(Modifier.height(24.dp))
+                    Text("Creating Secure Payment Request...", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+                    Spacer(Modifier.height(8.dp))
+                    Text("Registering pending transaction with backend.", fontSize = 13.sp, color = TextSecondary, textAlign = TextAlign.Center)
+                }
+            }
+            is FinancialViewModel.GatewayPaymentState.PendingConfirmation -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(BackgroundLight)
+                        .padding(padding)
+                        .padding(32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Icon(Icons.Default.HourglassTop, contentDescription = null, tint = OrthodoxGold, modifier = Modifier.size(56.dp))
+                    Spacer(Modifier.height(20.dp))
+                    Text("Awaiting Gateway Confirmation", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+                    Spacer(Modifier.height(8.dp))
+                    Text("Receipt: ${state.receiptNumber}", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = OrthodoxBlue)
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Complete your payment with ${state.provider}. Your contribution will only enter the church ledger after the backend verifies the provider confirmation.",
+                        fontSize = 13.sp,
+                        color = TextSecondary,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(24.dp))
+                    if (state.checkoutUrl.isNotBlank()) {
+                        OutlinedButton(
+                            onClick = { runCatching { uriHandler.openUri(state.checkoutUrl) } },
+                            modifier = Modifier.fillMaxWidth().height(50.dp)
+                        ) {
+                            Text("Open ${state.provider} Checkout", fontWeight = FontWeight.Bold)
+                        }
+                        Spacer(Modifier.height(12.dp))
                     }
-                },
-                onCancel = { isPayPalFlowActive = false }
-            )
-        } else if (isCardFlowActive) {
-            CardCheckoutSimulatedFlow(
-                amount = amountInput.toDoubleOrNull() ?: 0.0,
-                currency = selectedCurrency.code,
-                onComplete = { txId ->
-                    userRefInput = txId
-                    isCardFlowActive = false
-                    isProcessing = true
-                    currentStep = 0
-                    scope.launch {
-                        val convertedAmount = (amountInput.toDoubleOrNull() ?: 0.0) * selectedCurrency.rateToEtb
-                        viewModel.addIncome(
-                            amount = convertedAmount,
-                            source = "Card ($selectedDonationType)",
-                            accountId = 1L,
-                            churchId = viewModel.currentUser.value?.churchId ?: 1L,
-                            category = if (selectedDonationType.contains("Tithe")) "Tithe" else "Offering",
-                            description = "Card Transaction ID: $txId",
-                            paymentMethod = "Card",
-                            referenceNumber = txId,
-                            originalAmount = amountInput.toDoubleOrNull() ?: 0.0,
-                            originalCurrency = selectedCurrency.code
-                        )
-                        repeat(6) { delay(400); currentStep++ }
-                        isProcessing = false
-                        showSuccess = true
-                    }
-                },
-                onCancel = { isCardFlowActive = false }
-            )
-        } else if (isStripeFlowActive) {
-            StripeCheckoutSimulatedFlow(
-                amount = amountInput.toDoubleOrNull() ?: 0.0,
-                currency = selectedCurrency.code,
-                donationType = selectedDonationType,
-                onComplete = { txId ->
-                    userRefInput = txId
-                    isStripeFlowActive = false
-                    isProcessing = true
-                    currentStep = 0
-                    scope.launch {
-                        val convertedAmount = (amountInput.toDoubleOrNull() ?: 0.0) * selectedCurrency.rateToEtb
-                        viewModel.addIncome(
-                            amount = convertedAmount,
-                            source = "Stripe ($selectedDonationType)",
-                            accountId = 1L,
-                            churchId = viewModel.currentUser.value?.churchId ?: 1L,
-                            category = if (selectedDonationType.contains("Tithe")) "Tithe" else "Offering",
-                            description = "Stripe Session: $txId",
-                            paymentMethod = "Stripe",
-                            referenceNumber = txId,
-                            originalAmount = amountInput.toDoubleOrNull() ?: 0.0,
-                            originalCurrency = selectedCurrency.code
-                        )
-                        repeat(6) { delay(400); currentStep++ }
-                        isProcessing = false
-                        showSuccess = true
-                    }
-                },
-                onCancel = { isStripeFlowActive = false }
-            )
-        } else if (showSuccess) {
-            PaymentSuccessScreen(generatedRef, onBack)
-        } else if (isProcessing) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(BackgroundLight)
-                    .padding(padding)
-                    .padding(32.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                CircularProgressIndicator(color = OrthodoxBlue, modifier = Modifier.size(48.dp), strokeWidth = 4.dp)
-                Spacer(Modifier.height(24.dp))
-                Text("Securing Your Contribution", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
-                Spacer(Modifier.height(32.dp))
-
-                pipelineSteps.forEachIndexed { index, step ->
-                    val isDone = index < currentStep
-                    val isCurrent = index == currentStep
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    Button(
+                        onClick = { viewModel.refreshGatewayPaymentStatus(state.receiptNumber) },
+                        modifier = Modifier.fillMaxWidth().height(52.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = OrthodoxBlue)
                     ) {
-                        Icon(
-                            if (isDone) Icons.Default.CheckCircle
-                            else if (isCurrent) Icons.Default.RadioButtonChecked
-                            else Icons.Default.RadioButtonUnchecked,
-                            contentDescription = null,
-                            tint = if (isDone) SuccessGreen
-                                   else if (isCurrent) OrthodoxBlue
-                                   else Color.LightGray,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(Modifier.width(12.dp))
-                        Text(
-                            step,
-                            fontSize = 13.sp,
-                            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
-                            color = if (isDone) SuccessGreen
-                                   else if (isCurrent) OrthodoxBlue
-                                   else Color.LightGray
-                        )
+                        Text("Check Verification Status", fontWeight = FontWeight.Bold, color = PureLinen)
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    TextButton(onClick = { viewModel.resetGatewayPaymentState() }) {
+                        Text("Cancel / Start New Payment", color = TextSecondary)
                     }
                 }
             }
-        } else {
+            else -> {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -468,7 +360,7 @@ fun GlobalPaymentScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                         if (selectedCurrency.code != "ETB" && enteredAmount > 0) {
                             val convertedAmount = enteredAmount * selectedCurrency.rateToEtb
                             Text(
-                                text = "≈ ETB ${String.format("%,.2f", convertedAmount)}",
+                                text = "â‰ˆ ETB ${String.format("%,.2f", convertedAmount)}",
                                 fontSize = 12.sp,
                                 color = SuccessGreen,
                                 fontWeight = FontWeight.Bold,
@@ -654,406 +546,6 @@ fun GlobalPaymentScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
 }
 
 @Composable
-fun PayPalSimulatedFlow(
-    amount: Double,
-    currency: String,
-    onComplete: (String) -> Unit,
-    onCancel: () -> Unit
-) {
-    var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var refNo by remember { mutableStateOf("") }
-    var step by remember { mutableIntStateOf(0) } // 0: Login, 1: Review, 2: Processing
-    
-    Box(
-        modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)),
-        contentAlignment = Alignment.Center
-    ) {
-        Card(
-            modifier = Modifier.fillMaxWidth(0.9f).padding(16.dp),
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = Color.White)
-        ) {
-            Column(modifier = Modifier.padding(24.dp)) {
-                // PayPal Header
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("PayPal", fontWeight = FontWeight.Black, fontSize = 24.sp, color = Color(0xFF003087), style = MaterialTheme.typography.headlineSmall.copy(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic))
-                    Spacer(Modifier.weight(1f))
-                    IconButton(onClick = onCancel) { Icon(Icons.Default.Close, contentDescription = null) }
-                }
-                
-                HorizontalDivider(modifier = Modifier.padding(vertical = 16.dp))
-                
-                when (step) {
-                    0 -> {
-                        Text("Log in with PayPal", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                        Text("Securely access your account to pay", fontSize = 13.sp, color = TextSecondary)
-                        Spacer(Modifier.height(24.dp))
-                        
-                        OutlinedTextField(
-                            value = email,
-                            onValueChange = { email = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            label = { Text("Email or mobile number") },
-                            placeholder = { Text("user@example.com") },
-                            shape = RoundedCornerShape(8.dp)
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        OutlinedTextField(
-                            value = password,
-                            onValueChange = { password = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            label = { Text("Password") },
-                            shape = RoundedCornerShape(8.dp),
-                            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation()
-                        )
-                        
-                        Spacer(Modifier.height(24.dp))
-                        Button(
-                            onClick = { 
-                                if (email.isNotEmpty() && password.isNotEmpty()) {
-                                    step = 1 
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth().height(48.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0070BA)),
-                            enabled = email.isNotEmpty() && password.isNotEmpty()
-                        ) {
-                            Text("Log In", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                    1 -> {
-                        Text("Review your payment", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                        Spacer(Modifier.height(20.dp))
-                        
-                        Surface(
-                            color = Color(0xFFF7F9FA),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(16.dp)) {
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text("Pay with", fontSize = 14.sp)
-                                    Text("Visa •••• 1234", fontWeight = FontWeight.Bold)
-                                }
-                                Spacer(Modifier.height(8.dp))
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text("Amount", fontSize = 14.sp)
-                                    Text("$currency ${String.format("%,.2f", amount)}", fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        }
-                        
-                        OutlinedTextField(
-                            value = refNo,
-                            onValueChange = { refNo = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            label = { Text("Transaction Reference") },
-                            placeholder = { Text("Enter Reference from Provider") },
-                            shape = RoundedCornerShape(8.dp),
-                            isError = refNo.isBlank()
-                        )
-                        
-                        Spacer(Modifier.height(24.dp))
-                        Button(
-                            onClick = { 
-                                step = 2 
-                            },
-                            modifier = Modifier.fillMaxWidth().height(48.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFC439)),
-                            enabled = refNo.isNotBlank()
-                        ) {
-                            Text("Complete Purchase", color = Color.Black, fontWeight = FontWeight.Bold)
-                        }
-                        
-                        LaunchedEffect(step) {
-                            if (step == 2) {
-                                delay(2000)
-                                onComplete(refNo)
-                            }
-                        }
-                    }
-                    2 -> {
-                        Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                            CircularProgressIndicator(color = Color(0xFF0070BA))
-                            Spacer(Modifier.height(16.dp))
-                            Text("Authorizing Payment...", fontWeight = FontWeight.Bold)
-                            Text("Please do not close this window", fontSize = 12.sp, color = TextSecondary)
-                        }
-                    }
-                }
-                
-                if (step < 2) {
-                    TextButton(
-                        onClick = onCancel,
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
-                    ) {
-                        Text("Cancel and return to Orthodox App", color = Color(0xFF0070BA), fontSize = 12.sp)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun CardCheckoutSimulatedFlow(
-    amount: Double,
-    currency: String,
-    onComplete: (String) -> Unit,
-    onCancel: () -> Unit
-) {
-    var cardNumber by remember { mutableStateOf("") }
-    var expiry by remember { mutableStateOf("") }
-    var cvv by remember { mutableStateOf("") }
-    var cardHolder by remember { mutableStateOf("") }
-    var cardRefNo by remember { mutableStateOf("") }
-    var flowStep by remember { mutableIntStateOf(0) } // 0: Input, 1: Authorizing, 2: 3D Secure, 3: Finalizing
-    
-    val cardType = when {
-        cardNumber.startsWith("4") -> "Visa"
-        cardNumber.startsWith("5") -> "Mastercard"
-        cardNumber.startsWith("3") -> "Amex"
-        else -> "Card"
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color(0xFFF8FAFC)), // Light gray/blue "Gateway" background
-        contentAlignment = Alignment.Center
-    ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            // Gateway Header
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                color = Color.White,
-                shadowElevation = 2.dp
-            ) {
-                Row(
-                    modifier = Modifier.padding(16.dp).statusBarsPadding(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(onClick = onCancel) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.Gray)
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    Column {
-                        Text("Secure Checkout", fontWeight = FontWeight.Black, fontSize = 18.sp, color = Color(0xFF1E293B))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Lock, contentDescription = null, tint = SuccessGreen, modifier = Modifier.size(10.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("HTTPS / SSL Encrypted", fontSize = 10.sp, color = SuccessGreen)
-                        }
-                    }
-                    Spacer(Modifier.weight(1f))
-                    // Simulated Gateway Logo
-                    Text(
-                        text = "OrthodoxPay",
-                        fontWeight = FontWeight.ExtraBold,
-                        color = OrthodoxBlue,
-                        fontSize = 16.sp,
-                        style = MaterialTheme.typography.titleMedium.copy(letterSpacing = (-1).sp)
-                    )
-                }
-            }
-
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState())
-                    .padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                if (flowStep == 0) {
-                    // Order Summary Card
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        color = Color.White,
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, Color(0xFFE2E8F0))
-                    ) {
-                        Row(modifier = Modifier.padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Column {
-                                Text("Amount to Pay", fontSize = 12.sp, color = Color.Gray)
-                                Text("$currency ${String.format("%,.2f", amount)}", fontWeight = FontWeight.Bold, fontSize = 20.sp, color = Color(0xFF0F172A))
-                            }
-                            Surface(color = Color(0xFFF1F5F9), shape = CircleShape) {
-                                Text(currency, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-
-                    Spacer(Modifier.height(24.dp))
-
-                    // Card Input Fields
-                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        Text("Card Details", fontWeight = FontWeight.Bold, color = Color(0xFF475569))
-                        
-                        OutlinedTextField(
-                            value = cardNumber,
-                            onValueChange = { input: String -> if (input.all { c -> c.isDigit() } && input.length <= 16) cardNumber = input },
-                            modifier = Modifier.fillMaxWidth(),
-                            label = { Text("Card Number") },
-                            placeholder = { Text("0000 0000 0000 0000") },
-                            trailingIcon = {
-                                Text(cardType, fontWeight = FontWeight.Black, color = OrthodoxBlue, modifier = Modifier.padding(end = 12.dp))
-                            },
-                            shape = RoundedCornerShape(8.dp),
-                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
-                            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = OrthodoxBlue)
-                        )
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            OutlinedTextField(
-                                value = expiry,
-                                onValueChange = { input: String -> 
-                                    if (input.length <= 5) {
-                                        expiry = if (input.length == 2 && !input.contains("/")) "$input/" else input
-                                    }
-                                },
-                                modifier = Modifier.weight(1f),
-                                label = { Text("Expiry (MM/YY)") },
-                                placeholder = { Text("12/28") },
-                                shape = RoundedCornerShape(8.dp),
-                                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = OrthodoxBlue)
-                            )
-                            OutlinedTextField(
-                                value = cvv,
-                                onValueChange = { input: String -> if (input.all { c -> c.isDigit() } && input.length <= 4) cvv = input },
-                                modifier = Modifier.weight(1f),
-                                label = { Text("CVC/CVV") },
-                                placeholder = { Text("123") },
-                                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                                shape = RoundedCornerShape(8.dp),
-                                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = OrthodoxBlue)
-                            )
-                        }
-
-                        OutlinedTextField(
-                            value = cardHolder,
-                            onValueChange = { input: String -> cardHolder = input },
-                            modifier = Modifier.fillMaxWidth(),
-                            label = { Text("Cardholder Name") },
-                            placeholder = { Text("J. DOE") },
-                            shape = RoundedCornerShape(8.dp),
-                            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = OrthodoxBlue)
-                        )
-
-                        OutlinedTextField(
-                            value = cardRefNo,
-                            onValueChange = { cardRefNo = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            label = { Text("Transaction Reference") },
-                            placeholder = { Text("Enter Reference from Provider") },
-                            shape = RoundedCornerShape(8.dp),
-                            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = OrthodoxBlue)
-                        )
-
-                        Spacer(Modifier.height(16.dp))
-
-                        Button(
-                            onClick = { flowStep = 1 },
-                            modifier = Modifier.fillMaxWidth().height(56.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0F172A)),
-                            shape = RoundedCornerShape(8.dp),
-                            enabled = cardNumber.length >= 4 && expiry.length == 5 && cvv.length >= 2 && cardHolder.isNotBlank() && cardRefNo.isNotBlank()
-                        ) {
-                            Icon(Icons.Default.Security, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Pay $currency ${String.format("%,.2f", amount)}", fontWeight = FontWeight.Bold)
-                        }
-
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Lock, contentDescription = null, tint = Color.Gray, modifier = Modifier.size(12.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Your data is handled by our PCI-DSS server. We never store your full card details.", fontSize = 10.sp, color = Color.Gray, textAlign = TextAlign.Center)
-                        }
-                    }
-                } else if (flowStep == 1) {
-                    // Authorizing State
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = 100.dp)) {
-                        CircularProgressIndicator(color = OrthodoxBlue, modifier = Modifier.size(64.dp), strokeWidth = 6.dp)
-                        Spacer(Modifier.height(24.dp))
-                        Text("Contacting Bank...", fontWeight = FontWeight.Bold, fontSize = 20.sp)
-                        Text("Secure Handshake in Progress", color = Color.Gray)
-                        
-                        LaunchedEffect(Unit) {
-                            delay(2000)
-                            flowStep = 2
-                        }
-                    }
-                } else if (flowStep == 2) {
-                    // 3D Secure / Verified by Visa Simulation
-                    Card(
-                        modifier = Modifier.fillMaxWidth().padding(16.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
-                        colors = CardDefaults.cardColors(containerColor = Color.White)
-                    ) {
-                        Column(modifier = Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                if (cardType == "Visa") "Verified by VISA" else "Mastercard ID Check",
-                                fontWeight = FontWeight.Black,
-                                color = if (cardType == "Visa") Color(0xFF1A1F71) else Color(0xFFEB001B),
-                                fontSize = 18.sp
-                            )
-                            Spacer(Modifier.height(16.dp))
-                            Text("Authentication Required", fontWeight = FontWeight.Bold)
-                            Text("A verification code was sent to your phone ending in ••89", fontSize = 12.sp, textAlign = TextAlign.Center, color = Color.Gray)
-                            
-                            Spacer(Modifier.height(24.dp))
-                            var otp by remember { mutableStateOf("") }
-                            OutlinedTextField(
-                                value = otp,
-                                onValueChange = { input: String -> otp = input },
-                                label = { Text("Enter OTP") },
-                                modifier = Modifier.width(150.dp),
-                                textStyle = LocalTextStyle.current.copy(textAlign = TextAlign.Center),
-                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)
-                            )
-                            
-                            Spacer(Modifier.height(24.dp))
-                            Button(
-                                onClick = { flowStep = 3 },
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = ButtonDefaults.buttonColors(containerColor = OrthodoxBlue),
-                                enabled = otp.length >= 4
-                            ) {
-                                Text("Submit Verification")
-                            }
-                        }
-                    }
-                } else if (flowStep == 3) {
-                    // Finalizing
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = 100.dp)) {
-                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = SuccessGreen, modifier = Modifier.size(64.dp))
-                        Spacer(Modifier.height(24.dp))
-                        Text("Payment Approved!", fontWeight = FontWeight.Bold, fontSize = 20.sp)
-                        Text("Redirecting to Orthodox App...", color = Color.Gray)
-                        
-                        LaunchedEffect(Unit) {
-                            delay(2000)
-                            onComplete(cardRefNo)
-                        }
-                    }
-                }
-            }
-
-            // Footer Logos
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(24.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Powered by ", fontSize = 10.sp, color = Color.LightGray)
-                Text("STRIPE / ADYEN SECURE", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.LightGray)
-            }
-        }
-    }
-}
-
-@Composable
 fun PaymentSuccessScreen(reference: String, onBack: () -> Unit) {
     Column(
         modifier = Modifier.fillMaxSize().background(Color.White).padding(32.dp),
@@ -1064,11 +556,11 @@ fun PaymentSuccessScreen(reference: String, onBack: () -> Unit) {
             Icon(Icons.Default.CheckCircle, contentDescription = null, tint = SuccessGreen, modifier = Modifier.padding(24.dp))
         }
         Spacer(Modifier.height(24.dp))
-        Text("Contribution Received!", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+        Text("Payment Verified!", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
         Spacer(Modifier.height(8.dp))
-        Text("System Reference: $reference", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = OrthodoxBlue)
+        Text("Receipt: $reference", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = OrthodoxBlue)
         Spacer(Modifier.height(24.dp))
-        Text("Your contribution has been submitted successfully. An administrator will verify the reference number and approve the record shortly.", textAlign = TextAlign.Center, color = TextSecondary, lineHeight = 20.sp)
+        Text("The backend has verified your payment with the gateway and recorded your contribution in the church ledger.", textAlign = TextAlign.Center, color = TextSecondary, lineHeight = 20.sp)
         
         Spacer(Modifier.height(48.dp))
         
@@ -1080,200 +572,3 @@ fun PaymentSuccessScreen(reference: String, onBack: () -> Unit) {
 
 
 data class PaymentMethod(val name: String, val region: String, val icon: ImageVector, val brandColor: Color)
-@Composable
-fun StripeCheckoutSimulatedFlow(
-    amount: Double,
-    currency: String,
-    donationType: String,
-    onComplete: (String) -> Unit,
-    onCancel: () -> Unit
-) {
-    var step by remember { mutableIntStateOf(0) } // 0: Redirecting, 1: Checkout Page, 2: Processing, 3: Success
-    var email by remember { mutableStateOf("user@example.com") }
-    var stripeCardNumber by remember { mutableStateOf("") }
-    var stripeExpiry by remember { mutableStateOf("") }
-    var stripeCvc by remember { mutableStateOf("") }
-    var stripeRefNo by remember { mutableStateOf("") }
-    
-    Box(modifier = Modifier.fillMaxSize().background(if (step == 1) Color.White else Color(0xFFF6F9FC))) {
-        when (step) {
-            0 -> {
-                // Redirecting simulation
-                Column(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    CircularProgressIndicator(color = Color(0xFF635BFF), strokeWidth = 3.dp)
-                    Spacer(Modifier.height(24.dp))
-                    Text("Redirecting to Stripe...", color = Color(0xFF424770), fontWeight = FontWeight.SemiBold)
-                    
-                    LaunchedEffect(Unit) {
-                        delay(1500)
-                        step = 1
-                    }
-                }
-            }
-            1 -> {
-                // Stripe Hosted Page Simulation
-                Column(modifier = Modifier.fillMaxSize()) {
-                    // Stripe Header
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(16.dp).statusBarsPadding(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        IconButton(onClick = onCancel) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = Color(0xFF424770))
-                        }
-                        Text("Orthodox App", fontWeight = FontWeight.Bold, color = Color(0xFF424770))
-                        Spacer(Modifier.weight(1f))
-                        Icon(Icons.Default.Lock, contentDescription = null, tint = Color(0xFF424770), modifier = Modifier.size(14.dp))
-                    }
-                    
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .verticalScroll(rememberScrollState())
-                            .padding(24.dp)
-                    ) {
-                        // Product Summary
-                        Text(donationType, fontSize = 14.sp, color = Color(0xFF424770))
-                        Text("$currency ${String.format("%,.2f", amount)}", fontSize = 32.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0A2540))
-                        
-                        Spacer(Modifier.height(32.dp))
-                        
-                        // Payment Options
-                        Text("Pay with", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Color(0xFF0A2540))
-                        Spacer(Modifier.height(16.dp))
-                        
-                        // Simulated Google Pay Button
-                        Surface(
-                            modifier = Modifier.fillMaxWidth().height(48.dp).clickable { step = 2 },
-                            color = Color.Black,
-                            shape = RoundedCornerShape(4.dp)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                                Text("G Pay", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                            }
-                        }
-                        
-                        Row(modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                            HorizontalDivider(modifier = Modifier.weight(1f), color = Color(0xFFE6EBF1))
-                            Text(" or pay with card ", fontSize = 12.sp, color = Color(0xFF424770), modifier = Modifier.padding(horizontal = 8.dp))
-                            HorizontalDivider(modifier = Modifier.weight(1f), color = Color(0xFFE6EBF1))
-                        }
-                        
-                        // Card Fields
-                        Text("Email", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 8.dp))
-                        OutlinedTextField(
-                            value = email,
-                            onValueChange = { email = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(4.dp),
-                            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Color(0xFF635BFF))
-                        )
-                        
-                        Spacer(Modifier.height(16.dp))
-                        
-                        Text("Card information", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 8.dp))
-                        OutlinedTextField(
-                            value = stripeCardNumber,
-                            onValueChange = { stripeCardNumber = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            placeholder = { Text("1234 5678 1234 5678") },
-                            trailingIcon = { Row(modifier = Modifier.padding(end = 8.dp)) { Icon(Icons.Default.CreditCard, null, tint = Color.LightGray) } },
-                            shape = RoundedCornerShape(4.dp),
-                            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Color(0xFF635BFF))
-                        )
-                        Row(modifier = Modifier.fillMaxWidth()) {
-                            OutlinedTextField(
-                                value = stripeExpiry,
-                                onValueChange = { stripeExpiry = it },
-                                modifier = Modifier.weight(1f),
-                                placeholder = { Text("MM / YY") },
-                                shape = RoundedCornerShape(bottomStart = 4.dp),
-                                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Color(0xFF635BFF))
-                            )
-                            OutlinedTextField(
-                                value = stripeCvc,
-                                onValueChange = { stripeCvc = it },
-                                modifier = Modifier.weight(1f),
-                                placeholder = { Text("CVC") },
-                                shape = RoundedCornerShape(bottomEnd = 4.dp),
-                                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Color(0xFF635BFF))
-                            )
-                        }
-
-                        Spacer(Modifier.height(16.dp))
-                        Text("Transaction Reference", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 8.dp))
-                        OutlinedTextField(
-                            value = stripeRefNo,
-                            onValueChange = { stripeRefNo = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            placeholder = { Text("Enter Reference from Provider") },
-                            shape = RoundedCornerShape(4.dp),
-                            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Color(0xFF635BFF))
-                        )
-                        
-                        Spacer(Modifier.height(24.dp))
-                        
-                        Button(
-                            onClick = { 
-                                if (email.isNotEmpty() && stripeCardNumber.isNotEmpty() && stripeRefNo.isNotEmpty()) {
-                                    step = 2 
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth().height(48.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF635BFF)),
-                            shape = RoundedCornerShape(4.dp),
-                            enabled = email.isNotEmpty() && stripeCardNumber.isNotEmpty() && stripeRefNo.isNotEmpty()
-                        ) {
-                            Text("Pay $currency ${String.format("%,.2f", amount)}", fontWeight = FontWeight.Bold)
-                        }
-                        
-                        Spacer(Modifier.height(24.dp))
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                            Text("Powered by ", fontSize = 12.sp, color = Color(0xFF424770))
-                            Text("stripe", fontWeight = FontWeight.ExtraBold, color = Color(0xFF424770), fontSize = 18.sp)
-                        }
-                    }
-                }
-            }
-            2 -> {
-                // Processing
-                Column(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    CircularProgressIndicator(color = Color(0xFF635BFF))
-                    Spacer(Modifier.height(24.dp))
-                    Text("Processing payment...", color = Color(0xFF424770))
-                    
-                    LaunchedEffect(Unit) {
-                        delay(2500)
-                        step = 3
-                    }
-                }
-            }
-            3 -> {
-                // Success redirect
-                Column(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Icon(Icons.Default.CheckCircle, null, tint = Color(0xFF24B47E), modifier = Modifier.size(64.dp))
-                    Spacer(Modifier.height(24.dp))
-                    Text("Payment Successful", fontWeight = FontWeight.Bold, fontSize = 20.sp)
-                    Text("Returning to Orthodox App", color = Color.Gray)
-                    
-                    LaunchedEffect(Unit) {
-                        delay(2000)
-                        onComplete(stripeRefNo)
-                    }
-                }
-            }
-        }
-    }
-}

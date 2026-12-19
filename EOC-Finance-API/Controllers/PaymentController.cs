@@ -6,6 +6,7 @@ using System.Net;
 using System.Security.Claims;
 using System.Threading.Tasks;
 using System.Text;
+using System.Text.Json;
 
 namespace EOC.Finance.API.Controllers
 {
@@ -18,15 +19,94 @@ namespace EOC.Finance.API.Controllers
         private readonly IPaymentService _paymentService;
         private readonly IChurchScopeService _scopeService;
         private readonly IReceiptService _receiptService;
+        private readonly IGatewaySignatureService _signatureService;
 
         public PaymentController(
             IPaymentService paymentService,
             IChurchScopeService scopeService,
-            IReceiptService receiptService)
+            IReceiptService receiptService,
+            IGatewaySignatureService signatureService)
         {
             _paymentService = paymentService;
             _scopeService = scopeService;
             _receiptService = receiptService;
+            _signatureService = signatureService;
+        }
+
+        [HttpPost("initiate")]
+        public async Task<IActionResult> InitiatePayment([FromBody] PaymentInitiateDto dto, CancellationToken ct = default)
+        {
+            var scope = _scopeService.GetUserScope(User);
+            if (scope == null) return Unauthorized(new { message = "Invalid user token claims." });
+
+            if (dto.OriginalAmount <= 0)
+            {
+                return BadRequest(new { code = "INVALID_AMOUNT", message = "Payment amount must be greater than zero." });
+            }
+
+            if (!await _scopeService.CanAccessChurchAsync(User, dto.ChurchId, ct))
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new
+                {
+                    code = "CHURCH_SCOPE_FORBIDDEN",
+                    message = "You are not authorized to initiate payments for this church."
+                });
+            }
+
+            var initiated = await _paymentService.InitiatePaymentAsync(dto, scope.UserId, ct);
+            return Ok(initiated);
+        }
+
+        [HttpGet("status/{receiptNumber}")]
+        public async Task<IActionResult> GetPaymentStatus(string receiptNumber, CancellationToken ct = default)
+        {
+            var lookup = await _paymentService.GetPaymentStatusAsync(receiptNumber, ct);
+            if (lookup == null)
+            {
+                return NotFound(new { code = "PAYMENT_NOT_FOUND", message = "Payment record not found." });
+            }
+
+            if (!await _scopeService.CanAccessChurchAsync(User, lookup.Value.ChurchId, ct))
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new
+                {
+                    code = "CHURCH_SCOPE_FORBIDDEN",
+                    message = "You are not authorized to view payments for this church."
+                });
+            }
+
+            return Ok(lookup.Value.Status);
+        }
+
+        [AllowAnonymous]
+        [HttpPost("webhook/{provider}")]
+        public async Task<IActionResult> ProviderWebhook(string provider, CancellationToken ct = default)
+        {
+            using var reader = new StreamReader(Request.Body, Encoding.UTF8);
+            var rawBody = await reader.ReadToEndAsync(ct);
+
+            var signature = Request.Headers["X-Gateway-Signature"].FirstOrDefault();
+            if (!_signatureService.VerifyWebhookSignature(provider, rawBody, signature))
+            {
+                return Unauthorized(new { code = "INVALID_WEBHOOK_SIGNATURE", message = "Webhook signature verification failed." });
+            }
+
+            var dto = JsonSerializer.Deserialize<PaymentWebhookDto>(rawBody, new JsonSerializerOptions
+            {
+                PropertyNameCaseInsensitive = true
+            });
+            if (dto == null)
+            {
+                return BadRequest(new { code = "INVALID_WEBHOOK_PAYLOAD", message = "Invalid JSON webhook payload." });
+            }
+
+            var result = await _paymentService.HandleProviderWebhookAsync(provider, dto, ct);
+            if (!result.Succeeded)
+            {
+                return StatusCode(result.StatusCode, new { code = result.ErrorCode, message = result.ErrorMessage });
+            }
+
+            return Ok(new { verified = true, duplicate = result.Duplicate });
         }
 
         [HttpPost("process")]
