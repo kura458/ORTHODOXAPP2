@@ -43,7 +43,7 @@ class AuthViewModelUnitTest {
             arrayOf(UserDao::class.java)
         ) { _, _, _ -> null } as UserDao
 
-        val fakeUser = UserDto(id = 4L, name = "Treasurer", email = "t@church.org", roleId = 4L, roleName = "TREASURER", churchId = 1L)
+        val fakeUserDto = UserDto(id = 4L, name = "Treasurer", email = "t@church.org", roleId = 4L, roleName = "TREASURER", churchId = 1L)
         val apiService = Proxy.newProxyInstance(
             ApiService::class.java.classLoader,
             arrayOf(ApiService::class.java)
@@ -51,7 +51,7 @@ class AuthViewModelUnitTest {
             if (method.name == "login") {
                 val req = args?.get(0) as com.example.orthodoxapp.data.network.LoginRequest
                 if (req.password == "valid") {
-                    Response.success(AuthResponse("jwt-123", fakeUser))
+                    Response.success(AuthResponse("eyJreal.server.jwt", fakeUserDto))
                 } else {
                     Response.error<AuthResponse>(401, "Unauthorized".toResponseBody("application/json".toMediaType()))
                 }
@@ -62,8 +62,11 @@ class AuthViewModelUnitTest {
 
         viewModel.login("t@church.org", "valid")
         assertTrue(viewModel.loginState.value?.isSuccess == true)
+        assertEquals("eyJreal.server.jwt", com.example.orthodoxapp.security.SecurityManager.getAuthToken())
 
+        com.example.orthodoxapp.security.SecurityManager.logout()
         viewModel.login("t@church.org", "wrong")
         assertTrue(viewModel.loginState.value?.isFailure == true)
+        assertNull(com.example.orthodoxapp.security.SecurityManager.getAuthToken())
     }
 }

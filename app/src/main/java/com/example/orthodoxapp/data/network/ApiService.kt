@@ -77,7 +77,7 @@ data class UserDto(
         id = id,
         name = name,
         email = email,
-        passwordHash = "",
+        passwordHash = "", // Never store server passwords or hashes locally
         roleId = roleId,
         churchId = churchId,
         dioceseId = dioceseId,

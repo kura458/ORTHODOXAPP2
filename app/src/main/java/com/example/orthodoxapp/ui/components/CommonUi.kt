@@ -15,9 +15,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.orthodoxapp.R
 import com.example.orthodoxapp.ui.theme.*
 import java.util.Locale
 
@@ -232,6 +234,61 @@ fun ManagementActionHorizontal(title: String, subtitle: String, icon: ImageVecto
                 Text(subtitle, fontSize = 12.sp, color = TextSecondary)
             }
             Icon(Icons.Default.ChevronRight, contentDescription = null, tint = Color.LightGray)
+        }
+    }
+}
+
+@Composable
+fun TransactionStatusChip(status: String) {
+    val normalized = status.uppercase(Locale.ROOT)
+    val (labelRes, chipColor) = when (normalized) {
+        "DRAFT" -> R.string.status_draft to TextSecondary
+        "SUBMITTED", "PENDING" -> R.string.status_submitted to WarningOrange
+        "APPROVED", "SYNCED" -> R.string.status_approved to SuccessGreen
+        "REJECTED", "FAILED" -> R.string.status_rejected to ErrorRed
+        else -> null to TextSecondary
+    }
+    val label = labelRes?.let { stringResource(it) } ?: normalized
+
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = chipColor.copy(alpha = 0.14f)
+    ) {
+        Text(
+            text = label,
+            color = chipColor,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+        )
+    }
+}
+
+@Composable
+fun OfflineStatusBanner(isOffline: Boolean, pendingCount: Int) {
+    if (!isOffline && pendingCount == 0) return
+
+    val bgColor = if (isOffline) WarningOrange.copy(alpha = 0.15f) else OrthodoxBlue.copy(alpha = 0.10f)
+    val fgColor = if (isOffline) WarningOrange else OrthodoxBlue
+    val icon = if (isOffline) Icons.Default.CloudOff else Icons.Default.Sync
+    val message = if (isOffline) {
+        "Offline Mode — Saved on this phone ($pendingCount pending). Will sync automatically when connected."
+    } else {
+        "$pendingCount record(s) queued for server sync."
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        shape = RoundedCornerShape(12.dp),
+        color = bgColor
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(icon, contentDescription = null, tint = fgColor, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(10.dp))
+            Text(message, color = fgColor, fontSize = 12.sp, fontWeight = FontWeight.Medium)
         }
     }
 }

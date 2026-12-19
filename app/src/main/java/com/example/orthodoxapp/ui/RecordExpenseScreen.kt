@@ -3,9 +3,12 @@ package com.example.orthodoxapp.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.filled.CalendarToday
@@ -91,16 +94,34 @@ fun RecordExpenseScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
 
             Text("Expense Details for $churchName", fontWeight = FontWeight.Bold, fontSize = 18.sp)
 
+            var isSubmitting by remember { mutableStateOf(false) }
+
             // Amount
             OutlinedTextField(
                 value = amount,
                 onValueChange = { amount = it },
                 label = { Text("Amount (ETB)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp),
                 leadingIcon = { Icon(Icons.Default.RemoveCircleOutline, contentDescription = null, tint = ErrorRed) },
                 colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = OrthodoxBlue)
             )
+
+            // 1-Tap Category Presets
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                categories.forEach { cat ->
+                    FilterChip(
+                        selected = selectedCategory == cat,
+                        onClick = { selectedCategory = cat },
+                        label = { Text(cat, fontSize = 12.sp) }
+                    )
+                }
+            }
 
             // Category Selection
             Column {
@@ -221,6 +242,7 @@ fun RecordExpenseScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
 
             Button(
                 onClick = {
+                    if (isSubmitting) return@Button
                     if (amount.isEmpty() || description.isEmpty()) {
                         Toast.makeText(context, "Please fill all fields", Toast.LENGTH_SHORT).show()
                     } else {
@@ -228,7 +250,7 @@ fun RecordExpenseScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                         if (amt <= 0) {
                             Toast.makeText(context, "Invalid amount", Toast.LENGTH_SHORT).show()
                         } else {
-                            val currentUser = viewModel.currentUser.value
+                            isSubmitting = true
                             val churchId = currentUser?.churchId ?: 1L
                             val finalRecipient = if (recipient.isNotEmpty()) recipient else description
                             viewModel.addExpense(amt, finalRecipient, 1L, churchId, selectedCategory, description, paymentMethod = "Cash", referenceNumber = generatedRef)
@@ -237,11 +259,16 @@ fun RecordExpenseScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                         }
                     }
                 },
+                enabled = !isSubmitting,
                 modifier = Modifier.fillMaxWidth().height(56.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = OrthodoxBlue),
                 shape = RoundedCornerShape(12.dp)
             ) {
-                Text("✔ Save Expense", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = PureLinen)
+                if (isSubmitting) {
+                    CircularProgressIndicator(modifier = Modifier.size(22.dp), color = PureLinen, strokeWidth = 2.dp)
+                } else {
+                    Text("✔ Save Expense", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = PureLinen)
+                }
             }
         }
     }
