@@ -11,6 +11,7 @@ public interface IChurchScopeService
 {
     UserScope? GetUserScope(ClaimsPrincipal user);
     Task<bool> CanAccessChurchAsync(ClaimsPrincipal user, long targetChurchId, CancellationToken ct = default);
+    Task<bool> CanReadChurchFinancialsAsync(ClaimsPrincipal user, long targetChurchId, CancellationToken ct = default);
     Task<IReadOnlyList<long>?> GetScopedChurchIdsAsync(ClaimsPrincipal user, CancellationToken ct = default);
 }
 
@@ -74,6 +75,21 @@ public sealed class ChurchScopeService : IChurchScopeService
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Checks church scope AND confirms the caller holds a financial/administrative role.
+    /// Church membership alone (MEMBER) does not grant church-wide financial read access.
+    /// </summary>
+    public async Task<bool> CanReadChurchFinancialsAsync(ClaimsPrincipal user, long targetChurchId, CancellationToken ct = default)
+    {
+        var scope = GetUserScope(user);
+        if (scope == null || !AppRoles.IsFinancialStaff(scope.Role))
+        {
+            return false;
+        }
+
+        return await CanAccessChurchAsync(user, targetChurchId, ct);
     }
 
     /// <summary>
