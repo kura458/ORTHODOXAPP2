@@ -45,6 +45,7 @@ builder.Services.AddDbContext<AppDbContext>(options =>
 builder.Services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();  
 
 // Register all 17 Ecclesiastical Services
+builder.Services.AddScoped<IEmailSender, SmtpEmailSender>();
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IPaymentService, PaymentService>();
 builder.Services.AddScoped<IAdvancedAnalyticsService, AdvancedAnalyticsService>();
@@ -127,6 +128,30 @@ builder.Services.AddAuthentication(options =>
             NameClaimType = ClaimTypes.Name,
             RoleClaimType = ClaimTypes.Role
         };
+
+    options.Events = new JwtBearerEvents
+    {
+        OnTokenValidated = async context =>
+        {
+            var userIdStr = context.Principal?.FindFirstValue(ClaimTypes.NameIdentifier);
+            var tokenVersionStr = context.Principal?.FindFirstValue("token_version");
+            if (!long.TryParse(userIdStr, out var userId) || !int.TryParse(tokenVersionStr, out var tokenVersion))
+            {
+                return;
+            }
+
+            var db = context.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
+            var currentVersion = await db.Users
+                .Where(u => u.Id == userId && u.IsActive)
+                .Select(u => (int?)u.TokenVersion)
+                .FirstOrDefaultAsync();
+
+            if (!currentVersion.HasValue || currentVersion.Value != tokenVersion)
+            {
+                context.Fail("Session has been invalidated. Please sign in again.");
+            }
+        }
+    };
 });
 
 // Register Authorization & Configure Role-Based & Fallback Policies

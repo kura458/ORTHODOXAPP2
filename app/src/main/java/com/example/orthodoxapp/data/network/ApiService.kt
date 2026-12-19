@@ -22,6 +22,15 @@ interface ApiService {
     @POST("auth/complete-setup")
     suspend fun completeAccountSetup(@Body request: CompleteAccountSetupRequest): Response<Unit>
 
+    @POST("auth/password-reset/request")
+    suspend fun requestPasswordReset(@Body request: PasswordResetRequestDto): Response<Unit>
+
+    @POST("auth/password-reset/verify")
+    suspend fun verifyPasswordResetOtp(@Body request: VerifyPasswordResetOtpDto): Response<VerifyPasswordResetOtpResponse>
+
+    @POST("auth/password-reset/confirm")
+    suspend fun confirmPasswordReset(@Body request: ConfirmPasswordResetDto): Response<Unit>
+
     // --- 💰 FINANCIAL MODULE ---
     @GET("financial/income")
     suspend fun getIncome(): Response<List<Income>>
@@ -102,6 +111,10 @@ data class CompleteAccountSetupRequest(
     val setupToken: String,
     val newPassword: String
 )
+data class PasswordResetRequestDto(val email: String)
+data class VerifyPasswordResetOtpDto(val email: String, val otp: String)
+data class VerifyPasswordResetOtpResponse(val resetToken: String, val expiresAtUtc: String)
+data class ConfirmPasswordResetDto(val email: String, val resetToken: String, val newPassword: String)
 data class AuthResponse(val token: String, val user: UserDto)
 data class FinancialSummary(val totalIncome: Double, val totalExpense: Double, val balance: Double)
 

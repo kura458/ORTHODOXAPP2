@@ -33,5 +33,6 @@ namespace EOC.Finance.API.Models
         public bool MustSetPassword { get; set; } = false;
         public string? PasswordSetupTokenHash { get; set; }
         public DateTime? PasswordSetupExpiresAtUtc { get; set; }
+        public int TokenVersion { get; set; } = 0;
     }
 }

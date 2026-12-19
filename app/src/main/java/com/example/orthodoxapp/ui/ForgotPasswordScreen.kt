@@ -126,7 +126,7 @@ fun ForgotPasswordScreen(viewModel: FinancialViewModel, onBack: () -> Unit, onRe
                     Button(
                         onClick = {
                             errorMessage = null
-                            viewModel.sendOtpToEmail(identifier) { success ->
+                            viewModel.requestPasswordReset(identifier) { success ->
                                 if (success) step = 2
                             }
                         },
@@ -169,19 +169,19 @@ fun ForgotPasswordScreen(viewModel: FinancialViewModel, onBack: () -> Unit, onRe
                     )
                     Spacer(modifier = Modifier.height(32.dp))
                     Button(
-                        onClick = { 
-                            if (viewModel.verifyOtp(otp)) {
-                                step = 3
-                            } else {
-                                errorMessage = "Invalid OTP code. Try again."
+                        onClick = {
+                            errorMessage = null
+                            viewModel.verifyPasswordResetOtp(identifier, otp) { success ->
+                                if (success) step = 3
                             }
                         },
                         modifier = Modifier.fillMaxWidth().height(56.dp),
-                        enabled = otp.length == 6,
+                        enabled = otp.length == 6 && !isLoading,
                         colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue),
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Text("Verify & Continue", fontWeight = FontWeight.Bold)
+                        if (isLoading) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(24.dp))
+                        else Text("Verify & Continue", fontWeight = FontWeight.Bold)
                     }
                 }
                 3 -> {
@@ -206,9 +206,9 @@ fun ForgotPasswordScreen(viewModel: FinancialViewModel, onBack: () -> Unit, onRe
                     )
                     Spacer(modifier = Modifier.height(32.dp))
                     Button(
-                        onClick = { 
+                        onClick = {
                             errorMessage = null
-                            viewModel.resetPassword(identifier, newPassword) 
+                            viewModel.confirmPasswordReset(identifier, newPassword)
                         },
                         modifier = Modifier.fillMaxWidth().height(56.dp),
                         enabled = newPassword.isNotEmpty() && !isLoading,

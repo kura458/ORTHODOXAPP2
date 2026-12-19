@@ -5,6 +5,7 @@ using System.Text.Json;
 using EOC.Finance.API.Data;
 using EOC.Finance.API.DTOs;
 using EOC.Finance.API.Models;
+using EOC.Finance.API.Services;
 using EOC.Finance.API.Workers;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Hosting;
@@ -18,6 +19,24 @@ using Microsoft.Extensions.Hosting;
 using Xunit;
 
 namespace EOC.Finance.API.Tests;
+
+public class CapturingEmailSender : IEmailSender
+{
+    public string? LastRecipient { get; private set; }
+    public string? LastOtp { get; private set; }
+
+    public Task SendPasswordResetOtpAsync(
+        string recipientEmail,
+        string recipientName,
+        string otp,
+        DateTime expiresAtUtc,
+        CancellationToken ct = default)
+    {
+        LastRecipient = recipientEmail;
+        LastOtp = otp;
+        return Task.CompletedTask;
+    }
+}
 
 public class TestApiFactory : WebApplicationFactory<Program>
 {
@@ -62,6 +81,10 @@ public class TestApiFactory : WebApplicationFactory<Program>
 
             services.AddDbContext<AppDbContext>(options =>
                 options.UseInMemoryDatabase(_dbName));
+
+            services.RemoveAll<IEmailSender>();
+            services.AddSingleton<CapturingEmailSender>();
+            services.AddSingleton<IEmailSender>(sp => sp.GetRequiredService<CapturingEmailSender>());
 
             services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>
             {
@@ -492,5 +515,122 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
         var auditResp = await synod.GetFromJsonAsync<List<AuditLog>>("/api/v1/financial/audit-logs");
         Assert.Contains(auditResp!, a => a.Action == "ACCOUNT_CREATED");
         Assert.Contains(auditResp!, a => a.Action == "ACCOUNT_SETUP_COMPLETED");
+    }
+
+    [Fact]
+    public async Task ServerSideOtpPasswordReset_EnforcesAttempts_OneTimeUse_AndInvalidatesSessions()
+    {
+        await _factory.SeedAsync();
+        var anonClient = _factory.CreateClient();
+        var emailSender = _factory.Services.GetRequiredService<CapturingEmailSender>();
+
+        // Create a dedicated user for this test so shared seeded users are not mutated
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher<User>>();
+            if (!await db.Users.AnyAsync(u => u.Email == "resetuser@test.local"))
+            {
+                var resetUser = new User
+                {
+                    Name = "Reset Test User",
+                    Email = "resetuser@test.local",
+                    RoleId = 4,
+                    ChurchId = 10,
+                    IsActive = true
+                };
+                resetUser.PasswordHash = hasher.HashPassword(resetUser, "Pass@123!");
+                db.Users.Add(resetUser);
+                await db.SaveChangesAsync();
+            }
+        }
+
+        // 1. Obtain an existing session JWT before password reset
+        var oldSessionClient = await CreateAuthenticatedClientAsync("resetuser@test.local");
+        var beforeReset = await oldSessionClient.GetAsync("/api/v1/financial/income");
+        Assert.Equal(HttpStatusCode.OK, beforeReset.StatusCode);
+
+        // 2. Unknown email still returns 200 OK (no email enumeration)
+        var unknownResp = await anonClient.PostAsJsonAsync("/api/v1/auth/password-reset/request", new
+        {
+            email = "nobody@test.local"
+        });
+        Assert.Equal(HttpStatusCode.OK, unknownResp.StatusCode);
+
+        // 3. Request reset for active account -> captures server-generated 6-digit OTP
+        var reqResp = await anonClient.PostAsJsonAsync("/api/v1/auth/password-reset/request", new
+        {
+            email = "resetuser@test.local"
+        });
+        Assert.Equal(HttpStatusCode.OK, reqResp.StatusCode);
+        Assert.Equal("resetuser@test.local", emailSender.LastRecipient?.ToLowerInvariant());
+        var firstOtp = emailSender.LastOtp!;
+        Assert.Equal(6, firstOtp.Length);
+
+        // 4. Exhaust max failed OTP attempts (5 wrong tries locks the challenge)
+        var wrongOtp = firstOtp == "000000" ? "111111" : "000000";
+        for (int i = 0; i < 5; i++)
+        {
+            var badVerify = await anonClient.PostAsJsonAsync("/api/v1/auth/password-reset/verify", new
+            {
+                email = "resetuser@test.local",
+                otp = wrongOtp
+            });
+            Assert.Equal(HttpStatusCode.BadRequest, badVerify.StatusCode);
+        }
+
+        // Even the real first OTP is now rejected because challenge is locked
+        var lockedVerify = await anonClient.PostAsJsonAsync("/api/v1/auth/password-reset/verify", new
+        {
+            email = "resetuser@test.local",
+            otp = firstOtp
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, lockedVerify.StatusCode);
+
+        // 5. Request a fresh OTP and verify it -> returns single-use ResetToken
+        await anonClient.PostAsJsonAsync("/api/v1/auth/password-reset/request", new
+        {
+            email = "resetuser@test.local"
+        });
+        var secondOtp = emailSender.LastOtp!;
+
+        var verifyResp = await anonClient.PostAsJsonAsync("/api/v1/auth/password-reset/verify", new
+        {
+            email = "resetuser@test.local",
+            otp = secondOtp
+        });
+        Assert.Equal(HttpStatusCode.OK, verifyResp.StatusCode);
+        var verified = await verifyResp.Content.ReadFromJsonAsync<VerifyPasswordResetOtpResponseDto>();
+        Assert.False(string.IsNullOrWhiteSpace(verified?.ResetToken));
+
+        // 6. Confirm password reset with server-issued ResetToken
+        var confirmResp = await anonClient.PostAsJsonAsync("/api/v1/auth/password-reset/confirm", new
+        {
+            email = "resetuser@test.local",
+            resetToken = verified!.ResetToken,
+            newPassword = "ResetPassword!2026"
+        });
+        Assert.Equal(HttpStatusCode.OK, confirmResp.StatusCode);
+
+        // 7. Replaying the same ResetToken fails -> 400
+        var replayConfirm = await anonClient.PostAsJsonAsync("/api/v1/auth/password-reset/confirm", new
+        {
+            email = "resetuser@test.local",
+            resetToken = verified.ResetToken,
+            newPassword = "AnotherPassword!2026"
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, replayConfirm.StatusCode);
+
+        // 8. Existing JWT issued before reset is now invalidated -> 401
+        var afterReset = await oldSessionClient.GetAsync("/api/v1/financial/income");
+        Assert.Equal(HttpStatusCode.Unauthorized, afterReset.StatusCode);
+
+        // 9. Login with new password succeeds -> 200
+        var newLogin = await anonClient.PostAsJsonAsync("/api/v1/auth/login", new
+        {
+            email = "resetuser@test.local",
+            password = "ResetPassword!2026"
+        });
+        Assert.Equal(HttpStatusCode.OK, newLogin.StatusCode);
     }
 }
