@@ -16,6 +16,12 @@ interface ApiService {
     @POST("auth/register")
     suspend fun register(@Body user: User): Response<User>
 
+    @POST("auth/accounts")
+    suspend fun createAccount(@Body request: CreateAccountRequest): Response<CreateAccountResponse>
+
+    @POST("auth/complete-setup")
+    suspend fun completeAccountSetup(@Body request: CompleteAccountSetupRequest): Response<Unit>
+
     // --- 💰 FINANCIAL MODULE ---
     @GET("financial/income")
     suspend fun getIncome(): Response<List<Income>>
@@ -54,7 +60,49 @@ interface ApiService {
 
 // Data Classes for Network Transfer
 data class LoginRequest(val email: String, val password: String)
-data class AuthResponse(val token: String, val user: User)
+data class UserDto(
+    val id: Long,
+    val name: String = "",
+    val email: String = "",
+    val phone: String? = null,
+    val isActive: Boolean = true,
+    val roleId: Long = 7L,
+    val roleName: String = "MEMBER",
+    val churchId: Long? = null,
+    val churchName: String? = null,
+    val dioceseId: Long? = null,
+    val dioceseName: String? = null
+) {
+    fun toUserEntity(): User = User(
+        id = id,
+        name = name,
+        email = email,
+        passwordHash = "",
+        roleId = roleId,
+        churchId = churchId,
+        dioceseId = dioceseId,
+        role = roleName.ifBlank { "MEMBER" },
+        status = if (isActive) "ACTIVE" else "INACTIVE"
+    )
+}
+data class CreateAccountRequest(
+    val name: String,
+    val email: String,
+    val roleId: Long,
+    val churchId: Long? = null,
+    val dioceseId: Long? = null
+)
+data class CreateAccountResponse(
+    val user: UserDto,
+    val setupToken: String,
+    val setupExpiresAtUtc: String
+)
+data class CompleteAccountSetupRequest(
+    val email: String,
+    val setupToken: String,
+    val newPassword: String
+)
+data class AuthResponse(val token: String, val user: UserDto)
 data class FinancialSummary(val totalIncome: Double, val totalExpense: Double, val balance: Double)
 
 // Payment Data Classes

@@ -1,9 +1,9 @@
 package com.example.orthodoxapp
 
 import com.example.orthodoxapp.data.local.dao.UserDao
-import com.example.orthodoxapp.data.model.User
 import com.example.orthodoxapp.data.network.ApiService
 import com.example.orthodoxapp.data.network.AuthResponse
+import com.example.orthodoxapp.data.network.UserDto
 import com.example.orthodoxapp.repository.AuthRepository
 import com.example.orthodoxapp.viewmodel.AuthViewModel
 import kotlinx.coroutines.Dispatchers
@@ -43,7 +43,7 @@ class AuthViewModelUnitTest {
             arrayOf(UserDao::class.java)
         ) { _, _, _ -> null } as UserDao
 
-        val fakeUser = User(id = 4L, name = "Treasurer", email = "t@church.org", passwordHash = "", roleId = 4L, churchId = 1L)
+        val fakeUser = UserDto(id = 4L, name = "Treasurer", email = "t@church.org", roleId = 4L, roleName = "TREASURER", churchId = 1L)
         val apiService = Proxy.newProxyInstance(
             ApiService::class.java.classLoader,
             arrayOf(ApiService::class.java)

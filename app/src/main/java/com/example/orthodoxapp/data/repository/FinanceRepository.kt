@@ -25,18 +25,42 @@ class FinanceRepository(
     // Auth Methods
     suspend fun login(email: String, passwordRaw: String): Result<AuthResponse> {
         return try {
-            val response = api.login(LoginRequest(email, passwordRaw))
+            val response = api.login(LoginRequest(email.trim().lowercase(), passwordRaw))
             if (response.isSuccessful) {
-                response.body()?.let { 
-                    SecurityManager.authenticate(it.user, it.token)
-                    Result.success(it) 
-                } ?: Result.failure(Exception("Empty response body"))
+                val body = response.body()
+                if (body == null || body.token.isBlank()) {
+                    Result.failure(Exception("Authentication response was missing a valid token."))
+                } else {
+                    val userEntity = body.user.toUserEntity()
+                    SecurityManager.authenticate(userEntity, body.token)
+                    runCatching { dao.insertUser(userEntity) }
+                    Result.success(body)
+                }
             } else {
-                Result.failure(Exception("Login failed: ${response.code()}"))
+                Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(response.code())))
             }
         } catch (e: Exception) {
-            com.example.orthodoxapp.util.ErrorHandler.logError(null, "LOGIN_ATTEMPT", e, email)
-            Result.failure(e)
+            runCatching { com.example.orthodoxapp.util.ErrorHandler.logError(null, "LOGIN_ATTEMPT", e, email) }
+            Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(e)))
+        }
+    }
+
+    suspend fun createManagedAccount(request: com.example.orthodoxapp.data.network.CreateAccountRequest): Result<com.example.orthodoxapp.data.network.CreateAccountResponse> {
+        return try {
+            val response = api.createAccount(request)
+            if (response.isSuccessful) {
+                val body = response.body()
+                if (body != null) {
+                    runCatching { dao.insertUser(body.user.toUserEntity()) }
+                    Result.success(body)
+                } else {
+                    Result.failure(Exception("Empty server response."))
+                }
+            } else {
+                Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(response.code())))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(e)))
         }
     }
 
