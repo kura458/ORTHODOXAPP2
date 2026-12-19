@@ -1,6 +1,7 @@
 
 using Microsoft.IdentityModel.JsonWebTokens;
 using System.Security.Claims;
+using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -12,10 +13,15 @@ using EOC.Finance.API.DTOs;
 
 namespace EOC.Finance.API.Services
 {
+    public record AccountCreationResult(bool Succeeded, int StatusCode, string? ErrorCode, string? ErrorMessage, CreateAccountResponseDto? Response);
+    public record AccountSetupResult(bool Succeeded, string? ErrorCode, string? ErrorMessage);
+
     public interface IAuthService
     {
         Task<AuthResponseDto?> LoginAsync(string email, string password);
         string GenerateJwtToken(User user);
+        Task<AccountCreationResult> CreateManagedAccountAsync(CreateAccountDto dto, UserScope actorScope, CancellationToken ct = default);
+        Task<AccountSetupResult> CompleteAccountSetupAsync(CompleteAccountSetupDto dto, CancellationToken ct = default);
     }
 
     public class AuthService : IAuthService
@@ -66,15 +72,15 @@ namespace EOC.Finance.API.Services
                 return null;
             }
 
-            if (!user.IsActive)
+            if (!user.IsActive || user.MustSetPassword || string.IsNullOrWhiteSpace(user.PasswordHash))
             {
                 _context.AuditLogs.Add(new AuditLog
                 {
                     UserId = user.Id,
-                    Action = "LOGIN_INACTIVE",
+                    Action = user.MustSetPassword ? "LOGIN_SETUP_PENDING" : "LOGIN_INACTIVE",
                     TableName = "Users",
                     RecordId = user.Id,
-                    Details = $"Inactive account login blocked; ChurchId={user.ChurchId}",
+                    Details = $"Account login blocked (Active={user.IsActive}, MustSetPassword={user.MustSetPassword}); ChurchId={user.ChurchId}",
                     Timestamp = DateTime.UtcNow
                 });
                 await _context.SaveChangesAsync();
@@ -203,6 +209,172 @@ namespace EOC.Finance.API.Services
 
             var tokenHandler = new JsonWebTokenHandler();
             return tokenHandler.CreateToken(tokenDescriptor);
+        }
+
+        public async Task<AccountCreationResult> CreateManagedAccountAsync(
+            CreateAccountDto dto,
+            UserScope actorScope,
+            CancellationToken ct = default)
+        {
+            var normalizedEmail = dto.Email.Trim().ToLowerInvariant();
+            var targetRole = AppRoles.FromRoleId(dto.RoleId);
+
+            // Enforce role-creation hierarchy (prevent privilege escalation)
+            var allowed = actorScope.Role switch
+            {
+                AppRoles.SynodAdmin => true,
+                AppRoles.DioceseAdmin => targetRole is AppRoles.ChurchAdmin or AppRoles.Treasurer or AppRoles.Approver or AppRoles.Auditor or AppRoles.Member,
+                AppRoles.ChurchAdmin => targetRole is AppRoles.Treasurer or AppRoles.Approver or AppRoles.Auditor or AppRoles.Member,
+                _ => false
+            };
+
+            if (!allowed)
+            {
+                return new AccountCreationResult(false, 403, "ROLE_ASSIGNMENT_FORBIDDEN",
+                    $"Role {actorScope.Role} is not permitted to create {targetRole} accounts.", null);
+            }
+
+            long? effectiveChurchId = dto.ChurchId;
+            long? effectiveDioceseId = dto.DioceseId;
+
+            if (actorScope.Role == AppRoles.ChurchAdmin)
+            {
+                if (!actorScope.ChurchId.HasValue || (dto.ChurchId.HasValue && dto.ChurchId.Value != actorScope.ChurchId.Value))
+                {
+                    return new AccountCreationResult(false, 403, "CHURCH_SCOPE_FORBIDDEN",
+                        "You can only create accounts within your assigned church.", null);
+                }
+                effectiveChurchId = actorScope.ChurchId.Value;
+                effectiveDioceseId = actorScope.DioceseId;
+            }
+            else if (actorScope.Role == AppRoles.DioceseAdmin)
+            {
+                if (!actorScope.DioceseId.HasValue || !dto.ChurchId.HasValue)
+                {
+                    return new AccountCreationResult(false, 400, "CHURCH_REQUIRED",
+                        "Target ChurchId is required.", null);
+                }
+                var inDiocese = await _context.Churches.AnyAsync(
+                    c => c.Id == dto.ChurchId.Value && c.DioceseId == actorScope.DioceseId.Value, ct);
+                if (!inDiocese)
+                {
+                    return new AccountCreationResult(false, 403, "DIOCESE_SCOPE_FORBIDDEN",
+                        "Target church is outside your assigned diocese.", null);
+                }
+                effectiveDioceseId = actorScope.DioceseId.Value;
+            }
+
+            if (await _context.Users.AnyAsync(u => u.Email.ToLower() == normalizedEmail, ct))
+            {
+                return new AccountCreationResult(false, 409, "EMAIL_ALREADY_EXISTS",
+                    "An account with this email already exists.", null);
+            }
+
+            var rawTokenBytes = RandomNumberGenerator.GetBytes(24);
+            var rawToken = Convert.ToBase64String(rawTokenBytes)
+                .Replace("+", "-")
+                .Replace("/", "_")
+                .TrimEnd('=');
+            var tokenHash = HashSetupToken(rawToken);
+            var expiresAt = DateTime.UtcNow.AddHours(24);
+
+            var user = new User
+            {
+                Name = dto.Name.Trim(),
+                Email = normalizedEmail,
+                PasswordHash = string.Empty,
+                IsActive = false,
+                MustSetPassword = true,
+                PasswordSetupTokenHash = tokenHash,
+                PasswordSetupExpiresAtUtc = expiresAt,
+                RoleId = dto.RoleId,
+                ChurchId = effectiveChurchId,
+                DioceseId = effectiveDioceseId
+            };
+
+            _context.Users.Add(user);
+            await _context.SaveChangesAsync(ct);
+
+            _context.AuditLogs.Add(new AuditLog
+            {
+                UserId = actorScope.UserId,
+                Action = "ACCOUNT_CREATED",
+                TableName = "Users",
+                RecordId = user.Id,
+                Details = $"ActorRole={actorScope.Role}; AssignedRole={targetRole}; ChurchId={user.ChurchId}; DioceseId={user.DioceseId}",
+                Timestamp = DateTime.UtcNow
+            });
+            await _context.SaveChangesAsync(ct);
+
+            return new AccountCreationResult(true, 200, null, null, new CreateAccountResponseDto
+            {
+                SetupToken = rawToken,
+                SetupExpiresAtUtc = expiresAt,
+                User = new UserDto
+                {
+                    Id = user.Id,
+                    Name = user.Name,
+                    Email = user.Email,
+                    Phone = user.Phone,
+                    IsActive = user.IsActive,
+                    RoleId = user.RoleId,
+                    RoleName = targetRole,
+                    ChurchId = user.ChurchId,
+                    DioceseId = user.DioceseId
+                }
+            });
+        }
+
+        public async Task<AccountSetupResult> CompleteAccountSetupAsync(
+            CompleteAccountSetupDto dto,
+            CancellationToken ct = default)
+        {
+            var normalizedEmail = dto.Email.Trim().ToLowerInvariant();
+            var user = await _context.Users.FirstOrDefaultAsync(u => u.Email.ToLower() == normalizedEmail, ct);
+
+            if (user == null || !user.MustSetPassword || string.IsNullOrWhiteSpace(user.PasswordSetupTokenHash))
+            {
+                return new AccountSetupResult(false, "INVALID_SETUP_TOKEN", "Setup token is invalid or already used.");
+            }
+
+            if (!user.PasswordSetupExpiresAtUtc.HasValue || user.PasswordSetupExpiresAtUtc.Value < DateTime.UtcNow)
+            {
+                return new AccountSetupResult(false, "SETUP_TOKEN_EXPIRED", "Setup token has expired.");
+            }
+
+            var providedHash = HashSetupToken(dto.SetupToken.Trim());
+            var expectedBytes = Convert.FromHexString(user.PasswordSetupTokenHash);
+            var actualBytes = Convert.FromHexString(providedHash);
+
+            if (!CryptographicOperations.FixedTimeEquals(expectedBytes, actualBytes))
+            {
+                return new AccountSetupResult(false, "INVALID_SETUP_TOKEN", "Setup token is invalid or already used.");
+            }
+
+            user.PasswordHash = _passwordHasher.HashPassword(user, dto.NewPassword);
+            user.MustSetPassword = false;
+            user.IsActive = true;
+            user.PasswordSetupTokenHash = null;
+            user.PasswordSetupExpiresAtUtc = null;
+
+            _context.AuditLogs.Add(new AuditLog
+            {
+                UserId = user.Id,
+                Action = "ACCOUNT_SETUP_COMPLETED",
+                TableName = "Users",
+                RecordId = user.Id,
+                Details = $"Role={AppRoles.FromRoleId(user.RoleId)}; ChurchId={user.ChurchId}",
+                Timestamp = DateTime.UtcNow
+            });
+
+            await _context.SaveChangesAsync(ct);
+            return new AccountSetupResult(true, null, null);
+        }
+
+        private static string HashSetupToken(string rawToken)
+        {
+            var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(rawToken));
+            return Convert.ToHexString(bytes);
         }
     }
 }
