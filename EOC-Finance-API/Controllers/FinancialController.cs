@@ -95,14 +95,25 @@ public class FinancialController : ControllerBase
             Status = initialStatus
         };
 
-        _context.IncomeRecords.Add(income);
-        await _context.SaveChangesAsync(ct);
+        var saved = await IdempotencyHelper.CreateAtomicWithIdempotencyAsync(
+            _context,
+            income,
+            entity => new AuditLog
+            {
+                UserId = scope.UserId,
+                Action = $"INCOME_{initialStatus}",
+                TableName = "IncomeRecords",
+                RecordId = entity.Id,
+                Details = $"Role={scope.Role}; ChurchId={entity.ChurchId}; Amount={entity.Amount} {entity.Currency}",
+                Timestamp = DateTime.UtcNow
+            },
+            async () => normalizedKey == null
+                ? null
+                : await _context.IncomeRecords.AsNoTracking()
+                    .FirstOrDefaultAsync(i => i.ChurchId == request.ChurchId && i.ClientTransactionId == normalizedKey, ct),
+            ct);
 
-        AddAuditLog(scope.UserId, $"INCOME_{initialStatus}", "IncomeRecords", income.Id,
-            $"Role={scope.Role}; ChurchId={income.ChurchId}; Amount={income.Amount} {income.Currency}");
-        await _context.SaveChangesAsync(ct);
-
-        return Ok(income);
+        return Ok(saved);
     }
 
     [HttpPost("income/{id}/submit")]
@@ -234,14 +245,25 @@ public class FinancialController : ControllerBase
             Status = initialStatus
         };
 
-        _context.Expenses.Add(expense);
-        await _context.SaveChangesAsync(ct);
+        var saved = await IdempotencyHelper.CreateAtomicWithIdempotencyAsync(
+            _context,
+            expense,
+            entity => new AuditLog
+            {
+                UserId = scope.UserId,
+                Action = $"EXPENSE_{initialStatus}",
+                TableName = "Expenses",
+                RecordId = entity.Id,
+                Details = $"Role={scope.Role}; ChurchId={entity.ChurchId}; Amount={entity.Amount} {entity.Currency}",
+                Timestamp = DateTime.UtcNow
+            },
+            async () => normalizedKey == null
+                ? null
+                : await _context.Expenses.AsNoTracking()
+                    .FirstOrDefaultAsync(e => e.ChurchId == request.ChurchId && e.ClientTransactionId == normalizedKey, ct),
+            ct);
 
-        AddAuditLog(scope.UserId, $"EXPENSE_{initialStatus}", "Expenses", expense.Id,
-            $"Role={scope.Role}; ChurchId={expense.ChurchId}; Amount={expense.Amount} {expense.Currency}");
-        await _context.SaveChangesAsync(ct);
-
-        return Ok(expense);
+        return Ok(saved);
     }
 
     [HttpPost("expenses/{id}/submit")]
@@ -421,14 +443,25 @@ public class FinancialController : ControllerBase
             Status = initialStatus
         };
 
-        _context.MemberContributions.Add(contribution);
-        await _context.SaveChangesAsync(ct);
+        var saved = await IdempotencyHelper.CreateAtomicWithIdempotencyAsync(
+            _context,
+            contribution,
+            entity => new AuditLog
+            {
+                UserId = scope.UserId,
+                Action = $"CONTRIBUTION_{initialStatus}",
+                TableName = "MemberContributions",
+                RecordId = entity.Id,
+                Details = $"Role={scope.Role}; ChurchId={entity.ChurchId}; MemberId={entity.MemberId}; Amount={entity.Amount} {entity.Currency}",
+                Timestamp = DateTime.UtcNow
+            },
+            async () => normalizedKey == null
+                ? null
+                : await _context.MemberContributions.AsNoTracking()
+                    .FirstOrDefaultAsync(c => c.ChurchId == request.ChurchId && c.ClientTransactionId == normalizedKey, ct),
+            ct);
 
-        AddAuditLog(scope.UserId, $"CONTRIBUTION_{initialStatus}", "MemberContributions", contribution.Id,
-            $"Role={scope.Role}; ChurchId={contribution.ChurchId}; MemberId={contribution.MemberId}; Amount={contribution.Amount} {contribution.Currency}");
-        await _context.SaveChangesAsync(ct);
-
-        return Ok(contribution);
+        return Ok(saved);
     }
 
     [HttpPost("contributions/{id}/approve")]
