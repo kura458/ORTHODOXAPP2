@@ -2,7 +2,7 @@
 
 ---
 
-## 📌 Official Lecture Directives & Equal Contribution Compliance
+## 📌 Official Lecture Directives & Balanced Contribution Compliance
 
 This document defines **Group 4's Balanced Contribution Model**, strictly adhering to the lecturer's directive for fair, balanced, and proportional team contributions:
 
