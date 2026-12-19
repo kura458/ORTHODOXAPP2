@@ -363,10 +363,10 @@ class FinanceRepository(
         val dioceses = listOf("Addis Ababa", "Amhara", "Oromia", "Tigray", "Somali", "Afar", "Sidama", "Harar")
         dioceses.forEach { name -> dao.insertDiocese(Diocese(name = name)) }
         dao.insertChurch(Church(name = "St. George Cathedral", location = "Addis Ababa", dioceseId = 1L))
-        dao.insertUser(User(id = 1, name = "Synod Admin", email = "superadmin@church.com", roleId = 1L, passwordHash = com.example.orthodoxapp.security.PasswordHasher.hashPassword("Super@123")))
+        dao.insertUser(User(id = 1, name = "Synod Admin", email = "superadmin@church.com", roleId = 1L, passwordHash = ""))
         
         // Seed default member and contributions for testing Contribution Certificates
-        dao.insertUser(User(id = 5, name = "Tewodros Kassahun", email = "member@church.com", roleId = 6L, churchId = 1L, role = "MEMBER", passwordHash = com.example.orthodoxapp.security.PasswordHasher.hashPassword("Member@123")))
+        dao.insertUser(User(id = 5, name = "Tewodros Kassahun", email = "member@church.com", roleId = 6L, churchId = 1L, role = "MEMBER", passwordHash = ""))
         
         dao.insertIncome(Income(
             churchId = 1L,

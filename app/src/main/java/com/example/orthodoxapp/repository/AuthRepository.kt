@@ -4,7 +4,6 @@ import com.example.orthodoxapp.data.network.ApiService
 import com.example.orthodoxapp.data.local.dao.UserDao
 import com.example.orthodoxapp.data.model.User
 import com.example.orthodoxapp.security.SecurityManager
-import com.example.orthodoxapp.security.PasswordHasher
 import com.example.orthodoxapp.data.network.LoginRequest
 import com.example.orthodoxapp.data.network.AuthResponse
 
