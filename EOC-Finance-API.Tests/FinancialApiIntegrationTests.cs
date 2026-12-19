@@ -889,4 +889,94 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
         var tamperedRestore = await synod.PostAsync($"/api/v1/backup/restore/{fileName}", null);
         Assert.Equal(HttpStatusCode.BadRequest, tamperedRestore.StatusCode);
     }
+
+    [Fact]
+    public async Task ApprovalWorkflowService_EnforcesScope_PreventsSelfApproval_AndRejectsLegacyStatuses()
+    {
+        await _factory.SeedAsync();
+
+        long churchAExpenseId;
+        long legacyPendingExpenseId;
+        using (var seedScope = _factory.Services.CreateScope())
+        {
+            var db = seedScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var e1 = new Expense
+            {
+                ChurchId = 10,
+                Amount = 150m,
+                Currency = "ETB",
+                Category = "Utilities",
+                Status = EOC.Finance.API.Constants.TransactionStatuses.Submitted,
+                RequestedBy = 4, // treasurerA@test.local
+                Date = DateTime.UtcNow
+            };
+            var e2 = new Expense
+            {
+                ChurchId = 10,
+                Amount = 200m,
+                Currency = "ETB",
+                Category = "Maintenance",
+                Status = "PENDING", // legacy status must be rejected
+                RequestedBy = 4,
+                Date = DateTime.UtcNow
+            };
+            db.Expenses.AddRange(e1, e2);
+            await db.SaveChangesAsync();
+            churchAExpenseId = e1.Id;
+            legacyPendingExpenseId = e2.Id;
+        }
+
+        using var scope = _factory.Services.CreateScope();
+        var workflow = scope.ServiceProvider.GetRequiredService<IApprovalWorkflowService>();
+
+        static System.Security.Claims.ClaimsPrincipal BuildPrincipal(long userId, string role, long? churchId, long? dioceseId)
+        {
+            var claims = new List<System.Security.Claims.Claim>
+            {
+                new(System.Security.Claims.ClaimTypes.NameIdentifier, userId.ToString()),
+                new(System.Security.Claims.ClaimTypes.Role, role)
+            };
+            if (churchId.HasValue) claims.Add(new("ChurchId", churchId.Value.ToString()));
+            if (dioceseId.HasValue) claims.Add(new("DioceseId", dioceseId.Value.ToString()));
+            return new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(claims, "Test"));
+        }
+
+        var treasurerAPrincipal = BuildPrincipal(4, EOC.Finance.API.Constants.AppRoles.Treasurer, 10, 1);
+        var approverAPrincipal = BuildPrincipal(5, EOC.Finance.API.Constants.AppRoles.Approver, 10, 1);
+        var approverBPrincipal = BuildPrincipal(7, EOC.Finance.API.Constants.AppRoles.Approver, 20, 1);
+
+        // 1. Cross-church approver cannot approve Church A expense -> 403 CHURCH_SCOPE_FORBIDDEN
+        var crossChurch = await workflow.ApproveExpenseAsync(churchAExpenseId, approverBPrincipal);
+        Assert.False(crossChurch.Succeeded);
+        Assert.Equal(403, crossChurch.StatusCode);
+        Assert.Equal("CHURCH_SCOPE_FORBIDDEN", crossChurch.ErrorCode);
+
+        // 2. Non-approver (Treasurer) cannot approve -> 403 ROLE_FORBIDDEN
+        var nonApprover = await workflow.ApproveExpenseAsync(churchAExpenseId, treasurerAPrincipal);
+        Assert.False(nonApprover.Succeeded);
+        Assert.Equal(403, nonApprover.StatusCode);
+
+        // 3. Creator with approver role cannot self-approve -> 403 SELF_APPROVAL_NOT_ALLOWED
+        var selfCreatorApprover = BuildPrincipal(4, EOC.Finance.API.Constants.AppRoles.Approver, 10, 1);
+        var selfApproval = await workflow.ApproveExpenseAsync(churchAExpenseId, selfCreatorApprover);
+        Assert.False(selfApproval.Succeeded);
+        Assert.Equal(403, selfApproval.StatusCode);
+        Assert.Equal("SELF_APPROVAL_NOT_ALLOWED", selfApproval.ErrorCode);
+
+        // 4. Legacy "PENDING" status is rejected -> 409 INVALID_TRANSACTION_STATE
+        var legacyResult = await workflow.ApproveExpenseAsync(legacyPendingExpenseId, approverAPrincipal);
+        Assert.False(legacyResult.Succeeded);
+        Assert.Equal(409, legacyResult.StatusCode);
+        Assert.Equal("INVALID_TRANSACTION_STATE", legacyResult.ErrorCode);
+
+        // 5. Missing rejection reason is rejected -> 400 REJECTION_REASON_REQUIRED
+        var emptyReject = await workflow.RejectExpenseAsync(churchAExpenseId, approverAPrincipal, "   ");
+        Assert.False(emptyReject.Succeeded);
+        Assert.Equal(400, emptyReject.StatusCode);
+
+        // 6. Authorized Church A approver approves SUBMITTED expense -> 200 APPROVED + AuditLog
+        var approved = await workflow.ApproveExpenseAsync(churchAExpenseId, approverAPrincipal);
+        Assert.True(approved.Succeeded);
+        Assert.Equal(EOC.Finance.API.Constants.TransactionStatuses.Approved, approved.Entity?.Status);
+    }
 }
