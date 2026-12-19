@@ -6,8 +6,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.runtime.*
@@ -18,25 +18,112 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.orthodoxapp.data.model.*
+import com.example.orthodoxapp.ui.components.TransactionStatusChip
 import com.example.orthodoxapp.ui.theme.*
+import com.example.orthodoxapp.util.EthiopianDateUtils
+
+private data class PendingApprovalAction(
+    val id: Long,
+    val title: String,
+    val isIncome: Boolean,
+    val isApprove: Boolean
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ApprovalsScreen(viewModel: FinancialViewModel, onBack: () -> Unit, onNavigate: (String) -> Unit) {
+fun ApprovalsScreen(viewModel: FinancialViewModel, onBack: () -> Unit, @Suppress("UNUSED_PARAMETER") onNavigate: (String) -> Unit) {
     var selectedTab by remember { mutableIntStateOf(0) }
     val incomeList by viewModel.income.collectAsState(initial = emptyList())
     val expenseList by viewModel.expenses.collectAsState(initial = emptyList())
-    
-    val pendingIncome = incomeList.filter { it.status == "PENDING" }
-    val pendingExpenses = expenseList.filter { it.status == "PENDING" }
+
+    val pendingIncome = incomeList.filter { it.status.equals("SUBMITTED", true) || it.status.equals("PENDING", true) }
+    val pendingExpenses = expenseList.filter { it.status.equals("SUBMITTED", true) || it.status.equals("PENDING", true) }
+
+    var pendingDialog by remember { mutableStateOf<PendingApprovalAction?>(null) }
+    var rejectReason by remember { mutableStateOf("") }
+    var rejectReasonError by remember { mutableStateOf(false) }
+
+    pendingDialog?.let { action ->
+        AlertDialog(
+            onDismissRequest = {
+                pendingDialog = null
+                rejectReason = ""
+                rejectReasonError = false
+            },
+            title = {
+                Text(
+                    text = if (action.isApprove) "Confirm Approval" else "Reject Transaction",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        if (action.isApprove) {
+                            "Approve \"${action.title}\"? Approved records become part of official church totals."
+                        } else {
+                            "Please provide a reason for rejecting \"${action.title}\":"
+                        }
+                    )
+                    if (!action.isApprove) {
+                        OutlinedTextField(
+                            value = rejectReason,
+                            onValueChange = {
+                                rejectReason = it
+                                rejectReasonError = false
+                            },
+                            label = { Text("Rejection Reason *") },
+                            isError = rejectReasonError,
+                            supportingText = if (rejectReasonError) {
+                                { Text("A rejection reason is required.") }
+                            } else null,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (!action.isApprove && rejectReason.isBlank()) {
+                            rejectReasonError = true
+                            return@Button
+                        }
+                        if (action.isIncome) {
+                            if (action.isApprove) viewModel.approveIncome(action.id) else viewModel.rejectIncome(action.id)
+                        } else {
+                            if (action.isApprove) viewModel.approveExpense(action.id) else viewModel.rejectExpense(action.id)
+                        }
+                        pendingDialog = null
+                        rejectReason = ""
+                        rejectReasonError = false
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (action.isApprove) OrthodoxBlue else ErrorRed
+                    )
+                ) {
+                    Text(if (action.isApprove) "Confirm Approve" else "Confirm Reject")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    pendingDialog = null
+                    rejectReason = ""
+                    rejectReasonError = false
+                }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { 
+                title = {
                     Column {
                         Text("Financial Approvals", fontWeight = FontWeight.Bold, color = PureLinen)
-                        Text("Verify and authorize records", style = MaterialTheme.typography.labelSmall, color = OrthodoxGold)
+                        Text("Verify and authorize submitted records", style = MaterialTheme.typography.labelSmall, color = OrthodoxGold)
                     }
                 },
                 navigationIcon = {
@@ -73,28 +160,37 @@ fun ApprovalsScreen(viewModel: FinancialViewModel, onBack: () -> Unit, onNavigat
             }
 
             if (selectedTab == 0) {
-                PendingIncomeList(pendingIncome, onApprove = { viewModel.approveIncome(it) }, onReject = { viewModel.rejectIncome(it) })
+                PendingIncomeList(
+                    items = pendingIncome,
+                    onApprove = { inc -> pendingDialog = PendingApprovalAction(inc.id, inc.source, isIncome = true, isApprove = true) },
+                    onReject = { inc -> pendingDialog = PendingApprovalAction(inc.id, inc.source, isIncome = true, isApprove = false) }
+                )
             } else {
-                PendingExpenseList(pendingExpenses, onApprove = { viewModel.approveExpense(it) }, onReject = { viewModel.rejectExpense(it) })
+                PendingExpenseList(
+                    items = pendingExpenses,
+                    onApprove = { exp -> pendingDialog = PendingApprovalAction(exp.id, exp.recipient ?: exp.category, isIncome = false, isApprove = true) },
+                    onReject = { exp -> pendingDialog = PendingApprovalAction(exp.id, exp.recipient ?: exp.category, isIncome = false, isApprove = false) }
+                )
             }
         }
     }
 }
 
 @Composable
-fun PendingIncomeList(items: List<Income>, onApprove: (Long) -> Unit, onReject: (Long) -> Unit) {
+fun PendingIncomeList(items: List<Income>, onApprove: (Income) -> Unit, onReject: (Income) -> Unit) {
     if (items.isEmpty()) {
-        EmptyState("No pending income records.")
+        EmptyState("No submitted income records waiting for approval.")
     } else {
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(items) { income ->
+            items(items, key = { it.id }) { income ->
                 ApprovalCard(
                     title = income.source,
-                    amount = "Birr ${income.amount}",
+                    amount = EthiopianDateUtils.formatCurrency(income.amount, income.originalCurrency ?: "ETB"),
                     category = income.category ?: "Tithe",
-                    date = java.text.SimpleDateFormat("MMM dd, yyyy", java.util.Locale.getDefault()).format(income.date),
-                    onApprove = { onApprove(income.id) },
-                    onReject = { onReject(income.id) },
+                    status = income.status,
+                    date = EthiopianDateUtils.formatEthiopianDate(income.date),
+                    onApprove = { onApprove(income) },
+                    onReject = { onReject(income) },
                     color = SuccessGreen
                 )
             }
@@ -103,19 +199,20 @@ fun PendingIncomeList(items: List<Income>, onApprove: (Long) -> Unit, onReject: 
 }
 
 @Composable
-fun PendingExpenseList(items: List<Expense>, onApprove: (Long) -> Unit, onReject: (Long) -> Unit) {
+fun PendingExpenseList(items: List<Expense>, onApprove: (Expense) -> Unit, onReject: (Expense) -> Unit) {
     if (items.isEmpty()) {
-        EmptyState("No pending expense requests.")
+        EmptyState("No submitted expense requests waiting for approval.")
     } else {
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(items) { expense ->
+            items(items, key = { it.id }) { expense ->
                 ApprovalCard(
                     title = expense.recipient ?: "Parish Expense",
-                    amount = "Birr ${expense.amount}",
+                    amount = EthiopianDateUtils.formatCurrency(expense.amount),
                     category = expense.category,
-                    date = java.text.SimpleDateFormat("MMM dd, yyyy", java.util.Locale.getDefault()).format(expense.date),
-                    onApprove = { onApprove(expense.id) },
-                    onReject = { onReject(expense.id) },
+                    status = expense.status,
+                    date = EthiopianDateUtils.formatEthiopianDate(expense.date),
+                    onApprove = { onApprove(expense) },
+                    onReject = { onReject(expense) },
                     color = ErrorRed
                 )
             }
@@ -124,7 +221,16 @@ fun PendingExpenseList(items: List<Expense>, onApprove: (Long) -> Unit, onReject
 }
 
 @Composable
-fun ApprovalCard(title: String, amount: String, category: String, date: String, onApprove: () -> Unit, onReject: () -> Unit, color: Color) {
+fun ApprovalCard(
+    title: String,
+    amount: String,
+    category: String,
+    status: String,
+    date: String,
+    onApprove: () -> Unit,
+    onReject: () -> Unit,
+    color: Color
+) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
@@ -133,23 +239,27 @@ fun ApprovalCard(title: String, amount: String, category: String, date: String, 
     ) {
         Column(modifier = Modifier.padding(20.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(title, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = TextPrimary)
-                    Text(category, fontSize = 12.sp, color = TextSecondary)
+                    Spacer(Modifier.height(4.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(category, fontSize = 12.sp, color = TextSecondary)
+                        TransactionStatusChip(status)
+                    }
                 }
-                Text(amount, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, color = color)
+                Text(amount, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = color)
             }
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(14.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.Event, contentDescription = null, size = 14.dp, tint = TextSecondary)
-                Spacer(Modifier.width(4.dp))
+                Spacer(Modifier.width(6.dp))
                 Text(date, fontSize = 12.sp, color = TextSecondary)
             }
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(16.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedButton(
                     onClick = onReject,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).height(48.dp),
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = ErrorRed)
                 ) {
@@ -157,7 +267,7 @@ fun ApprovalCard(title: String, amount: String, category: String, date: String, 
                 }
                 Button(
                     onClick = onApprove,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).height(48.dp),
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = OrthodoxBlue)
                 ) {

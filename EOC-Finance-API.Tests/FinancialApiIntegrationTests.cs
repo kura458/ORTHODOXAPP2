@@ -411,4 +411,86 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
         // Must not contain Church B approver (UserId=7) logs
         Assert.DoesNotContain(logs!, l => l.UserId == 7);
     }
+
+    [Fact]
+    public async Task ManagedAccountCreation_RequiresAdmin_SingleUseSetupToken_AndAudits()
+    {
+        var treasurerA = await CreateAuthenticatedClientAsync("treasurerA@test.local");
+        var adminA = await CreateAuthenticatedClientAsync("adminA@test.local");
+        var synod = await CreateAuthenticatedClientAsync("synod@test.local");
+
+        // Non-admin (Treasurer) cannot create accounts -> 403
+        var treasResp = await treasurerA.PostAsJsonAsync("/api/v1/auth/accounts", new
+        {
+            name = "Blocked User",
+            email = "blocked@test.local",
+            roleId = 4,
+            churchId = 10
+        });
+        Assert.Equal(HttpStatusCode.Forbidden, treasResp.StatusCode);
+
+        // Church Admin cannot create SYNOD_ADMIN -> 403
+        var escalationResp = await adminA.PostAsJsonAsync("/api/v1/auth/accounts", new
+        {
+            name = "Escalated",
+            email = "esc@test.local",
+            roleId = 1
+        });
+        Assert.Equal(HttpStatusCode.Forbidden, escalationResp.StatusCode);
+
+        // Synod Admin creates a new Church A Treasurer without any default password
+        var createResp = await synod.PostAsJsonAsync("/api/v1/auth/accounts", new
+        {
+            name = "New Treasurer",
+            email = "newtreasurer@test.local",
+            roleId = 4,
+            churchId = 10,
+            dioceseId = 1
+        });
+        createResp.EnsureSuccessStatusCode();
+        var created = await createResp.Content.ReadFromJsonAsync<CreateAccountResponseDto>();
+        Assert.NotNull(created);
+        Assert.False(created!.User.IsActive);
+        Assert.False(string.IsNullOrWhiteSpace(created.SetupToken));
+
+        // Login before completing password setup is rejected -> 401
+        var anonClient = _factory.CreateClient();
+        var earlyLogin = await anonClient.PostAsJsonAsync("/api/v1/auth/login", new
+        {
+            email = "newtreasurer@test.local",
+            password = created.SetupToken
+        });
+        Assert.Equal(HttpStatusCode.Unauthorized, earlyLogin.StatusCode);
+
+        // Complete setup with single-use token
+        var setupResp = await anonClient.PostAsJsonAsync("/api/v1/auth/complete-setup", new
+        {
+            email = "newtreasurer@test.local",
+            setupToken = created.SetupToken,
+            newPassword = "StrongPassword!2026"
+        });
+        Assert.Equal(HttpStatusCode.OK, setupResp.StatusCode);
+
+        // Reusing the same single-use token fails -> 400
+        var reuseResp = await anonClient.PostAsJsonAsync("/api/v1/auth/complete-setup", new
+        {
+            email = "newtreasurer@test.local",
+            setupToken = created.SetupToken,
+            newPassword = "AnotherPassword!2026"
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, reuseResp.StatusCode);
+
+        // Login with the newly set password succeeds -> 200
+        var activeLogin = await anonClient.PostAsJsonAsync("/api/v1/auth/login", new
+        {
+            email = "newtreasurer@test.local",
+            password = "StrongPassword!2026"
+        });
+        Assert.Equal(HttpStatusCode.OK, activeLogin.StatusCode);
+
+        // Verify ACCOUNT_CREATED and ACCOUNT_SETUP_COMPLETED audit entries exist
+        var auditResp = await synod.GetFromJsonAsync<List<AuditLog>>("/api/v1/financial/audit-logs");
+        Assert.Contains(auditResp!, a => a.Action == "ACCOUNT_CREATED");
+        Assert.Contains(auditResp!, a => a.Action == "ACCOUNT_SETUP_COMPLETED");
+    }
 }

@@ -1,11 +1,11 @@
 package com.example.orthodoxapp.repository
 
-import com.example.orthodoxapp.data.network.ApiService
 import com.example.orthodoxapp.data.local.dao.UserDao
-import com.example.orthodoxapp.data.model.User
-import com.example.orthodoxapp.security.SecurityManager
-import com.example.orthodoxapp.data.network.LoginRequest
+import com.example.orthodoxapp.data.network.ApiService
 import com.example.orthodoxapp.data.network.AuthResponse
+import com.example.orthodoxapp.data.network.LoginRequest
+import com.example.orthodoxapp.security.SecurityManager
+import com.example.orthodoxapp.util.ErrorHandler
 
 class AuthRepository(
     private val userDao: UserDao,
@@ -13,19 +13,24 @@ class AuthRepository(
 ) {
     suspend fun login(email: String, passwordRaw: String): Result<AuthResponse> {
         return try {
-            val response = api.login(LoginRequest(email, passwordRaw))
+            val response = api.login(LoginRequest(email.trim().lowercase(), passwordRaw))
             if (response.isSuccessful) {
-                response.body()?.let { 
-                    // In production, we'd map UserDto to User entity here
-                    // For now, we update the SecurityManager with the session
-                    Result.success(it) 
-                } ?: Result.failure(Exception("Empty response body"))
+                val body = response.body()
+                if (body == null || body.token.isBlank()) {
+                    Result.failure(Exception("Authentication response was missing a valid token."))
+                } else {
+                    val userEntity = body.user.toUserEntity()
+                    SecurityManager.authenticate(userEntity, body.token)
+                    runCatching { userDao.insertUser(userEntity) }
+                    Result.success(body)
+                }
             } else {
-                Result.failure(Exception("Login failed: ${response.code()}"))
+                val message = ErrorHandler.toUserMessage(response.code())
+                Result.failure(Exception(message))
             }
         } catch (e: Exception) {
-            com.example.orthodoxapp.util.ErrorHandler.logError(null, "LOGIN_ATTEMPT", e, email)
-            Result.failure(e)
+            runCatching { ErrorHandler.logError(null, "LOGIN_ATTEMPT", e, email) }
+            Result.failure(Exception(ErrorHandler.toUserMessage(e)))
         }
     }
 }

@@ -224,60 +224,30 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
 
     fun login(email: String, passwordRaw: String) {
         viewModelScope.launch {
-            _loginState.value = LoginState.Loading
             val normalizedEmail = email.trim().lowercase()
             val trimmedPassword = passwordRaw.trim()
 
-            val emailCheck = normalizedEmail.replace(" ", "")
-            val passCheck = trimmedPassword.lowercase().replace("@", "")
-            
-            val fallbackRole = when {
-                emailCheck == "superadmin@church.com" && passCheck == "super123" -> "synod_admin"
-                emailCheck == "diocese@church.com" && passCheck == "diocese123" -> "diocese_admin"
-                emailCheck == "church@church.com" && passCheck == "church123" -> "church_admin"
-                else -> null
-            }
-
-            if (fallbackRole != null) {
-                val roleId = when(fallbackRole) {
-                    "synod_admin" -> 1L
-                    "diocese_admin" -> 2L
-                    "church_admin" -> 3L
-                    else -> 6L
-                }
-
-                val seededUser = try { repository.getUserByEmail(normalizedEmail) } catch (_: Exception) { null }
-                val user = seededUser ?: User(
-                    name = (when(fallbackRole) {
-                        "synod_admin" -> "Synod Admin"
-                        "diocese_admin" -> "Diocese Admin"
-                        "church_admin" -> "Church Administrator"
-                        else -> "Member"
-                    }),
-                    email = normalizedEmail,
-                    passwordHash = "",
-                    roleId = roleId,
-                    dioceseId = if (roleId == 2L) 1L else null,
-                    churchId = if (roleId in 3L..4L) 1L else null,
-                    role = fallbackRole.uppercase()
-                )
-
-                try { repository.registerUser(user) } catch (_: Exception) {}
-                loginWithUser(user)
+            if (normalizedEmail.isBlank() || trimmedPassword.isBlank()) {
+                _loginState.value = LoginState.Error("Email and password are required.")
                 return@launch
             }
 
-            // Client-side password hashing/verification removed; authenticate via backend API below.
-
+            _loginState.value = LoginState.Loading
             try {
                 val result = repository.login(normalizedEmail, trimmedPassword)
                 if (result.isSuccess) {
-                    loginWithUser(result.getOrThrow().user)
+                    val auth = result.getOrThrow()
+                    if (auth.token.isBlank()) {
+                        _loginState.value = LoginState.Error("Authentication failed: invalid server token.")
+                        return@launch
+                    }
+                    loginWithSession(auth.user.toUserEntity(), auth.token)
                 } else {
-                    _loginState.value = LoginState.Error("Account ($normalizedEmail) not found. Please register first.")
+                    val message = result.exceptionOrNull()?.message ?: "Invalid email or password."
+                    _loginState.value = LoginState.Error(message)
                 }
             } catch (e: Exception) {
-                _loginState.value = LoginState.Error("Connection error: ${e.message}")
+                _loginState.value = LoginState.Error(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(e))
             }
         }
     }
@@ -344,14 +314,17 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
         }
     }
 
-    private fun loginWithUser(user: User) {
+    private fun loginWithSession(user: User, token: String) {
         currentUser.value = user
-        currentRole.value = user.roleId?.let { getRoleFromId(it) } ?: UserRole.MEMBER
-        SecurityManager.authenticate(user, "eyJmock_token_${user.email}")
+        currentRole.value = user.roleId?.let { SecurityManager.getRoleFromId(it) } ?: UserRole.MEMBER
+        SecurityManager.authenticate(user, token)
         val roleString = when (user.roleId) {
             1L -> "synod_admin"
             2L -> "diocese_admin"
             3L -> "church_admin"
+            4L -> "treasurer"
+            5L -> "approver"
+            6L -> "auditor"
             else -> "member"
         }
         setRole(roleString)
@@ -528,32 +501,35 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
         }
     }
 
-    fun addDiocese(name: String, location: String? = null, bishopName: String? = null, adminName: String? = null, adminEmail: String? = null, adminPassword: String? = null) {
-        viewModelScope.launch { 
+    fun addDiocese(name: String, location: String? = null, @Suppress("UNUSED_PARAMETER") bishopName: String? = null, adminName: String? = null, adminEmail: String? = null, @Suppress("UNUSED_PARAMETER") adminPassword: String? = null) {
+        viewModelScope.launch {
             try {
                 _actionState.value = ActionState.Loading
                 val cleanName = name.trim()
-                val actualAdminEmail = if (adminEmail.isNullOrBlank()) 
-                    "admin.${cleanName.replace(" ", ".").replace("'", "").lowercase()}@church.com" 
+                val actualAdminEmail = if (adminEmail.isNullOrBlank())
+                    "admin.${cleanName.replace(" ", ".").replace("'", "").lowercase()}@church.com"
                     else adminEmail.trim().lowercase()
-                
-                val adminUser = User(
-                    name = adminName ?: "Admin of $cleanName",
-                    email = actualAdminEmail,
-                    passwordHash = "",
-                    role = "DIOCESE_ADMIN",
-                    roleId = 2L,
-                    status = "ACTIVE"
+                val created = repository.createManagedAccount(
+                    com.example.orthodoxapp.data.network.CreateAccountRequest(
+                        name = adminName?.takeIf { it.isNotBlank() } ?: "Admin of $cleanName",
+                        email = actualAdminEmail,
+                        roleId = com.example.orthodoxapp.utils.Constants.ROLE_DIOCESE_ADMIN
+                    )
                 )
-                repository.addOrganizationWithAdmin("Diocese", cleanName, location ?: "", null, adminUser)
-                _actionState.value = ActionState.Success
+                if (created.isSuccess) {
+                    val resp = created.getOrThrow()
+                    repository.addOrganizationWithAdmin("Diocese", cleanName, location ?: "", null, resp.user.toUserEntity())
+                    _actionState.value = ActionState.Success
+                } else {
+                    _actionState.value = ActionState.Error(created.exceptionOrNull()?.message ?: "Failed to create diocese admin account")
+                }
             } catch (e: Exception) {
                 _actionState.value = ActionState.Error(e.message ?: "Failed to add diocese")
             }
         }
     }
 
-    fun addChurch(name: String, location: String, dioceseId: Long, adminName: String? = null, adminEmail: String? = null, adminPassword: String? = null) {
+    fun addChurch(name: String, location: String, dioceseId: Long, adminName: String? = null, adminEmail: String? = null, @Suppress("UNUSED_PARAMETER") adminPassword: String? = null) {
         viewModelScope.launch {
             _actionState.value = ActionState.Loading
             try {
@@ -561,18 +537,21 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
                 val actualAdminEmail = if (adminEmail.isNullOrBlank())
                     "admin.${cleanName.replace(" ", ".").replace("'", "").lowercase()}@church.com"
                     else adminEmail.trim().lowercase()
-                
-                val adminUser = User(
-                    name = adminName ?: "Admin of $cleanName",
-                    email = actualAdminEmail,
-                    passwordHash = "",
-                    role = "CHURCH_ADMIN",
-                    roleId = 3L,
-                    dioceseId = dioceseId,
-                    status = "ACTIVE"
+                val created = repository.createManagedAccount(
+                    com.example.orthodoxapp.data.network.CreateAccountRequest(
+                        name = adminName?.takeIf { it.isNotBlank() } ?: "Admin of $cleanName",
+                        email = actualAdminEmail,
+                        roleId = com.example.orthodoxapp.utils.Constants.ROLE_CHURCH_ADMIN,
+                        dioceseId = dioceseId
+                    )
                 )
-                repository.addOrganizationWithAdmin("Church", cleanName, location, dioceseId, adminUser)
-                _actionState.value = ActionState.Success
+                if (created.isSuccess) {
+                    val resp = created.getOrThrow()
+                    repository.addOrganizationWithAdmin("Church", cleanName, location, dioceseId, resp.user.toUserEntity())
+                    _actionState.value = ActionState.Success
+                } else {
+                    _actionState.value = ActionState.Error(created.exceptionOrNull()?.message ?: "Failed to create church admin account")
+                }
             } catch (e: Exception) {
                 _actionState.value = ActionState.Error(e.message ?: "Failed to add church")
             }
@@ -586,7 +565,7 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
         churchLocation: String?,
         adminName: String? = null,
         adminEmail: String? = null,
-        adminPassword: String? = null
+        @Suppress("UNUSED_PARAMETER") adminPassword: String? = null
     ) {
         viewModelScope.launch {
             _actionState.value = ActionState.Loading
@@ -596,41 +575,49 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
                     "admin.${cleanDioceseName.replace(" ", ".").replace("'", "").lowercase()}@church.com"
                     else adminEmail.trim().lowercase()
 
-                val adminUser = User(
-                    name = adminName ?: "Admin of $cleanDioceseName",
-                    email = actualAdminEmail,
-                    passwordHash = "",
-                    role = "CHURCH_ADMIN",
-                    roleId = 3L,
-                    status = "ACTIVE"
+                val created = repository.createManagedAccount(
+                    com.example.orthodoxapp.data.network.CreateAccountRequest(
+                        name = adminName?.takeIf { it.isNotBlank() } ?: "Admin of $cleanDioceseName",
+                        email = actualAdminEmail,
+                        roleId = com.example.orthodoxapp.utils.Constants.ROLE_CHURCH_ADMIN
+                    )
                 )
-                repository.addDioceseWithChurchAndAdmin(
-                    dioceseName = cleanDioceseName,
-                    dioceseLocation = dioceseLocation,
-                    churchName = churchName,
-                    churchLocation = churchLocation,
-                    admin = adminUser
-                )
-                _actionState.value = ActionState.Success
+                if (created.isSuccess) {
+                    val resp = created.getOrThrow()
+                    repository.addDioceseWithChurchAndAdmin(
+                        dioceseName = cleanDioceseName,
+                        dioceseLocation = dioceseLocation,
+                        churchName = churchName,
+                        churchLocation = churchLocation,
+                        admin = resp.user.toUserEntity()
+                    )
+                    _actionState.value = ActionState.Success
+                } else {
+                    _actionState.value = ActionState.Error(created.exceptionOrNull()?.message ?: "Failed to create admin account")
+                }
             } catch (e: Exception) {
                 _actionState.value = ActionState.Error(e.message ?: "Failed to add combined diocese/church")
             }
         }
     }
 
-
     fun addUser(name: String, email: String, roleId: Long, churchId: Long? = null, dioceseId: Long? = null) {
         viewModelScope.launch {
-            val user = User(
-                name = name,
-                email = email,
-                passwordHash = "",
-                churchId = churchId,
-                dioceseId = dioceseId,
-                role = getRoleFromId(roleId).name,
-                roleId = roleId
+            _actionState.value = ActionState.Loading
+            val created = repository.createManagedAccount(
+                com.example.orthodoxapp.data.network.CreateAccountRequest(
+                    name = name.trim(),
+                    email = email.trim().lowercase(),
+                    roleId = roleId,
+                    churchId = churchId,
+                    dioceseId = dioceseId
+                )
             )
-            repository.registerUser(user)
+            if (created.isSuccess) {
+                _actionState.value = ActionState.Success
+            } else {
+                _actionState.value = ActionState.Error(created.exceptionOrNull()?.message ?: "Failed to create user account")
+            }
         }
     }
 
@@ -711,26 +698,26 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
         viewModelScope.launch { repository.rejectChurch(id, currentUser.value?.id ?: 1L) }
     }
 
-    private fun getRoleFromId(id: Long): UserRole = when (id) {
-        1L -> UserRole.SYNOD_ADMIN
-        2L -> UserRole.DIOCESE_ADMIN
-        3L -> UserRole.CHURCH_ADMIN
-        else -> UserRole.MEMBER
-    }
+    private fun getRoleFromId(id: Long): UserRole = SecurityManager.getRoleFromId(id) ?: UserRole.MEMBER
 
     fun addChurchAdmin(churchId: Long, name: String, email: String) {
         viewModelScope.launch {
+            _actionState.value = ActionState.Loading
             try {
-                val actualName = if (name.isBlank()) "Church Admin" else name
-                repository.registerUser(User(
-                    name = actualName,
-                    email = email.trim().lowercase(),
-                    passwordHash = "",
-                    churchId = churchId,
-                    role = "CHURCH_ADMIN",
-                    roleId = 3L
-                ))
-                _actionState.value = ActionState.Success
+                val actualName = if (name.isBlank()) "Church Admin" else name.trim()
+                val created = repository.createManagedAccount(
+                    com.example.orthodoxapp.data.network.CreateAccountRequest(
+                        name = actualName,
+                        email = email.trim().lowercase(),
+                        roleId = com.example.orthodoxapp.utils.Constants.ROLE_CHURCH_ADMIN,
+                        churchId = churchId
+                    )
+                )
+                if (created.isSuccess) {
+                    _actionState.value = ActionState.Success
+                } else {
+                    _actionState.value = ActionState.Error(created.exceptionOrNull()?.message ?: "Failed to assign admin")
+                }
             } catch (e: Exception) {
                 _actionState.value = ActionState.Error("Failed to assign admin: ${e.message}")
             }
