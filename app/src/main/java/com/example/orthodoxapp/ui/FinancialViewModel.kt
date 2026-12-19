@@ -106,31 +106,41 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
         currentLanguage.value = language
     }
 
-    private val _otpState = MutableStateFlow<String?>(null)
-    private val _isOtpVerified = MutableStateFlow(false)
-    val isOtpVerified: StateFlow<Boolean> = _isOtpVerified
+    // Server-issued single-use reset token returned after backend OTP verification
+    private var _serverResetToken: String? = null
 
-    fun sendOtpToEmail(email: String, onComplete: (Boolean) -> Unit) {
+    fun requestPasswordReset(email: String, onComplete: (Boolean) -> Unit) {
         viewModelScope.launch {
+            _serverResetToken = null
             _actionState.value = ActionState.Loading
-            val otp = (100000..999999).random().toString()
-            _otpState.value = otp
-            val success = com.example.orthodoxapp.util.EmailUtility.sendOtpEmail(email, otp)
-            if (success) {
+            val result = repository.requestPasswordReset(email)
+            if (result.isSuccess) {
                 _actionState.value = ActionState.Idle
+                onComplete(true)
             } else {
-                _actionState.value = ActionState.Error("Failed to send email. Check your connection.")
+                _actionState.value = ActionState.Error(
+                    result.exceptionOrNull()?.message ?: "Failed to request password reset."
+                )
+                onComplete(false)
             }
-            onComplete(success)
         }
     }
 
-    fun verifyOtp(inputOtp: String): Boolean {
-        return if (inputOtp == _otpState.value) {
-            _isOtpVerified.value = true
-            true
-        } else {
-            false
+    fun verifyPasswordResetOtp(email: String, inputOtp: String, onComplete: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            _actionState.value = ActionState.Loading
+            val result = repository.verifyPasswordResetOtp(email, inputOtp)
+            if (result.isSuccess) {
+                _serverResetToken = result.getOrThrow()
+                _actionState.value = ActionState.Idle
+                onComplete(true)
+            } else {
+                _serverResetToken = null
+                _actionState.value = ActionState.Error(
+                    result.exceptionOrNull()?.message ?: "Invalid or expired OTP code."
+                )
+                onComplete(false)
+            }
         }
     }
         
@@ -283,23 +293,22 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
         }
     }
 
-    fun resetPassword(email: String, newPasswordRaw: String) {
+    fun confirmPasswordReset(email: String, newPasswordRaw: String) {
         viewModelScope.launch {
-            if (!_isOtpVerified.value) {
-                _actionState.value = ActionState.Error("OTP not verified")
+            val resetToken = _serverResetToken
+            if (resetToken.isNullOrBlank()) {
+                _actionState.value = ActionState.Error("Please verify your OTP code first.")
                 return@launch
             }
             _actionState.value = ActionState.Loading
-            try {
-                val dbUser = repository.getUserByEmail(email.trim().lowercase())
-                if (dbUser != null) {
-                    // Password hashing is exclusively server-side (IPasswordHasher<User> on backend)
-                    _actionState.value = ActionState.Error("Password reset must be completed via the backend API.")
-                } else {
-                    _actionState.value = ActionState.Error("User not found")
-                }
-            } catch (e: Exception) {
-                _actionState.value = ActionState.Error("Failed to reset password: ${e.message}")
+            val result = repository.confirmPasswordReset(email, resetToken, newPasswordRaw)
+            if (result.isSuccess) {
+                _serverResetToken = null
+                _actionState.value = ActionState.Success
+            } else {
+                _actionState.value = ActionState.Error(
+                    result.exceptionOrNull()?.message ?: "Failed to reset password."
+                )
             }
         }
     }

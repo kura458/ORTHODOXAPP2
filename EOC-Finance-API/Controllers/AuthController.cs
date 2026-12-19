@@ -64,4 +64,41 @@ public class AuthController : ControllerBase
 
         return Ok(new { message = "Password set successfully. You may now sign in." });
     }
+
+    [AllowAnonymous]
+    [EnableRateLimiting("login")]
+    [HttpPost("password-reset/request")]
+    public async Task<IActionResult> RequestPasswordReset([FromBody] PasswordResetRequestDto dto, CancellationToken ct = default)
+    {
+        await _authService.RequestPasswordResetAsync(dto.Email, ct);
+        return Ok(new { message = "If an account with that email exists, a verification code has been sent." });
+    }
+
+    [AllowAnonymous]
+    [EnableRateLimiting("login")]
+    [HttpPost("password-reset/verify")]
+    public async Task<IActionResult> VerifyPasswordResetOtp([FromBody] VerifyPasswordResetOtpDto dto, CancellationToken ct = default)
+    {
+        var result = await _authService.VerifyPasswordResetOtpAsync(dto, ct);
+        if (!result.Succeeded)
+        {
+            return BadRequest(new { code = result.ErrorCode, message = result.ErrorMessage });
+        }
+
+        return Ok(result.Response);
+    }
+
+    [AllowAnonymous]
+    [EnableRateLimiting("login")]
+    [HttpPost("password-reset/confirm")]
+    public async Task<IActionResult> ConfirmPasswordReset([FromBody] ConfirmPasswordResetDto dto, CancellationToken ct = default)
+    {
+        var result = await _authService.ConfirmPasswordResetAsync(dto, ct);
+        if (!result.Succeeded)
+        {
+            return BadRequest(new { code = result.ErrorCode, message = result.ErrorMessage });
+        }
+
+        return Ok(new { message = "Password updated successfully. Please sign in with your new password." });
+    }
 }

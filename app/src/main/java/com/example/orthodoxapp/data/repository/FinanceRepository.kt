@@ -65,6 +65,53 @@ class FinanceRepository(
         }
     }
 
+    suspend fun requestPasswordReset(email: String): Result<Unit> {
+        return try {
+            val response = api.requestPasswordReset(
+                com.example.orthodoxapp.data.network.PasswordResetRequestDto(email.trim().lowercase())
+            )
+            if (response.isSuccessful) Result.success(Unit)
+            else Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(response.code())))
+        } catch (e: Exception) {
+            Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(e)))
+        }
+    }
+
+    suspend fun verifyPasswordResetOtp(email: String, otp: String): Result<String> {
+        return try {
+            val response = api.verifyPasswordResetOtp(
+                com.example.orthodoxapp.data.network.VerifyPasswordResetOtpDto(
+                    email = email.trim().lowercase(),
+                    otp = otp.trim()
+                )
+            )
+            val body = response.body()
+            if (response.isSuccessful && body != null && body.resetToken.isNotBlank()) {
+                Result.success(body.resetToken)
+            } else {
+                Result.failure(Exception("Invalid or expired verification code."))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(e)))
+        }
+    }
+
+    suspend fun confirmPasswordReset(email: String, resetToken: String, newPassword: String): Result<Unit> {
+        return try {
+            val response = api.confirmPasswordReset(
+                com.example.orthodoxapp.data.network.ConfirmPasswordResetDto(
+                    email = email.trim().lowercase(),
+                    resetToken = resetToken.trim(),
+                    newPassword = newPassword
+                )
+            )
+            if (response.isSuccessful) Result.success(Unit)
+            else Result.failure(Exception("Unable to reset password. Request a new code and try again."))
+        } catch (e: Exception) {
+            Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(e)))
+        }
+    }
+
     // Flows
     val allDioceses: Flow<List<Diocese>> = dao.getAllDioceses()
     val allChurches: Flow<List<Church>> = dao.getAllChurches()

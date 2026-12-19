@@ -8,6 +8,7 @@ namespace EOC.Finance.API.Data
         public AppDbContext(DbContextOptions<AppDbContext> options) : base(options) { }
 
         public DbSet<User> Users { get; set; }
+        public DbSet<PasswordResetChallenge> PasswordResetChallenges { get; set; }
         public DbSet<Diocese> Dioceses { get; set; }
         public DbSet<Church> Churches { get; set; }
         public DbSet<Income> IncomeRecords { get; set; }
@@ -53,6 +54,9 @@ namespace EOC.Finance.API.Data
                 .HasIndex(c => new { c.ChurchId, c.ClientTransactionId })
                 .IsUnique()
                 .HasFilter("[ClientTransactionId] IS NOT NULL");
+
+            modelBuilder.Entity<PasswordResetChallenge>()
+                .HasIndex(c => new { c.Email, c.IsUsed });
         }
     }
 }
