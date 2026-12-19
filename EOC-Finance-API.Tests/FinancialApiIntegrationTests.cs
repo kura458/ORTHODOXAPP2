@@ -61,7 +61,9 @@ public class TestApiFactory : WebApplicationFactory<Program>
                 ["Jwt:Issuer"] = TestIssuer,
                 ["Jwt:Audience"] = TestAudience,
                 ["RateLimiting:LoginPermitLimit"] = "200",
-                ["PaymentGateway:WebhookSecret"] = "TEST_GATEWAY_WEBHOOK_SECRET_AT_LEAST_32_BYTES!"
+                ["PaymentGateway:WebhookSecret"] = "TEST_GATEWAY_WEBHOOK_SECRET_AT_LEAST_32_BYTES!",
+                ["Backup:EncryptionKey"] = "TEST_BACKUP_AES256_KEY_AT_LEAST_32_BYTES_LONG!",
+                ["Backup:Directory"] = Path.Combine(Path.GetTempPath(), $"eoc_test_backups_{_dbName}")
             });
         });
 
@@ -827,5 +829,64 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
                 .CountAsync();
             Assert.Equal(1, matchingIncomes);
         }
+    }
+
+    [Fact]
+    public async Task BackupAndRestore_EncryptsAllTables_DetectsTampering_AndRecoversSeparateDatabase()
+    {
+        await _factory.SeedAsync();
+        var synod = await CreateAuthenticatedClientAsync("synod@test.local");
+        var treasurerA = await CreateAuthenticatedClientAsync("treasurerA@test.local");
+
+        // 1. Non-SYNOD_ADMIN cannot trigger backup or restore -> 403
+        var forbiddenCreate = await treasurerA.PostAsync("/api/v1/backup/create", null);
+        Assert.Equal(HttpStatusCode.Forbidden, forbiddenCreate.StatusCode);
+
+        // 2. Create encrypted full-database backup -> .eocbak
+        var createResp = await synod.PostAsync("/api/v1/backup/create", null);
+        Assert.Equal(HttpStatusCode.OK, createResp.StatusCode);
+        using var createDoc = JsonDocument.Parse(await createResp.Content.ReadAsStringAsync());
+        var fileName = createDoc.RootElement.GetProperty("fileName").GetString()!;
+        Assert.EndsWith(".eocbak", fileName);
+
+        // Verify file on disk is encrypted (does not expose plaintext emails)
+        var config = _factory.Services.GetRequiredService<IConfiguration>();
+        var backupPath = Path.Combine(config["Backup:Directory"]!, fileName);
+        var rawBackupText = await File.ReadAllTextAsync(backupPath);
+        Assert.DoesNotContain("synod@test.local", rawBackupText);
+        Assert.Contains("CiphertextBase64", rawBackupText);
+
+        // 3. Integrity check succeeds on valid backup, rejects missing/path-traversal
+        var verifyResp = await synod.GetAsync($"/api/v1/backup/verify/{fileName}");
+        Assert.Equal(HttpStatusCode.OK, verifyResp.StatusCode);
+
+        var missingRestore = await synod.PostAsync("/api/v1/backup/restore/EOC_Backup_missing.eocbak", null);
+        Assert.Equal(HttpStatusCode.NotFound, missingRestore.StatusCode);
+
+        // 4. Separate-database recovery test (proves restore actually populates all tables)
+        var targetOptions = new DbContextOptionsBuilder<AppDbContext>()
+            .UseInMemoryDatabase($"RecoveryTargetDb_{Guid.NewGuid()}")
+            .Options;
+        await using (var targetDb = new AppDbContext(targetOptions))
+        {
+            using var scope = _factory.Services.CreateScope();
+            var backupService = scope.ServiceProvider.GetRequiredService<IBackupService>();
+            var restoreResult = await backupService.RestoreToContextAsync(fileName, targetDb);
+            Assert.True(restoreResult.Succeeded, restoreResult.ErrorMessage);
+            Assert.True(restoreResult.RestoredRecords > 0);
+            Assert.True(await targetDb.Users.AnyAsync(u => u.Email == "synod@test.local"));
+            Assert.True(await targetDb.Churches.AnyAsync(c => c.Id == 10));
+            Assert.True(await targetDb.Dioceses.AnyAsync(d => d.Id == 1));
+        }
+
+        // 5. Tampering with encrypted backup causes verify & restore to fail (never falsely reports true)
+        var tamperedText = rawBackupText.Replace("\"FormatVersion\": 1", "\"FormatVersion\": 2");
+        await File.WriteAllTextAsync(backupPath, tamperedText);
+
+        var tamperedVerify = await synod.GetAsync($"/api/v1/backup/verify/{fileName}");
+        Assert.Equal(HttpStatusCode.BadRequest, tamperedVerify.StatusCode);
+
+        var tamperedRestore = await synod.PostAsync($"/api/v1/backup/restore/{fileName}", null);
+        Assert.Equal(HttpStatusCode.BadRequest, tamperedRestore.StatusCode);
     }
 }
