@@ -1,4 +1,4 @@
-﻿package com.example.orthodoxapp.ui
+package com.example.orthodoxapp.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -235,7 +235,7 @@ fun GlobalPaymentScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
-                    Icon(Icons.Default.HourglassTop, contentDescription = null, tint = OrthodoxGold, modifier = Modifier.size(56.dp))
+                    Icon(Icons.Default.Security, contentDescription = null, tint = OrthodoxGold, modifier = Modifier.size(56.dp))
                     Spacer(Modifier.height(20.dp))
                     Text("Awaiting Gateway Confirmation", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
                     Spacer(Modifier.height(8.dp))
@@ -541,6 +541,7 @@ fun GlobalPaymentScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
 
                 // Remove the old button from here as it's now in the bottomBar
             }
+        }
         }
     }
 }
