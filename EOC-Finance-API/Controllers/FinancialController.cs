@@ -27,6 +27,7 @@ public class FinancialController : ControllerBase
     // --- INCOME ENDPOINTS ---
 
     [HttpGet("income")]
+    [Authorize(Roles = AppRoles.FinancialReadRoles)]
     public async Task<IActionResult> GetIncome(
         [FromQuery] string? status = null,
         [FromQuery] string? category = null,
@@ -167,6 +168,7 @@ public class FinancialController : ControllerBase
     // --- EXPENSE ENDPOINTS ---
 
     [HttpGet("expenses")]
+    [Authorize(Roles = AppRoles.FinancialReadRoles)]
     public async Task<IActionResult> GetExpenses(
         [FromQuery] string? status = null,
         [FromQuery] string? category = null,
@@ -307,6 +309,7 @@ public class FinancialController : ControllerBase
     // --- APPROVED DASHBOARD TOTALS ---
 
     [HttpGet("totals")]
+    [Authorize(Roles = AppRoles.FinancialReadRoles)]
     public async Task<IActionResult> GetApprovedTotals([FromQuery] string currency = "ETB", CancellationToken ct = default)
     {
         var scopedChurchIds = await _scopeService.GetScopedChurchIdsAsync(User, ct);
@@ -342,6 +345,7 @@ public class FinancialController : ControllerBase
     // --- MEMBER CONTRIBUTION ENDPOINTS (FR-009) ---
 
     [HttpGet("contributions")]
+    [Authorize(Roles = AppRoles.ContributionReadRoles)]
     public async Task<IActionResult> GetContributions(
         [FromQuery] string? status = null,
         [FromQuery] long? memberId = null,
@@ -378,6 +382,39 @@ public class FinancialController : ControllerBase
             .ToListAsync(ct);
 
         return Ok(list);
+    }
+
+    [HttpGet("contributions/summary")]
+    [Authorize(Roles = AppRoles.ContributionReadRoles)]
+    public async Task<IActionResult> GetContributionSummary([FromQuery] string currency = "ETB", CancellationToken ct = default)
+    {
+        var scope = _scopeService.GetUserScope(User);
+        if (scope == null) return Unauthorized();
+
+        var scopedChurchIds = await _scopeService.GetScopedChurchIdsAsync(User, ct);
+        var normalizedCurrency = NormalizeCurrency(currency);
+
+        var query = _context.MemberContributions.AsNoTracking()
+            .Where(c => c.Status == TransactionStatuses.Approved && c.Currency == normalizedCurrency);
+
+        if (scopedChurchIds != null)
+        {
+            if (scopedChurchIds.Count == 0)
+            {
+                return Ok(new { currency = normalizedCurrency, approvedContributions = 0m, count = 0 });
+            }
+            query = query.Where(c => scopedChurchIds.Contains(c.ChurchId));
+        }
+
+        if (scope.Role == AppRoles.Member)
+        {
+            query = query.Where(c => c.MemberId == scope.UserId);
+        }
+
+        var approvedContributions = await query.SumAsync(c => (decimal?)c.Amount, ct) ?? 0m;
+        var count = await query.CountAsync(ct);
+
+        return Ok(new { currency = normalizedCurrency, approvedContributions, count });
     }
 
     [HttpPost("contributions")]

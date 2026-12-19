@@ -985,4 +985,90 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
         });
         Assert.Equal(HttpStatusCode.Conflict, dupRefResp.StatusCode);
     }
+
+    [Fact]
+    public async Task MemberRole_CannotReadChurchIncomeExpensesOrTotals_AndOnlySeesOwnContributions()
+    {
+        await _factory.SeedAsync();
+        var synod = await CreateAuthenticatedClientAsync("synod@test.local");
+        var treasurerA = await CreateAuthenticatedClientAsync("treasurerA@test.local");
+        var approverA = await CreateAuthenticatedClientAsync("approverA@test.local");
+        var auditorA = await CreateAuthenticatedClientAsync("auditorA@test.local");
+
+        long member1Id;
+        long member2Id;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher<User>>();
+
+            var m1 = await db.Users.FirstOrDefaultAsync(u => u.Email == "member1@test.local");
+            if (m1 == null)
+            {
+                m1 = new User { Name = "Member One", Email = "member1@test.local", RoleId = 7, ChurchId = 10, DioceseId = 1, IsActive = true };
+                m1.PasswordHash = hasher.HashPassword(m1, "Pass@123!");
+                db.Users.Add(m1);
+            }
+            var m2 = await db.Users.FirstOrDefaultAsync(u => u.Email == "member2@test.local");
+            if (m2 == null)
+            {
+                m2 = new User { Name = "Member Two", Email = "member2@test.local", RoleId = 7, ChurchId = 10, DioceseId = 1, IsActive = true };
+                m2.PasswordHash = hasher.HashPassword(m2, "Pass@123!");
+                db.Users.Add(m2);
+            }
+            await db.SaveChangesAsync();
+            member1Id = m1.Id;
+            member2Id = m2.Id;
+        }
+
+        // Record & approve one contribution for each member in Church 10
+        var c1Resp = await treasurerA.PostAsJsonAsync("/api/v1/financial/contributions", new
+        {
+            churchId = 10,
+            memberId = member1Id,
+            amount = 300m,
+            currency = "ETB",
+            category = "Tithe",
+            status = "SUBMITTED"
+        });
+        c1Resp.EnsureSuccessStatusCode();
+        var c1 = await c1Resp.Content.ReadFromJsonAsync<MemberContribution>();
+        (await approverA.PostAsync($"/api/v1/financial/contributions/{c1!.Id}/approve", null)).EnsureSuccessStatusCode();
+
+        var c2Resp = await treasurerA.PostAsJsonAsync("/api/v1/financial/contributions", new
+        {
+            churchId = 10,
+            memberId = member2Id,
+            amount = 900m,
+            currency = "ETB",
+            category = "Tithe",
+            status = "SUBMITTED"
+        });
+        c2Resp.EnsureSuccessStatusCode();
+        var c2 = await c2Resp.Content.ReadFromJsonAsync<MemberContribution>();
+        (await approverA.PostAsync($"/api/v1/financial/contributions/{c2!.Id}/approve", null)).EnsureSuccessStatusCode();
+
+        var member1Client = await CreateAuthenticatedClientAsync("member1@test.local");
+
+        // 1. MEMBER cannot read church-wide income, expenses, or totals -> 403 Forbidden
+        Assert.Equal(HttpStatusCode.Forbidden, (await member1Client.GetAsync("/api/v1/financial/income")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await member1Client.GetAsync("/api/v1/financial/expenses")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await member1Client.GetAsync("/api/v1/financial/totals")).StatusCode);
+
+        // 2. MEMBER can read only their own contributions and own contribution summary
+        var ownList = await member1Client.GetFromJsonAsync<List<MemberContribution>>($"/api/v1/financial/contributions?memberId={member2Id}");
+        Assert.NotNull(ownList);
+        Assert.All(ownList!, c => Assert.Equal(member1Id, c.MemberId));
+        Assert.DoesNotContain(ownList!, c => c.MemberId == member2Id);
+
+        var summaryResp = await member1Client.GetAsync("/api/v1/financial/contributions/summary?currency=ETB");
+        Assert.Equal(HttpStatusCode.OK, summaryResp.StatusCode);
+        using var summaryDoc = JsonDocument.Parse(await summaryResp.Content.ReadAsStringAsync());
+        Assert.Equal(300m, summaryDoc.RootElement.GetProperty("approvedContributions").GetDecimal());
+
+        // 3. Financial staff (Treasurer & Auditor) still have scoped read access
+        Assert.Equal(HttpStatusCode.OK, (await treasurerA.GetAsync("/api/v1/financial/income")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await auditorA.GetAsync("/api/v1/financial/expenses")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await synod.GetAsync("/api/v1/financial/totals")).StatusCode);
+    }
 }
