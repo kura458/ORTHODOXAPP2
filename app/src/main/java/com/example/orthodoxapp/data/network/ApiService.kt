@@ -54,7 +54,32 @@ interface ApiService {
 
 // Data Classes for Network Transfer
 data class LoginRequest(val email: String, val password: String)
-data class AuthResponse(val token: String, val user: User)
+data class UserDto(
+    val id: Long,
+    val name: String = "",
+    val email: String = "",
+    val phone: String? = null,
+    val isActive: Boolean = true,
+    val roleId: Long = 7L,
+    val roleName: String = "MEMBER",
+    val churchId: Long? = null,
+    val churchName: String? = null,
+    val dioceseId: Long? = null,
+    val dioceseName: String? = null
+) {
+    fun toUserEntity(): User = User(
+        id = id,
+        name = name,
+        email = email,
+        passwordHash = "", // Never store server passwords or hashes locally
+        roleId = roleId,
+        churchId = churchId,
+        dioceseId = dioceseId,
+        role = roleName.ifBlank { "MEMBER" },
+        status = if (isActive) "ACTIVE" else "INACTIVE"
+    )
+}
+data class AuthResponse(val token: String, val user: UserDto)
 data class FinancialSummary(val totalIncome: Double, val totalExpense: Double, val balance: Double)
 
 // Payment Data Classes
