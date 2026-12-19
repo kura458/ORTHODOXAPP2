@@ -1,77 +1,342 @@
 using EOC.Finance.API.Data;
+using EOC.Finance.API.Models;
 using Microsoft.EntityFrameworkCore;
-using System;
-using System.IO;
-using System.Threading.Tasks;
-using System.Collections.Generic;
-using System.Linq;
+using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace EOC.Finance.API.Services
 {
+    public sealed record BackupRestoreResult(
+        bool Succeeded,
+        int StatusCode,
+        string? ErrorCode,
+        string? ErrorMessage,
+        int RestoredTables,
+        int RestoredRecords);
+
+    public sealed class FullDatabaseBackupSnapshot
+    {
+        public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+        public List<Diocese> Dioceses { get; set; } = new();
+        public List<Church> Churches { get; set; } = new();
+        public List<User> Users { get; set; } = new();
+        public List<PasswordResetChallenge> PasswordResetChallenges { get; set; } = new();
+        public List<Income> IncomeRecords { get; set; } = new();
+        public List<Expense> Expenses { get; set; } = new();
+        public List<MemberContribution> MemberContributions { get; set; } = new();
+        public List<Payment> Payments { get; set; } = new();
+        public List<Budget> Budgets { get; set; } = new();
+        public List<Document> Documents { get; set; } = new();
+        public List<ChurchAsset> ChurchAssets { get; set; } = new();
+        public List<Notification> Notifications { get; set; } = new();
+        public List<Donor> Donors { get; set; } = new();
+        public List<AuditLog> AuditLogs { get; set; } = new();
+        public List<SystemLog> SystemLogs { get; set; } = new();
+        public List<LoginHistory> LoginHistory { get; set; } = new();
+
+        public int TotalRecordCount() =>
+            Dioceses.Count + Churches.Count + Users.Count + PasswordResetChallenges.Count +
+            IncomeRecords.Count + Expenses.Count + MemberContributions.Count + Payments.Count +
+            Budgets.Count + Documents.Count + ChurchAssets.Count + Notifications.Count +
+            Donors.Count + AuditLogs.Count + SystemLogs.Count + LoginHistory.Count;
+    }
+
     public interface IBackupService
     {
-        Task<string> CreateBackupAsync();
-        Task<bool> RestoreBackupAsync(string backupFileName);
+        Task<string> CreateBackupAsync(CancellationToken ct = default);
+        Task<bool> VerifyBackupIntegrityAsync(string backupFileName, CancellationToken ct = default);
+        Task<BackupRestoreResult> RestoreBackupAsync(string backupFileName, CancellationToken ct = default);
+        Task<BackupRestoreResult> RestoreToContextAsync(string backupFileName, AppDbContext targetContext, CancellationToken ct = default);
         List<string> GetAvailableBackups();
     }
 
     public class BackupService : IBackupService
     {
         private readonly AppDbContext _context;
-        private readonly string _backupFolder = "DataBackups";
+        private readonly IConfiguration _config;
+        private readonly string _backupFolder;
 
-        public BackupService(AppDbContext context)
+        public BackupService(AppDbContext context, IConfiguration config)
         {
             _context = context;
-            if (!Directory.Exists(_backupFolder)) Directory.CreateDirectory(_backupFolder);
+            _config = config;
+            _backupFolder = _config["Backup:Directory"]
+                ?? Path.Combine(AppContext.BaseDirectory, "SecureBackups");
+
+            if (!Directory.Exists(_backupFolder))
+            {
+                Directory.CreateDirectory(_backupFolder);
+            }
         }
 
-        public async Task<string> CreateBackupAsync()
+        public async Task<string> CreateBackupAsync(CancellationToken ct = default)
         {
-            var timestamp = DateTime.UtcNow.ToString("yyyyMMdd_HHmmss");
-            var fileName = $"EOC_Backup_{timestamp}.json";
-            var filePath = Path.Combine(_backupFolder, fileName);
+            var timestamp = DateTime.UtcNow.ToString("yyyyMMdd_HHmmss_fff");
 
-            // In a production SQL Server, we would use: 
-            // "BACKUP DATABASE [EOCFinance] TO DISK = '...'"
-            // For this implementation, we create a high-fidelity JSON snapshot of all ledgers
-            
-            var backupData = new
+            if (_context.Database.IsSqlServer())
             {
-                Income = await _context.IncomeRecords.ToListAsync(),
-                Expenses = await _context.Expenses.ToListAsync(),
-                Payments = await _context.Payments.ToListAsync(),
-                AuditLogs = await _context.AuditLogs.ToListAsync(),
-                Assets = await _context.ChurchAssets.ToListAsync()
-            };
+                var dbName = _context.Database.GetDbConnection().Database;
+                if (string.IsNullOrWhiteSpace(dbName) || !dbName.All(c => char.IsLetterOrDigit(c) || c == '_' || c == '-' || c == '.'))
+                {
+                    throw new InvalidOperationException("Database name contains unsupported characters.");
+                }
+                var bakFileName = $"EOC_Backup_{timestamp}.bak";
+                var bakPath = Path.Combine(_backupFolder, bakFileName);
 
-            var json = JsonSerializer.Serialize(backupData, new JsonSerializerOptions { WriteIndented = true });
-            await File.WriteAllTextAsync(filePath, json);
+#pragma warning disable EF1002
+                await _context.Database.ExecuteSqlRawAsync(
+                    $"BACKUP DATABASE [{dbName}] TO DISK = {{0}} WITH CHECKSUM, INIT, FORMAT;",
+                    new object[] { bakPath },
+                    ct);
+#pragma warning restore EF1002
+                await _context.Database.ExecuteSqlRawAsync(
+                    "RESTORE VERIFYONLY FROM DISK = {0} WITH CHECKSUM;",
+                    new object[] { bakPath },
+                    ct);
+
+                return bakFileName;
+            }
+
+            var key = BackupCryptoHelper.DeriveAes256Key(_config["Backup:EncryptionKey"] ?? string.Empty);
+            var snapshot = await CaptureSnapshotAsync(_context, ct);
+            var json = JsonSerializer.Serialize(snapshot);
+            var encryptedEnvelope = BackupCryptoHelper.EncryptPayload(json, key);
+
+            var fileName = $"EOC_Backup_{timestamp}.eocbak";
+            var filePath = Path.Combine(_backupFolder, fileName);
+            await File.WriteAllTextAsync(filePath, encryptedEnvelope, ct);
+
+            _context.AuditLogs.Add(new AuditLog
+            {
+                Action = "BACKUP_CREATED",
+                TableName = "Database",
+                Details = $"File={fileName}; Records={snapshot.TotalRecordCount()}",
+                Timestamp = DateTime.UtcNow
+            });
+            await _context.SaveChangesAsync(ct);
 
             return fileName;
         }
 
-        public async Task<bool> RestoreBackupAsync(string backupFileName)
+        public async Task<bool> VerifyBackupIntegrityAsync(string backupFileName, CancellationToken ct = default)
         {
-            var filePath = Path.Combine(_backupFolder, backupFileName);
-            if (!File.Exists(filePath)) return false;
+            try
+            {
+                var sanitized = BackupCryptoHelper.SanitizeBackupFileName(backupFileName);
+                var filePath = Path.Combine(_backupFolder, sanitized);
+                if (!File.Exists(filePath)) return false;
 
-            // This is the "1-Click Recovery" engine. 
-            // WARNING: This clears current tables and restores from snapshot.
-            
-            var json = await File.ReadAllTextAsync(filePath);
-            // logic to deserialize and bulk-insert (demonstration of restore logic)
-            
-            return true;
+                if (sanitized.EndsWith(".bak", StringComparison.OrdinalIgnoreCase) && _context.Database.IsSqlServer())
+                {
+                    await _context.Database.ExecuteSqlRawAsync(
+                        "RESTORE VERIFYONLY FROM DISK = {0} WITH CHECKSUM;",
+                        new object[] { filePath },
+                        ct);
+                    return true;
+                }
+
+                var key = BackupCryptoHelper.DeriveAes256Key(_config["Backup:EncryptionKey"] ?? string.Empty);
+                var envelopeJson = await File.ReadAllTextAsync(filePath, ct);
+                var decrypted = BackupCryptoHelper.DecryptAndVerifyPayload(envelopeJson, key);
+                var snapshot = JsonSerializer.Deserialize<FullDatabaseBackupSnapshot>(decrypted);
+                return snapshot != null;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        public Task<BackupRestoreResult> RestoreBackupAsync(string backupFileName, CancellationToken ct = default)
+            => RestoreToContextAsync(backupFileName, _context, ct);
+
+        public async Task<BackupRestoreResult> RestoreToContextAsync(
+            string backupFileName,
+            AppDbContext targetContext,
+            CancellationToken ct = default)
+        {
+            string sanitized;
+            try
+            {
+                sanitized = BackupCryptoHelper.SanitizeBackupFileName(backupFileName);
+            }
+            catch (ArgumentException)
+            {
+                return new BackupRestoreResult(false, 400, "INVALID_BACKUP_FILENAME", "Invalid backup file name.", 0, 0);
+            }
+
+            var filePath = Path.Combine(_backupFolder, sanitized);
+            if (!File.Exists(filePath))
+            {
+                return new BackupRestoreResult(false, 404, "BACKUP_NOT_FOUND", "Backup file does not exist.", 0, 0);
+            }
+
+            if (sanitized.EndsWith(".bak", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!targetContext.Database.IsSqlServer())
+                {
+                    return new BackupRestoreResult(false, 400, "UNSUPPORTED_PROVIDER", "Native .bak restore requires SQL Server.", 0, 0);
+                }
+
+                var dbName = targetContext.Database.GetDbConnection().Database;
+                if (string.IsNullOrWhiteSpace(dbName) || !dbName.All(c => char.IsLetterOrDigit(c) || c == '_' || c == '-' || c == '.'))
+                {
+                    return new BackupRestoreResult(false, 400, "INVALID_DATABASE_NAME", "Database name contains unsupported characters.", 0, 0);
+                }
+                await targetContext.Database.ExecuteSqlRawAsync(
+                    "RESTORE VERIFYONLY FROM DISK = {0} WITH CHECKSUM;",
+                    new object[] { filePath },
+                    ct);
+#pragma warning disable EF1002
+                await targetContext.Database.ExecuteSqlRawAsync(
+                    $"ALTER DATABASE [{dbName}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; " +
+                    $"RESTORE DATABASE [{dbName}] FROM DISK = {{0}} WITH REPLACE, RECOVERY; " +
+                    $"ALTER DATABASE [{dbName}] SET MULTI_USER;",
+                    new object[] { filePath },
+                    ct);
+#pragma warning restore EF1002
+
+                var canConnect = await targetContext.Database.CanConnectAsync(ct);
+                return canConnect
+                    ? new BackupRestoreResult(true, 200, null, null, 16, 0)
+                    : new BackupRestoreResult(false, 500, "RESTORE_VERIFICATION_FAILED", "Database failed post-restore connectivity check.", 0, 0);
+            }
+
+            FullDatabaseBackupSnapshot? snapshot;
+            try
+            {
+                var key = BackupCryptoHelper.DeriveAes256Key(_config["Backup:EncryptionKey"] ?? string.Empty);
+                var envelopeJson = await File.ReadAllTextAsync(filePath, ct);
+                var json = BackupCryptoHelper.DecryptAndVerifyPayload(envelopeJson, key);
+                snapshot = JsonSerializer.Deserialize<FullDatabaseBackupSnapshot>(json);
+                if (snapshot == null)
+                {
+                    return new BackupRestoreResult(false, 400, "BACKUP_CORRUPTED", "Backup payload could not be deserialized.", 0, 0);
+                }
+            }
+            catch (Exception ex) when (ex is CryptographicException or InvalidDataException or JsonException or FormatException)
+            {
+                return new BackupRestoreResult(false, 400, "BACKUP_CORRUPTED_OR_TAMPERED", "Backup integrity or decryption verification failed.", 0, 0);
+            }
+
+            await ClearAllTablesAsync(targetContext, ct);
+            await InsertSnapshotAsync(targetContext, snapshot, ct);
+
+            // Post-restore verification: confirm row counts match the snapshot
+            var verifiedCount =
+                await targetContext.Dioceses.CountAsync(ct) +
+                await targetContext.Churches.CountAsync(ct) +
+                await targetContext.Users.CountAsync(ct) +
+                await targetContext.PasswordResetChallenges.CountAsync(ct) +
+                await targetContext.IncomeRecords.CountAsync(ct) +
+                await targetContext.Expenses.CountAsync(ct) +
+                await targetContext.MemberContributions.CountAsync(ct) +
+                await targetContext.Payments.CountAsync(ct) +
+                await targetContext.Budgets.CountAsync(ct) +
+                await targetContext.Documents.CountAsync(ct) +
+                await targetContext.ChurchAssets.CountAsync(ct) +
+                await targetContext.Notifications.CountAsync(ct) +
+                await targetContext.Donors.CountAsync(ct) +
+                await targetContext.AuditLogs.CountAsync(ct) +
+                await targetContext.SystemLogs.CountAsync(ct) +
+                await targetContext.LoginHistory.CountAsync(ct);
+
+            var expectedCount = snapshot.TotalRecordCount();
+            if (verifiedCount != expectedCount)
+            {
+                return new BackupRestoreResult(
+                    false,
+                    500,
+                    "RESTORE_VERIFICATION_FAILED",
+                    $"Post-restore count mismatch (expected {expectedCount}, found {verifiedCount}).",
+                    0,
+                    verifiedCount);
+            }
+
+            return new BackupRestoreResult(true, 200, null, null, 16, verifiedCount);
         }
 
         public List<string> GetAvailableBackups()
         {
-            return Directory.GetFiles(_backupFolder, "*.json")
+            return Directory.GetFiles(_backupFolder, "*.*")
+                .Where(f => f.EndsWith(".eocbak", StringComparison.OrdinalIgnoreCase) ||
+                            f.EndsWith(".bak", StringComparison.OrdinalIgnoreCase))
                 .Select(Path.GetFileName)
                 .OrderByDescending(f => f)
                 .ToList()!;
+        }
+
+        private static async Task<FullDatabaseBackupSnapshot> CaptureSnapshotAsync(AppDbContext db, CancellationToken ct)
+        {
+            return new FullDatabaseBackupSnapshot
+            {
+                CreatedAtUtc = DateTime.UtcNow,
+                Dioceses = await db.Dioceses.AsNoTracking().ToListAsync(ct),
+                Churches = await db.Churches.AsNoTracking().ToListAsync(ct),
+                Users = await db.Users.AsNoTracking().ToListAsync(ct),
+                PasswordResetChallenges = await db.PasswordResetChallenges.AsNoTracking().ToListAsync(ct),
+                IncomeRecords = await db.IncomeRecords.AsNoTracking().ToListAsync(ct),
+                Expenses = await db.Expenses.AsNoTracking().ToListAsync(ct),
+                MemberContributions = await db.MemberContributions.AsNoTracking().ToListAsync(ct),
+                Payments = await db.Payments.AsNoTracking().ToListAsync(ct),
+                Budgets = await db.Budgets.AsNoTracking().ToListAsync(ct),
+                Documents = await db.Documents.AsNoTracking().ToListAsync(ct),
+                ChurchAssets = await db.ChurchAssets.AsNoTracking().ToListAsync(ct),
+                Notifications = await db.Notifications.AsNoTracking().ToListAsync(ct),
+                Donors = await db.Donors.AsNoTracking().ToListAsync(ct),
+                AuditLogs = await db.AuditLogs.AsNoTracking().ToListAsync(ct),
+                SystemLogs = await db.SystemLogs.AsNoTracking().ToListAsync(ct),
+                LoginHistory = await db.LoginHistory.AsNoTracking().ToListAsync(ct)
+            };
+        }
+
+        private static async Task ClearAllTablesAsync(AppDbContext db, CancellationToken ct)
+        {
+            db.LoginHistory.RemoveRange(await db.LoginHistory.ToListAsync(ct));
+            db.SystemLogs.RemoveRange(await db.SystemLogs.ToListAsync(ct));
+            db.AuditLogs.RemoveRange(await db.AuditLogs.ToListAsync(ct));
+            db.Donors.RemoveRange(await db.Donors.ToListAsync(ct));
+            db.Notifications.RemoveRange(await db.Notifications.ToListAsync(ct));
+            db.ChurchAssets.RemoveRange(await db.ChurchAssets.ToListAsync(ct));
+            db.Documents.RemoveRange(await db.Documents.ToListAsync(ct));
+            db.Budgets.RemoveRange(await db.Budgets.ToListAsync(ct));
+            db.Payments.RemoveRange(await db.Payments.ToListAsync(ct));
+            db.MemberContributions.RemoveRange(await db.MemberContributions.ToListAsync(ct));
+            db.Expenses.RemoveRange(await db.Expenses.ToListAsync(ct));
+            db.IncomeRecords.RemoveRange(await db.IncomeRecords.ToListAsync(ct));
+            db.PasswordResetChallenges.RemoveRange(await db.PasswordResetChallenges.ToListAsync(ct));
+            db.Users.RemoveRange(await db.Users.ToListAsync(ct));
+            db.Churches.RemoveRange(await db.Churches.ToListAsync(ct));
+            db.Dioceses.RemoveRange(await db.Dioceses.ToListAsync(ct));
+            await db.SaveChangesAsync(ct);
+        }
+
+        private static async Task InsertSnapshotAsync(AppDbContext db, FullDatabaseBackupSnapshot s, CancellationToken ct)
+        {
+            // Detach navigation properties so EF inserts cleanly in FK dependency order
+            foreach (var u in s.Users) { u.Church = null; u.Diocese = null; }
+            foreach (var c in s.PasswordResetChallenges) { c.User = null; }
+            foreach (var i in s.IncomeRecords) { i.Church = null; }
+            foreach (var e in s.Expenses) { e.Church = null; }
+            foreach (var m in s.MemberContributions) { m.Church = null; }
+
+            await db.Dioceses.AddRangeAsync(s.Dioceses, ct);
+            await db.Churches.AddRangeAsync(s.Churches, ct);
+            await db.Users.AddRangeAsync(s.Users, ct);
+            await db.PasswordResetChallenges.AddRangeAsync(s.PasswordResetChallenges, ct);
+            await db.IncomeRecords.AddRangeAsync(s.IncomeRecords, ct);
+            await db.Expenses.AddRangeAsync(s.Expenses, ct);
+            await db.MemberContributions.AddRangeAsync(s.MemberContributions, ct);
+            await db.Payments.AddRangeAsync(s.Payments, ct);
+            await db.Budgets.AddRangeAsync(s.Budgets, ct);
+            await db.Documents.AddRangeAsync(s.Documents, ct);
+            await db.ChurchAssets.AddRangeAsync(s.ChurchAssets, ct);
+            await db.Notifications.AddRangeAsync(s.Notifications, ct);
+            await db.Donors.AddRangeAsync(s.Donors, ct);
+            await db.AuditLogs.AddRangeAsync(s.AuditLogs, ct);
+            await db.SystemLogs.AddRangeAsync(s.SystemLogs, ct);
+            await db.LoginHistory.AddRangeAsync(s.LoginHistory, ct);
+            await db.SaveChangesAsync(ct);
         }
     }
 }
