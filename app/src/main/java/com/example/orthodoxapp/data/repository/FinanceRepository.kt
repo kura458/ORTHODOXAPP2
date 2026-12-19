@@ -25,18 +25,24 @@ class FinanceRepository(
     // Auth Methods
     suspend fun login(email: String, passwordRaw: String): Result<AuthResponse> {
         return try {
-            val response = api.login(LoginRequest(email, passwordRaw))
+            val response = api.login(LoginRequest(email.trim().lowercase(), passwordRaw))
             if (response.isSuccessful) {
-                response.body()?.let { 
-                    SecurityManager.authenticate(it.user, it.token)
-                    Result.success(it) 
-                } ?: Result.failure(Exception("Empty response body"))
+                val body = response.body()
+                if (body == null || body.token.isBlank()) {
+                    Result.failure(Exception("Authentication response was missing a valid token."))
+                } else {
+                    val userEntity = body.user.toUserEntity()
+                    SecurityManager.authenticate(userEntity, body.token)
+                    runCatching { dao.insertUser(userEntity) }
+                    Result.success(body)
+                }
             } else {
-                Result.failure(Exception("Login failed: ${response.code()}"))
+                val message = com.example.orthodoxapp.util.ErrorHandler.toUserMessage(response.code())
+                Result.failure(Exception(message))
             }
         } catch (e: Exception) {
-            com.example.orthodoxapp.util.ErrorHandler.logError(null, "LOGIN_ATTEMPT", e, email)
-            Result.failure(e)
+            runCatching { com.example.orthodoxapp.util.ErrorHandler.logError(null, "LOGIN_ATTEMPT", e, email) }
+            Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(e)))
         }
     }
 
@@ -363,38 +369,7 @@ class FinanceRepository(
         val dioceses = listOf("Addis Ababa", "Amhara", "Oromia", "Tigray", "Somali", "Afar", "Sidama", "Harar")
         dioceses.forEach { name -> dao.insertDiocese(Diocese(name = name)) }
         dao.insertChurch(Church(name = "St. George Cathedral", location = "Addis Ababa", dioceseId = 1L))
-        dao.insertUser(User(id = 1, name = "Synod Admin", email = "superadmin@church.com", roleId = 1L, passwordHash = com.example.orthodoxapp.security.PasswordHasher.hashPassword("Super@123")))
-        
-        // Seed default member and contributions for testing Contribution Certificates
-        dao.insertUser(User(id = 5, name = "Tewodros Kassahun", email = "member@church.com", roleId = 6L, churchId = 1L, role = "MEMBER", passwordHash = com.example.orthodoxapp.security.PasswordHasher.hashPassword("Member@123")))
-        
-        dao.insertIncome(Income(
-            churchId = 1L,
-            accountId = 1L,
-            amount = 5000.0,
-            source = "Parish Tithe",
-            status = "APPROVED",
-            createdBy = 5L,
-            approvedBy = 1L,
-            category = "Tithe",
-            description = "Annual tithe contribution for St. George Parish Development",
-            paymentMethod = "Bank Transfer",
-            referenceNumber = "TXN987654"
-        ))
-        dao.insertIncome(Income(
-            churchId = 1L,
-            accountId = 1L,
-            amount = 2500.0,
-            source = "Monthly Pledge",
-            status = "APPROVED",
-            createdBy = 5L,
-            approvedBy = 1L,
-            category = "Donation",
-            description = "Monthly building fund contribution",
-            paymentMethod = "Cash",
-            referenceNumber = "TXN987655"
-        ))
-
+        // Do not seed hardcoded user credentials or mock passwords into the client APK.
         dao.insertAccount(Account(name = "Main Fund", churchId = 1L, balance = 100000.0))
         
         // Seed some initial clergy

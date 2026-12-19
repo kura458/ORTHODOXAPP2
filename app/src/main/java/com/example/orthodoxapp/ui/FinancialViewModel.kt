@@ -225,74 +225,30 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
 
     fun login(email: String, passwordRaw: String) {
         viewModelScope.launch {
-            _loginState.value = LoginState.Loading
             val normalizedEmail = email.trim().lowercase()
             val trimmedPassword = passwordRaw.trim()
 
-            val emailCheck = normalizedEmail.replace(" ", "")
-            val passCheck = trimmedPassword.lowercase().replace("@", "")
-            
-            val fallbackRole = when {
-                emailCheck == "superadmin@church.com" && passCheck == "super123" -> "synod_admin"
-                emailCheck == "diocese@church.com" && passCheck == "diocese123" -> "diocese_admin"
-                emailCheck == "church@church.com" && passCheck == "church123" -> "church_admin"
-                else -> null
-            }
-
-            if (fallbackRole != null) {
-                val roleId = when(fallbackRole) {
-                    "synod_admin" -> 1L
-                    "diocese_admin" -> 2L
-                    "church_admin" -> 3L
-                    else -> 6L
-                }
-
-                val seededUser = try { repository.getUserByEmail(normalizedEmail) } catch (_: Exception) { null }
-                val user = seededUser ?: User(
-                    name = (when(fallbackRole) {
-                        "synod_admin" -> "Synod Admin"
-                        "diocese_admin" -> "Diocese Admin"
-                        "church_admin" -> "Church Administrator"
-                        else -> "Member"
-                    }),
-                    email = normalizedEmail,
-                    passwordHash = PasswordHasher.hashPassword(trimmedPassword),
-                    roleId = roleId,
-                    dioceseId = if (roleId == 2L) 1L else null,
-                    churchId = if (roleId in 3L..4L) 1L else null,
-                    role = fallbackRole.uppercase()
-                )
-
-                try { repository.registerUser(user) } catch (_: Exception) {}
-                loginWithUser(user)
+            if (normalizedEmail.isBlank() || trimmedPassword.isBlank()) {
+                _loginState.value = LoginState.Error("Email and password are required.")
                 return@launch
             }
 
-            try {
-                val dbUser = repository.getUserByEmail(normalizedEmail)
-                if (dbUser != null) {
-                    val hashedInput = PasswordHasher.hashPassword(trimmedPassword)
-                    if (dbUser.passwordHash == hashedInput) {
-                        loginWithUser(dbUser)
-                        return@launch
-                    } else {
-                        _loginState.value = LoginState.Error("Incorrect password for $normalizedEmail")
-                        return@launch
-                    }
-                }
-            } catch (e: Exception) {
-                com.example.orthodoxapp.util.ErrorHandler.logError(null, "LOCAL_LOGIN", e, normalizedEmail)
-            }
-
+            _loginState.value = LoginState.Loading
             try {
                 val result = repository.login(normalizedEmail, trimmedPassword)
                 if (result.isSuccess) {
-                    loginWithUser(result.getOrThrow().user)
+                    val auth = result.getOrThrow()
+                    if (auth.token.isBlank()) {
+                        _loginState.value = LoginState.Error("Authentication failed: invalid server token.")
+                        return@launch
+                    }
+                    loginWithSession(auth.user.toUserEntity(), auth.token)
                 } else {
-                    _loginState.value = LoginState.Error("Account ($normalizedEmail) not found. Please register first.")
+                    val message = result.exceptionOrNull()?.message ?: "Invalid email or password."
+                    _loginState.value = LoginState.Error(message)
                 }
             } catch (e: Exception) {
-                _loginState.value = LoginState.Error("Connection error: ${e.message}")
+                _loginState.value = LoginState.Error(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(e))
             }
         }
     }
@@ -363,14 +319,17 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
         }
     }
 
-    private fun loginWithUser(user: User) {
+    private fun loginWithSession(user: User, token: String) {
         currentUser.value = user
-        currentRole.value = user.roleId?.let { getRoleFromId(it) } ?: UserRole.MEMBER
-        SecurityManager.authenticate(user, "eyJmock_token_${user.email}")
+        currentRole.value = user.roleId?.let { SecurityManager.getRoleFromId(it) } ?: UserRole.MEMBER
+        SecurityManager.authenticate(user, token)
         val roleString = when (user.roleId) {
             1L -> "synod_admin"
             2L -> "diocese_admin"
             3L -> "church_admin"
+            4L -> "treasurer"
+            5L -> "approver"
+            6L -> "auditor"
             else -> "member"
         }
         setRole(roleString)
