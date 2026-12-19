@@ -8,7 +8,6 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import com.example.orthodoxapp.security.SignalRManager
 import com.example.orthodoxapp.security.SecurityManager
-import com.example.orthodoxapp.security.PasswordHasher
 import com.example.orthodoxapp.data.network.PaymentInitResponse
 import com.example.orthodoxapp.data.network.PaymentVerificationResponse
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -265,11 +264,10 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
                 _loginState.value = LoginState.Error("Public registration for admin roles is not allowed")
                 return@launch
             }
-            val passwordHash = PasswordHasher.hashPassword(passwordRaw)
             val user = User(
                 name = name,
                 email = email.trim().lowercase(),
-                passwordHash = passwordHash,
+                passwordHash = "",
                 churchId = churchId,
                 customChurchName = customChurchName,
                 role = roleName.uppercase(),
@@ -295,11 +293,8 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
             try {
                 val dbUser = repository.getUserByEmail(email.trim().lowercase())
                 if (dbUser != null) {
-                    val newHash = PasswordHasher.hashPassword(newPasswordRaw)
-                    repository.updateUser(dbUser.copy(passwordHash = newHash))
-                    _actionState.value = ActionState.Success
-                    _isOtpVerified.value = false // Reset for next time
-                    _otpState.value = null
+                    // Password hashing is exclusively server-side (IPasswordHasher<User> on backend)
+                    _actionState.value = ActionState.Error("Password reset must be completed via the backend API.")
                 } else {
                     _actionState.value = ActionState.Error("User not found")
                 }
@@ -514,7 +509,6 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
                 val actualAdminEmail = if (adminEmail.isNullOrBlank())
                     "admin.${cleanName.replace(" ", ".").replace("'", "").lowercase()}@church.com"
                     else adminEmail.trim().lowercase()
-
                 val created = repository.createManagedAccount(
                     com.example.orthodoxapp.data.network.CreateAccountRequest(
                         name = adminName?.takeIf { it.isNotBlank() } ?: "Admin of $cleanName",
@@ -543,7 +537,6 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
                 val actualAdminEmail = if (adminEmail.isNullOrBlank())
                     "admin.${cleanName.replace(" ", ".").replace("'", "").lowercase()}@church.com"
                     else adminEmail.trim().lowercase()
-
                 val created = repository.createManagedAccount(
                     com.example.orthodoxapp.data.network.CreateAccountRequest(
                         name = adminName?.takeIf { it.isNotBlank() } ?: "Admin of $cleanName",
