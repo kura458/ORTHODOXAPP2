@@ -57,4 +57,42 @@ namespace EOC.Finance.API.DTOs
         [MinLength(8)]
         public string NewPassword { get; set; } = string.Empty;
     }
+
+    public class PasswordResetRequestDto
+    {
+        [Required]
+        [EmailAddress]
+        public string Email { get; set; } = string.Empty;
+    }
+
+    public class VerifyPasswordResetOtpDto
+    {
+        [Required]
+        [EmailAddress]
+        public string Email { get; set; } = string.Empty;
+
+        [Required]
+        [RegularExpression(@"^\d{6}$", ErrorMessage = "OTP must be a 6-digit code.")]
+        public string Otp { get; set; } = string.Empty;
+    }
+
+    public class VerifyPasswordResetOtpResponseDto
+    {
+        public string ResetToken { get; set; } = string.Empty;
+        public DateTime ExpiresAtUtc { get; set; }
+    }
+
+    public class ConfirmPasswordResetDto
+    {
+        [Required]
+        [EmailAddress]
+        public string Email { get; set; } = string.Empty;
+
+        [Required]
+        public string ResetToken { get; set; } = string.Empty;
+
+        [Required]
+        [MinLength(8)]
+        public string NewPassword { get; set; } = string.Empty;
+    }
 }

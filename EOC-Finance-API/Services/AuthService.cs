@@ -15,6 +15,8 @@ namespace EOC.Finance.API.Services
 {
     public record AccountCreationResult(bool Succeeded, int StatusCode, string? ErrorCode, string? ErrorMessage, CreateAccountResponseDto? Response);
     public record AccountSetupResult(bool Succeeded, string? ErrorCode, string? ErrorMessage);
+    public record VerifyOtpResult(bool Succeeded, string? ErrorCode, string? ErrorMessage, VerifyPasswordResetOtpResponseDto? Response);
+    public record PasswordResetConfirmResult(bool Succeeded, string? ErrorCode, string? ErrorMessage);
 
     public interface IAuthService
     {
@@ -22,6 +24,9 @@ namespace EOC.Finance.API.Services
         string GenerateJwtToken(User user);
         Task<AccountCreationResult> CreateManagedAccountAsync(CreateAccountDto dto, UserScope actorScope, CancellationToken ct = default);
         Task<AccountSetupResult> CompleteAccountSetupAsync(CompleteAccountSetupDto dto, CancellationToken ct = default);
+        Task RequestPasswordResetAsync(string email, CancellationToken ct = default);
+        Task<VerifyOtpResult> VerifyPasswordResetOtpAsync(VerifyPasswordResetOtpDto dto, CancellationToken ct = default);
+        Task<PasswordResetConfirmResult> ConfirmPasswordResetAsync(ConfirmPasswordResetDto dto, CancellationToken ct = default);
     }
 
     public class AuthService : IAuthService
@@ -29,15 +34,18 @@ namespace EOC.Finance.API.Services
         private readonly AppDbContext _context;
         private readonly IConfiguration _config;
         private readonly IPasswordHasher<User> _passwordHasher;
+        private readonly IEmailSender? _emailSender;
 
         public AuthService(
             AppDbContext context,
             IConfiguration config,
-            IPasswordHasher<User> passwordHasher)
+            IPasswordHasher<User> passwordHasher,
+            IEmailSender? emailSender = null)
         {
             _context = context;
             _config = config;
             _passwordHasher = passwordHasher;
+            _emailSender = emailSender;
         }
 
         public async Task<AuthResponseDto?> LoginAsync(
@@ -180,7 +188,8 @@ namespace EOC.Finance.API.Services
                 new Claim(ClaimTypes.Email, user.Email),
                 new Claim(ClaimTypes.Name, user.Name),
                 new Claim(ClaimTypes.Role, roleName),
-                new Claim("RoleId", user.RoleId.ToString())
+                new Claim("RoleId", user.RoleId.ToString()),
+                new Claim("token_version", user.TokenVersion.ToString())
             };
 
             if (user.ChurchId.HasValue)
@@ -369,6 +378,219 @@ namespace EOC.Finance.API.Services
 
             await _context.SaveChangesAsync(ct);
             return new AccountSetupResult(true, null, null);
+        }
+
+        public async Task RequestPasswordResetAsync(string email, CancellationToken ct = default)
+        {
+            if (string.IsNullOrWhiteSpace(email))
+            {
+                return;
+            }
+
+            var normalizedEmail = email.Trim().ToLowerInvariant();
+            var user = await _context.Users.FirstOrDefaultAsync(u => u.Email.ToLower() == normalizedEmail, ct);
+            if (user == null || !user.IsActive || user.MustSetPassword)
+            {
+                return;
+            }
+
+            // Invalidate any prior unused reset challenges for this user
+            var existingChallenges = await _context.PasswordResetChallenges
+                .Where(c => c.UserId == user.Id && !c.IsUsed)
+                .ToListAsync(ct);
+            foreach (var existing in existingChallenges)
+            {
+                existing.IsUsed = true;
+            }
+
+            var otp = RandomNumberGenerator.GetInt32(100000, 1000000).ToString("D6");
+            var salt = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+            var otpHash = HashChallengeOtp(salt, otp);
+            var expiresAt = DateTime.UtcNow.AddMinutes(10);
+
+            _context.PasswordResetChallenges.Add(new PasswordResetChallenge
+            {
+                UserId = user.Id,
+                Email = normalizedEmail,
+                OtpHash = otpHash,
+                Salt = salt,
+                ExpiresAtUtc = expiresAt,
+                FailedAttempts = 0,
+                MaxAttempts = 5,
+                IsVerified = false,
+                IsUsed = false,
+                CreatedAtUtc = DateTime.UtcNow
+            });
+
+            _context.AuditLogs.Add(new AuditLog
+            {
+                UserId = user.Id,
+                Action = "PASSWORD_RESET_REQUESTED",
+                TableName = "Users",
+                RecordId = user.Id,
+                Details = $"ChallengeExpiresAtUtc={expiresAt:O}",
+                Timestamp = DateTime.UtcNow
+            });
+
+            await _context.SaveChangesAsync(ct);
+
+            if (_emailSender != null)
+            {
+                await _emailSender.SendPasswordResetOtpAsync(user.Email, user.Name, otp, expiresAt, ct);
+            }
+        }
+
+        public async Task<VerifyOtpResult> VerifyPasswordResetOtpAsync(
+            VerifyPasswordResetOtpDto dto,
+            CancellationToken ct = default)
+        {
+            var normalizedEmail = dto.Email.Trim().ToLowerInvariant();
+            var challenge = await _context.PasswordResetChallenges
+                .Where(c => c.Email == normalizedEmail && !c.IsUsed)
+                .OrderByDescending(c => c.CreatedAtUtc)
+                .FirstOrDefaultAsync(ct);
+
+            if (challenge == null)
+            {
+                return new VerifyOtpResult(false, "INVALID_OTP", "Verification code is invalid or expired.", null);
+            }
+
+            if (challenge.ExpiresAtUtc < DateTime.UtcNow)
+            {
+                challenge.IsUsed = true;
+                await _context.SaveChangesAsync(ct);
+                return new VerifyOtpResult(false, "OTP_EXPIRED", "Verification code has expired. Please request a new one.", null);
+            }
+
+            if (challenge.FailedAttempts >= challenge.MaxAttempts)
+            {
+                challenge.IsUsed = true;
+                await _context.SaveChangesAsync(ct);
+                return new VerifyOtpResult(false, "OTP_MAX_ATTEMPTS_EXCEEDED", "Too many failed attempts. Please request a new code.", null);
+            }
+
+            var providedHash = HashChallengeOtp(challenge.Salt, dto.Otp.Trim());
+            var expectedBytes = Convert.FromHexString(challenge.OtpHash);
+            var actualBytes = Convert.FromHexString(providedHash);
+
+            if (!CryptographicOperations.FixedTimeEquals(expectedBytes, actualBytes))
+            {
+                challenge.FailedAttempts += 1;
+                if (challenge.FailedAttempts >= challenge.MaxAttempts)
+                {
+                    challenge.IsUsed = true;
+                }
+
+                _context.AuditLogs.Add(new AuditLog
+                {
+                    UserId = challenge.UserId,
+                    Action = "PASSWORD_RESET_OTP_FAILED",
+                    TableName = "Users",
+                    RecordId = challenge.UserId,
+                    Details = $"Attempts={challenge.FailedAttempts}/{challenge.MaxAttempts}",
+                    Timestamp = DateTime.UtcNow
+                });
+                await _context.SaveChangesAsync(ct);
+
+                var msg = challenge.IsUsed
+                    ? "Too many failed attempts. Please request a new code."
+                    : "Invalid verification code.";
+                var code = challenge.IsUsed ? "OTP_MAX_ATTEMPTS_EXCEEDED" : "INVALID_OTP";
+                return new VerifyOtpResult(false, code, msg, null);
+            }
+
+            var rawResetToken = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))
+                .Replace("+", "-")
+                .Replace("/", "_")
+                .TrimEnd('=');
+            var resetExpiresAt = DateTime.UtcNow.AddMinutes(10);
+
+            challenge.IsVerified = true;
+            challenge.ResetTokenHash = HashSetupToken(rawResetToken);
+            challenge.ResetTokenExpiresAtUtc = resetExpiresAt;
+
+            _context.AuditLogs.Add(new AuditLog
+            {
+                UserId = challenge.UserId,
+                Action = "PASSWORD_RESET_OTP_VERIFIED",
+                TableName = "Users",
+                RecordId = challenge.UserId,
+                Details = $"ResetTokenExpiresAtUtc={resetExpiresAt:O}",
+                Timestamp = DateTime.UtcNow
+            });
+
+            await _context.SaveChangesAsync(ct);
+
+            return new VerifyOtpResult(
+                true,
+                null,
+                null,
+                new VerifyPasswordResetOtpResponseDto
+                {
+                    ResetToken = rawResetToken,
+                    ExpiresAtUtc = resetExpiresAt
+                });
+        }
+
+        public async Task<PasswordResetConfirmResult> ConfirmPasswordResetAsync(
+            ConfirmPasswordResetDto dto,
+            CancellationToken ct = default)
+        {
+            var normalizedEmail = dto.Email.Trim().ToLowerInvariant();
+            var challenge = await _context.PasswordResetChallenges
+                .Where(c => c.Email == normalizedEmail && !c.IsUsed && c.IsVerified && c.ResetTokenHash != null)
+                .OrderByDescending(c => c.CreatedAtUtc)
+                .FirstOrDefaultAsync(ct);
+
+            if (challenge == null)
+            {
+                return new PasswordResetConfirmResult(false, "INVALID_RESET_TOKEN", "Password reset challenge is invalid or already used.");
+            }
+
+            if (!challenge.ResetTokenExpiresAtUtc.HasValue || challenge.ResetTokenExpiresAtUtc.Value < DateTime.UtcNow)
+            {
+                challenge.IsUsed = true;
+                await _context.SaveChangesAsync(ct);
+                return new PasswordResetConfirmResult(false, "RESET_TOKEN_EXPIRED", "Password reset session has expired. Please request a new code.");
+            }
+
+            var providedHash = HashSetupToken(dto.ResetToken.Trim());
+            var expectedBytes = Convert.FromHexString(challenge.ResetTokenHash!);
+            var actualBytes = Convert.FromHexString(providedHash);
+
+            if (!CryptographicOperations.FixedTimeEquals(expectedBytes, actualBytes))
+            {
+                return new PasswordResetConfirmResult(false, "INVALID_RESET_TOKEN", "Password reset challenge is invalid or already used.");
+            }
+
+            var user = await _context.Users.FirstOrDefaultAsync(u => u.Id == challenge.UserId && u.IsActive, ct);
+            if (user == null)
+            {
+                return new PasswordResetConfirmResult(false, "USER_NOT_ACTIVE", "Account is not eligible for password reset.");
+            }
+
+            user.PasswordHash = _passwordHasher.HashPassword(user, dto.NewPassword);
+            user.TokenVersion += 1;
+            challenge.IsUsed = true;
+
+            _context.AuditLogs.Add(new AuditLog
+            {
+                UserId = user.Id,
+                Action = "PASSWORD_RESET_COMPLETED",
+                TableName = "Users",
+                RecordId = user.Id,
+                Details = $"TokenVersion={user.TokenVersion}",
+                Timestamp = DateTime.UtcNow
+            });
+
+            await _context.SaveChangesAsync(ct);
+            return new PasswordResetConfirmResult(true, null, null);
+        }
+
+        private static string HashChallengeOtp(string salt, string otp)
+        {
+            var bytes = SHA256.HashData(Encoding.UTF8.GetBytes($"{salt}:{otp}"));
+            return Convert.ToHexString(bytes);
         }
 
         private static string HashSetupToken(string rawToken)

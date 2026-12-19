@@ -220,85 +220,28 @@ fun RegistrationScreen(
 
         Spacer(modifier = Modifier.height(24.dp))
 
-        // --- OTP FLOW ---
-        if (!isOtpSent) {
-            Button(
-                onClick = { 
-                    if (isValidEmail(emailOrPhone) && name.isNotEmpty() && selectedChurchId != null && password.isNotEmpty() && confirmPassword == password) {
-                        viewModel.sendOtpToEmail(emailOrPhone) { success ->
-                            if (success) isOtpSent = true
-                        }
-                    }
-                },
-                modifier = Modifier.fillMaxWidth().height(56.dp),
-                enabled = isValidEmail(emailOrPhone) && name.isNotEmpty() && selectedChurchId != null && 
-                          password.isNotEmpty() && confirmPassword == password && actionState !is ActionState.Loading,
-                colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                if (actionState is ActionState.Loading) {
-                    CircularProgressIndicator(color = Color.White, modifier = Modifier.size(24.dp))
-                } else {
-                    Text("Send Verification OTP", fontWeight = FontWeight.Bold)
+        Button(
+            onClick = {
+                if (isValidEmail(emailOrPhone) && name.isNotEmpty() && selectedChurchId != null && password.isNotEmpty() && confirmPassword == password) {
+                    viewModel.register(
+                        name = name,
+                        email = emailOrPhone,
+                        passwordRaw = password,
+                        roleName = "Member",
+                        churchId = selectedChurchId
+                    )
                 }
-            }
-        } else if (!isOtpVerified) {
-            OutlinedTextField(
-                value = otpCode,
-                onValueChange = { otpCode = it },
-                label = { Text("Enter 6-Digit OTP") },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                leadingIcon = { Icon(Icons.Default.VpnKey, contentDescription = null, tint = PrimaryBlue) },
-                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)
-            )
-            Text(
-                text = "Didn't receive the code? Please check your spam folder.",
-                fontSize = 11.sp,
-                color = Color.Gray,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = 8.dp)
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-            Button(
-                onClick = { 
-                    if (otpCode.length == 6) {
-                        if (viewModel.verifyOtp(otpCode)) {
-                            isOtpVerified = true
-                        } else {
-                            scope.launch { hostState.showSnackbar("Invalid OTP. Please check the code sent to your email.") }
-                        }
-                    } else {
-                        scope.launch { hostState.showSnackbar("Please enter a 6-digit code.") }
-                    }
-                },
-                modifier = Modifier.fillMaxWidth().height(56.dp),
-                enabled = loginState !is LoginState.Loading && actionState !is ActionState.Loading,
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4CAF50)),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                if (loginState is LoginState.Loading) {
-                    CircularProgressIndicator(color = Color.White, modifier = Modifier.size(24.dp))
-                } else {
-                    Text("Verify & Complete Registration", fontWeight = FontWeight.Bold)
-                }
-            }
-            
-            TextButton(onClick = { isOtpSent = false }) {
-                Text("Back to Edit Details", color = Color.Gray)
-            }
-        }
-
-        // Final registration trigger once verified
-        LaunchedEffect(isOtpVerified) {
-            if (isOtpVerified) {
-                viewModel.register(
-                    name = name, 
-                    email = emailOrPhone, 
-                    passwordRaw = password, 
-                    roleName = "Member",
-                    churchId = selectedChurchId
-                )
+            },
+            modifier = Modifier.fillMaxWidth().height(56.dp),
+            enabled = isValidEmail(emailOrPhone) && name.isNotEmpty() && selectedChurchId != null &&
+                      password.isNotEmpty() && confirmPassword == password && loginState !is LoginState.Loading,
+            colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue),
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            if (loginState is LoginState.Loading) {
+                CircularProgressIndicator(color = Color.White, modifier = Modifier.size(24.dp))
+            } else {
+                Text("Create Account", fontWeight = FontWeight.Bold)
             }
         }
 
