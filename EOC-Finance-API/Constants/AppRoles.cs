@@ -13,6 +13,15 @@ public static class AppRoles
     public const string Auditor = "AUDITOR";
     public const string Member = "MEMBER";
 
+    public const string CreatorRoles = $"{Treasurer},{ChurchAdmin},{SynodAdmin}";
+    public const string ApproverRoles = $"{Approver},{ChurchAdmin},{DioceseAdmin},{SynodAdmin}";
+
+    public static bool IsCreatorRole(string? role) => role is
+        Treasurer or ChurchAdmin or SynodAdmin;
+
+    public static bool IsApproverRole(string? role) => role is
+        Approver or ChurchAdmin or DioceseAdmin or SynodAdmin;
+
     public static string FromRoleId(long roleId) => roleId switch
     {
         1 => SynodAdmin,
