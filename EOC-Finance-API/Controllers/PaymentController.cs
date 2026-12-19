@@ -53,8 +53,15 @@ namespace EOC.Finance.API.Controllers
                 });
             }
 
-            var initiated = await _paymentService.InitiatePaymentAsync(dto, scope.UserId, ct);
-            return Ok(initiated);
+            try
+            {
+                var initiated = await _paymentService.InitiatePaymentAsync(dto, scope.UserId, ct);
+                return Ok(initiated);
+            }
+            catch (PaymentOperationException ex)
+            {
+                return StatusCode(ex.StatusCode, new { code = ex.Code, message = ex.Message });
+            }
         }
 
         [HttpGet("status/{receiptNumber}")]
@@ -128,8 +135,15 @@ namespace EOC.Finance.API.Controllers
                 });
             }
 
-            var receipt = await _paymentService.ProcessPaymentAsync(dto, scope.UserId);
-            return Ok(receipt);
+            try
+            {
+                var receipt = await _paymentService.ProcessPaymentAsync(dto, scope.UserId);
+                return Ok(receipt);
+            }
+            catch (PaymentOperationException ex)
+            {
+                return StatusCode(ex.StatusCode, new { code = ex.Code, message = ex.Message });
+            }
         }
 
         [HttpGet("download/{receiptNumber}")]
