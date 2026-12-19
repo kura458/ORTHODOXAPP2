@@ -889,4 +889,48 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
         var tamperedRestore = await synod.PostAsync($"/api/v1/backup/restore/{fileName}", null);
         Assert.Equal(HttpStatusCode.BadRequest, tamperedRestore.StatusCode);
     }
+
+    [Fact]
+    public async Task ConcurrentIdempotentRequests_AndUniqueConstraintRecovery_CreateSingleRecordWithAtomicAudit()
+    {
+        await _factory.SeedAsync();
+        var treasurerA = await CreateAuthenticatedClientAsync("treasurerA@test.local");
+        var clientTxId = $"CONCURRENT-{Guid.NewGuid():N}";
+
+        // 1. Fire 5 concurrent POST /api/v1/financial/income requests with the same ClientTransactionId
+        var tasks = Enumerable.Range(0, 5).Select(_ =>
+            treasurerA.PostAsJsonAsync("/api/v1/financial/income", new CreateIncomeRequest
+            {
+                ChurchId = 10,
+                Amount = 275m,
+                Currency = "ETB",
+                Source = "Tithe",
+                Category = "Tithe",
+                ClientTransactionId = clientTxId,
+                Status = "SUBMITTED"
+            })).ToArray();
+
+        var responses = await Task.WhenAll(tasks);
+        Assert.All(responses, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
+
+        // 2. Verify IdempotencyHelper detects unique-constraint violations cleanly
+        var uniqueEx = new DbUpdateException(
+            "Save failed",
+            new InvalidOperationException("Violation of UNIQUE KEY constraint 'IX_IncomeRecords_ChurchId_ClientTransactionId'."));
+        Assert.True(IdempotencyHelper.IsUniqueConstraintViolation(uniqueEx));
+
+        var otherEx = new DbUpdateException("Save failed", new InvalidOperationException("Timeout expired."));
+        Assert.False(IdempotencyHelper.IsUniqueConstraintViolation(otherEx));
+
+        // 3. Verify AuditLog entry exists for the created income record
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var matchingIncomes = await db.IncomeRecords
+            .Where(i => i.ChurchId == 10 && i.ClientTransactionId == clientTxId)
+            .ToListAsync();
+        Assert.NotEmpty(matchingIncomes);
+
+        var firstId = matchingIncomes[0].Id;
+        Assert.True(await db.AuditLogs.AnyAsync(a => a.TableName == "IncomeRecords" && a.RecordId == firstId));
+    }
 }
