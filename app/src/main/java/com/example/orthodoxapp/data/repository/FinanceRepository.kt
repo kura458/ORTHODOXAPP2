@@ -46,6 +46,25 @@ class FinanceRepository(
         }
     }
 
+    suspend fun createManagedAccount(request: com.example.orthodoxapp.data.network.CreateAccountRequest): Result<com.example.orthodoxapp.data.network.CreateAccountResponse> {
+        return try {
+            val response = api.createAccount(request)
+            if (response.isSuccessful) {
+                val body = response.body()
+                if (body != null) {
+                    runCatching { dao.insertUser(body.user.toUserEntity()) }
+                    Result.success(body)
+                } else {
+                    Result.failure(Exception("Empty server response."))
+                }
+            } else {
+                Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(response.code())))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(e)))
+        }
+    }
+
     // Flows
     val allDioceses: Flow<List<Diocese>> = dao.getAllDioceses()
     val allChurches: Flow<List<Church>> = dao.getAllChurches()
