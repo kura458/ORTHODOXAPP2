@@ -1615,4 +1615,103 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
         Assert.Equal(HttpStatusCode.OK, firstApprove.StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, secondApprove.StatusCode);
     }
+
+    [Fact]
+    public async Task FiveLevelHierarchy_EnforcesIntermediateUnitAndDepartmentScope()
+    {
+        await _factory.SeedAsync();
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher<User>>();
+
+            if (!await db.IntermediateUnits.AnyAsync(u => u.Id == 100L))
+            {
+                db.IntermediateUnits.AddRange(
+                    new IntermediateUnit { Id = 100L, Name = "Bole Woreda Betekihinet", DioceseId = 1L },
+                    new IntermediateUnit { Id = 200L, Name = "Yeka Woreda Betekihinet", DioceseId = 1L }
+                );
+                var church10 = await db.Churches.FindAsync(10L);
+                var church20 = await db.Churches.FindAsync(20L);
+                if (church10 != null) church10.IntermediateUnitId = 100L;
+                if (church20 != null) church20.IntermediateUnitId = 200L;
+
+                db.ChurchDepartments.AddRange(
+                    new ChurchDepartment { Id = 501L, Name = "Sunday School", ChurchId = 10L },
+                    new ChurchDepartment { Id = 502L, Name = "Choir Department", ChurchId = 10L }
+                );
+
+                var unitAdmin = new User
+                {
+                    Id = 150L,
+                    Name = "Woreda Admin",
+                    Email = "woreda100@test.local",
+                    RoleId = 8L,
+                    DioceseId = 1L,
+                    IntermediateUnitId = 100L,
+                    IsActive = true
+                };
+                unitAdmin.PasswordHash = hasher.HashPassword(unitAdmin, "Pass@123!");
+
+                var deptMgr = new User
+                {
+                    Id = 151L,
+                    Name = "Sunday School Manager",
+                    Email = "dept501@test.local",
+                    RoleId = 9L,
+                    DioceseId = 1L,
+                    ChurchId = 10L,
+                    DepartmentId = 501L,
+                    IsActive = true
+                };
+                deptMgr.PasswordHash = hasher.HashPassword(deptMgr, "Pass@123!");
+
+                db.Users.AddRange(unitAdmin, deptMgr);
+                await db.SaveChangesAsync();
+            }
+        }
+
+        var unitClient = await CreateAuthenticatedClientAsync("woreda100@test.local");
+        var deptClient = await CreateAuthenticatedClientAsync("dept501@test.local");
+
+        var unitChurches = await unitClient.GetFromJsonAsync<List<Church>>("/api/v1/organization/churches");
+        Assert.NotNull(unitChurches);
+        Assert.Contains(unitChurches!, c => c.Id == 10L);
+        Assert.DoesNotContain(unitChurches!, c => c.Id == 20L);
+
+        var deptList = await deptClient.GetFromJsonAsync<List<ChurchDepartment>>("/api/v1/organization/departments");
+        Assert.NotNull(deptList);
+        Assert.Single(deptList!);
+        Assert.Equal(501L, deptList[0].Id);
+    }
+
+    [Fact]
+    public async Task InitiatePayment_WithSameClientTransactionId_IsIdempotent()
+    {
+        await _factory.SeedAsync();
+        var treasurerA = await CreateAuthenticatedClientAsync("treasurerA@test.local");
+
+        var req = new
+        {
+            paymentType = "Tithe",
+            originalAmount = 450m,
+            currencyCode = "ETB",
+            churchId = 10L,
+            paymentMethod = "Telebirr",
+            clientTransactionId = "PAY-IDEMPOTENT-1"
+        };
+
+        var firstResp = await treasurerA.PostAsJsonAsync("/api/v1/payment/initiate", req);
+        var secondResp = await treasurerA.PostAsJsonAsync("/api/v1/payment/initiate", req);
+
+        Assert.Equal(HttpStatusCode.OK, firstResp.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, secondResp.StatusCode);
+
+        var first = await firstResp.Content.ReadFromJsonAsync<PaymentInitiateResponseDto>();
+        var second = await secondResp.Content.ReadFromJsonAsync<PaymentInitiateResponseDto>();
+        Assert.NotNull(first);
+        Assert.NotNull(second);
+        Assert.Equal(first!.PaymentId, second!.PaymentId);
+        Assert.Equal(first.ReceiptNumber, second.ReceiptNumber);
+    }
 }
