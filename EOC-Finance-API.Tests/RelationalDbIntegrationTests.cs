@@ -148,6 +148,47 @@ public class RelationalDbIntegrationTests : IDisposable
         Assert.False(await _db.AuditLogs.AnyAsync(a => a.Details == "Should be rolled back"));
     }
 
+    [Fact]
+    public async Task UniqueIndex_RejectsDuplicateProviderEventIdAndTransactionId()
+    {
+        _db.Payments.Add(new Payment
+        {
+            Id = Guid.NewGuid(),
+            ChurchId = 10,
+            Amount = 300m,
+            OriginalAmount = 300m,
+            CurrencyCode = "ETB",
+            ExchangeRate = 1m,
+            PaymentType = "Tithe",
+            PaymentMethod = "Telebirr",
+            ReceiptNumber = "RCPT-EVT-1",
+            ProviderEventId = "EVT-UNIQUE-1",
+            ProviderTransactionId = "PTX-UNIQUE-1",
+            Status = "Completed",
+            CreatedBy = 100
+        });
+        await _db.SaveChangesAsync();
+
+        _db.Payments.Add(new Payment
+        {
+            Id = Guid.NewGuid(),
+            ChurchId = 10,
+            Amount = 300m,
+            OriginalAmount = 300m,
+            CurrencyCode = "ETB",
+            ExchangeRate = 1m,
+            PaymentType = "Tithe",
+            PaymentMethod = "Telebirr",
+            ReceiptNumber = "RCPT-EVT-2",
+            ProviderEventId = "EVT-UNIQUE-1",
+            ProviderTransactionId = "PTX-UNIQUE-2",
+            Status = "Completed",
+            CreatedBy = 100
+        });
+
+        await Assert.ThrowsAsync<DbUpdateException>(() => _db.SaveChangesAsync());
+    }
+
     public void Dispose()
     {
         _db.Dispose();

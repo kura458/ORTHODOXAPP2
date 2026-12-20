@@ -26,7 +26,15 @@ namespace EOC.Finance.API.Services
 
     public record PaymentReceiptLookupResult(
         long ChurchId,
+        long CreatedBy,
+        long? MemberId,
         PaymentReceiptDto Receipt);
+
+    public record PaymentStatusLookup(
+        long ChurchId,
+        long CreatedBy,
+        long? MemberId,
+        PaymentStatusDto Status);
 
     public sealed class PaymentOperationException : Exception
     {
@@ -51,7 +59,7 @@ namespace EOC.Finance.API.Services
     {
         Task<PaymentReceiptDto> ProcessPaymentAsync(PaymentCreateDto dto, long currentUserId);
         Task<PaymentInitiateResponseDto> InitiatePaymentAsync(PaymentInitiateDto dto, long currentUserId, CancellationToken ct = default);
-        Task<(long ChurchId, PaymentStatusDto Status)?> GetPaymentStatusAsync(string receiptNumber, CancellationToken ct = default);
+        Task<PaymentStatusLookup?> GetPaymentStatusAsync(string receiptNumber, CancellationToken ct = default);
         Task<PaymentWebhookResult> HandleProviderWebhookAsync(string provider, PaymentWebhookDto dto, CancellationToken ct = default);
         Task<PaymentVerificationResult> VerifyReceiptAsync(string receiptNumber, CancellationToken ct = default);
         Task<PaymentReceiptLookupResult?> GetReceiptForDownloadAsync(string receiptNumber, CancellationToken ct = default);
@@ -61,11 +69,13 @@ namespace EOC.Finance.API.Services
     {
         private readonly AppDbContext _context;
         private readonly IConfiguration? _config;
+        private readonly IPaymentGatewayRouter? _gatewayRouter;
 
-        public PaymentService(AppDbContext context, IConfiguration? config = null)
+        public PaymentService(AppDbContext context, IConfiguration? config = null, IPaymentGatewayRouter? gatewayRouter = null)
         {
             _context = context;
             _config = config;
+            _gatewayRouter = gatewayRouter;
         }
 
         public async Task<PaymentReceiptDto> ProcessPaymentAsync(PaymentCreateDto dto, long currentUserId)
@@ -224,7 +234,7 @@ namespace EOC.Finance.API.Services
                 VerificationUrl = BuildVerificationUrl(payment.ReceiptNumber)
             };
 
-            return new PaymentReceiptLookupResult(payment.ChurchId, dto);
+            return new PaymentReceiptLookupResult(payment.ChurchId, payment.CreatedBy, payment.MemberId, dto);
         }
 
         public async Task<PaymentInitiateResponseDto> InitiatePaymentAsync(
@@ -295,21 +305,31 @@ namespace EOC.Finance.API.Services
 
             await _context.SaveChangesAsync(ct);
 
-            var gatewayBase = (_config?["PaymentGateway:BaseCheckoutUrl"] ?? "https://checkout.tewahedo-finance.org").TrimEnd('/');
-            var checkoutUrl = $"{gatewayBase}/pay/{Uri.EscapeDataString(dto.PaymentMethod)}?receipt={Uri.EscapeDataString(receiptNo)}";
+            string checkoutUrl;
+            string providerLabel = dto.PaymentMethod;
+            if (_gatewayRouter != null)
+            {
+                var checkout = await _gatewayRouter.CreateCheckoutSessionAsync(dto.PaymentMethod, receiptNo, finalEtbValue, ct);
+                checkoutUrl = checkout.CheckoutUrl;
+            }
+            else
+            {
+                var gatewayBase = (_config?["PaymentGateway:BaseCheckoutUrl"] ?? "https://checkout.tewahedo-finance.org").TrimEnd('/');
+                checkoutUrl = $"{gatewayBase}/pay/{Uri.EscapeDataString(dto.PaymentMethod)}?receipt={Uri.EscapeDataString(receiptNo)}";
+            }
 
             return new PaymentInitiateResponseDto
             {
                 PaymentId = payment.Id,
                 ReceiptNumber = receiptNo,
                 Status = "Pending",
-                Provider = dto.PaymentMethod,
+                Provider = providerLabel,
                 CheckoutUrl = checkoutUrl,
                 AmountEtb = finalEtbValue
             };
         }
 
-        public async Task<(long ChurchId, PaymentStatusDto Status)?> GetPaymentStatusAsync(
+        public async Task<PaymentStatusLookup?> GetPaymentStatusAsync(
             string receiptNumber,
             CancellationToken ct = default)
         {
@@ -321,7 +341,7 @@ namespace EOC.Finance.API.Services
                 .FirstOrDefaultAsync(p => p.ReceiptNumber == normalized, ct);
             if (payment == null) return null;
 
-            return (payment.ChurchId, new PaymentStatusDto
+            return new PaymentStatusLookup(payment.ChurchId, payment.CreatedBy, payment.MemberId, new PaymentStatusDto
             {
                 PaymentId = payment.Id,
                 ReceiptNumber = payment.ReceiptNumber,
@@ -349,6 +369,15 @@ namespace EOC.Finance.API.Services
             if (payment == null)
             {
                 return new PaymentWebhookResult(false, 404, "PAYMENT_NOT_FOUND", "Payment record not found.", false);
+            }
+
+            var expectedProvider = NormalizeProvider(payment.PaymentMethod);
+            var incomingProvider = NormalizeProvider(provider);
+            if (!string.IsNullOrEmpty(expectedProvider) &&
+                !string.Equals(expectedProvider, incomingProvider, StringComparison.Ordinal))
+            {
+                return new PaymentWebhookResult(false, 400, "WEBHOOK_PROVIDER_MISMATCH",
+                    $"Webhook provider '{provider}' does not match payment method '{payment.PaymentMethod}'.", false);
             }
 
             // Duplicate callback protection (idempotent by EventId or already-verified status)
@@ -423,9 +452,17 @@ namespace EOC.Finance.API.Services
                     Timestamp = DateTime.UtcNow
                 });
 
-                await _context.SaveChangesAsync(ct);
-                if (tx != null) await tx.CommitAsync(ct);
-                return new PaymentWebhookResult(true, 200, null, null, false);
+                try
+                {
+                    await _context.SaveChangesAsync(ct);
+                    if (tx != null) await tx.CommitAsync(ct);
+                    return new PaymentWebhookResult(true, 200, null, null, false);
+                }
+                catch (DbUpdateException)
+                {
+                    if (tx != null) await tx.RollbackAsync(ct);
+                    return new PaymentWebhookResult(true, 200, null, null, true);
+                }
             }
 
             if (normalizedStatus is "FAILED" or "CANCELLED")
@@ -448,6 +485,19 @@ namespace EOC.Finance.API.Services
             }
 
             return new PaymentWebhookResult(false, 400, "UNSUPPORTED_WEBHOOK_STATUS", "Unsupported gateway status.", false);
+        }
+
+        private string NormalizeProvider(string? value)
+        {
+            if (_gatewayRouter != null) return _gatewayRouter.NormalizeProviderKey(value);
+            var raw = (value ?? string.Empty).Trim().ToLowerInvariant();
+            return raw switch
+            {
+                "telebirr" => "telebirr",
+                "cbe" or "cbebirr" or "cbe birr" => "cbebirr",
+                "chapa" => "chapa",
+                _ => raw.Replace(" ", string.Empty)
+            };
         }
 
         private string BuildVerificationUrl(string receiptNumber)

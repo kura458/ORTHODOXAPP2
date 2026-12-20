@@ -88,6 +88,16 @@ namespace EOC.Finance.API.Data
                 .HasIndex(p => new { p.ChurchId, p.ClientTransactionId })
                 .IsUnique()
                 .HasFilter("[ClientTransactionId] IS NOT NULL");
+
+            modelBuilder.Entity<Payment>()
+                .HasIndex(p => p.ProviderEventId)
+                .IsUnique()
+                .HasFilter("[ProviderEventId] IS NOT NULL");
+
+            modelBuilder.Entity<Payment>()
+                .HasIndex(p => p.ProviderTransactionId)
+                .IsUnique()
+                .HasFilter("[ProviderTransactionId] IS NOT NULL");
         }
     }
 }
