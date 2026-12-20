@@ -25,11 +25,6 @@ import com.example.orthodoxapp.ui.theme.*
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(viewModel: FinancialViewModel, onBack: () -> Unit, onNavigate: (String) -> Unit) {
-    var notificationsEnabled by remember { mutableStateOf(true) }
-    val darkModeEnabled by viewModel.isDarkMode.collectAsState()
-    var biometricEnabled by remember { mutableStateOf(false) }
-    val currentRole by viewModel.currentRole.collectAsState()
-
     Scaffold(
         topBar = {
             TopAppBar(
@@ -49,34 +44,18 @@ fun SettingsScreen(viewModel: FinancialViewModel, onBack: () -> Unit, onNavigate
                 .padding(padding)
                 .background(MaterialTheme.colorScheme.background)
         ) {
-            SettingsSectionHeader("Account & Profile")
-            
-            ListItem(
-                headlineContent = { Text("Church Profile") },
-                supportingContent = { Text("Manage parish identity & details") },
-                leadingContent = { Icon(Icons.Default.Church, contentDescription = null, tint = OrthodoxBlue) },
-                modifier = Modifier.clickable { /* Profile */ }
-            )
-            HorizontalDivider()
+            SettingsSectionHeader("Account & Security")
 
             ListItem(
-                headlineContent = { Text("Personal Profile") },
-                supportingContent = { Text("Manage your personal information") },
-                leadingContent = { Icon(Icons.Default.Person, contentDescription = null, tint = OrthodoxBlue) },
-                modifier = Modifier.clickable { /* Personal Profile */ }
-            )
-            HorizontalDivider()
-            
-            ListItem(
-                headlineContent = { Text("Change Password") },
-                supportingContent = { Text("Update your security credentials") },
+                headlineContent = { Text("Change / Reset Password") },
+                supportingContent = { Text("Reset your password via server-verified OTP") },
                 leadingContent = { Icon(Icons.Default.Lock, contentDescription = null, tint = OrthodoxBlue) },
-                modifier = Modifier.clickable { /* Change Password */ }
+                modifier = Modifier.clickable { onNavigate("forgot_password") }
             )
             HorizontalDivider()
 
-            SettingsSectionHeader("Appearance & Preferences")
-            
+            SettingsSectionHeader("Preferences")
+
             ListItem(
                 headlineContent = { Text("App Language") },
                 supportingContent = { Text("Current: English (አማርኛ available)") },
@@ -87,9 +66,8 @@ fun SettingsScreen(viewModel: FinancialViewModel, onBack: () -> Unit, onNavigate
 
             ListItem(
                 headlineContent = { Text("Push Notifications") },
-                supportingContent = { Text("Receive alerts for financial updates") },
-                trailingContent = { Switch(checked = notificationsEnabled, onCheckedChange = { notificationsEnabled = it }) },
-                leadingContent = { Icon(Icons.Default.Notifications, contentDescription = null, tint = OrthodoxBlue) }
+                supportingContent = { Text("Remote push notifications are disabled in this MVP build") },
+                leadingContent = { Icon(Icons.Default.Notifications, contentDescription = null, tint = Color.Gray) }
             )
             HorizontalDivider()
 
