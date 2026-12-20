@@ -133,4 +133,70 @@ class SyncExtendedUnitTest {
         assertTrue(auth is SyncItemOutcome.Synced)
         assertEquals("tesfaye@church.org", capturedEmail)
     }
+
+    @Test
+    fun syncIncome_reconcilesLocalStatusWithServerResponse_andRetains409Conflicts() = runBlocking {
+        val queue = mutableListOf(
+            SyncQueue(id = 1L, entityType = "INCOME", entityId = 71L, action = "INSERT"),
+            SyncQueue(id = 2L, entityType = "INCOME", entityId = 72L, action = "INSERT")
+        )
+        val syncDao = object : SyncDao {
+            override suspend fun addToQueue(item: SyncQueue): Long = item.id
+            override fun getQueue(): Flow<List<SyncQueue>> = emptyFlow()
+            override suspend fun getNextInQueue(): SyncQueue? = queue.firstOrNull()
+            override suspend fun markAsSynced(id: Long) {}
+            override suspend fun removeFromQueue(item: SyncQueue) { queue.removeAll { it.id == item.id } }
+            override suspend fun updateQueueItem(item: SyncQueue) {
+                val idx = queue.indexOfFirst { it.id == item.id }
+                if (idx >= 0) queue[idx] = item
+            }
+            override suspend fun clearQueue() { queue.clear() }
+        }
+
+        val inc71 = Income(id = 71L, churchId = 1L, accountId = 1L, amount = 100.0, source = "Tithe", createdBy = 4L, status = "LOCAL_DRAFT")
+        val inc72 = Income(id = 72L, churchId = 1L, accountId = 1L, amount = 200.0, source = "Donation", createdBy = 4L, status = "LOCAL_DRAFT")
+        val updatedStatuses = mutableMapOf<Long, String>()
+
+        val financeDao = Proxy.newProxyInstance(
+            FinanceDao::class.java.classLoader,
+            arrayOf(FinanceDao::class.java)
+        ) { _, method, args ->
+            when (method.name) {
+                "getIncomeById" -> when (args?.get(0)) {
+                    71L -> inc71
+                    72L -> inc72
+                    else -> null
+                }
+                "updateIncomeStatus" -> {
+                    updatedStatuses[args?.get(0) as Long] = args[1] as String
+                    Unit
+                }
+                else -> null
+            }
+        } as FinanceDao
+
+        val apiService = Proxy.newProxyInstance(
+            ApiService::class.java.classLoader,
+            arrayOf(ApiService::class.java)
+        ) { _, method, args ->
+            if (method.name == "recordIncome") {
+                val body = args?.get(0) as Income
+                if (body.id == 71L) {
+                    Response.success(body.copy(status = "SUBMITTED"))
+                } else {
+                    Response.error<Income>(409, "Conflict".toResponseBody("text/plain".toMediaType()))
+                }
+            } else Response.success(Unit)
+        } as ApiService
+
+        val manager = SyncManager(syncDao, financeDao, apiService)
+        val ok = manager.processSyncItem(queue[0])
+        assertTrue(ok is SyncItemOutcome.Synced)
+        assertEquals("SUBMITTED", updatedStatuses[71L])
+        assertFalse(queue.any { it.id == 1L })
+
+        val conflict = manager.processSyncItem(queue[0])
+        assertTrue(conflict is SyncItemOutcome.PermanentFailure)
+        assertTrue(queue.any { it.id == 2L && it.lastError?.contains("Conflict HTTP 409") == true })
+    }
 }
