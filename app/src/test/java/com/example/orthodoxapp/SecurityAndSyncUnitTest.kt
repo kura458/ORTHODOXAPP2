@@ -98,4 +98,13 @@ class SecurityAndSyncUnitTest {
         assertEquals(1, updatedItems.size)
         assertTrue(updatedItems[0].lastError?.contains("Unsupported") == true)
     }
+
+    @Test
+    fun isValidCoordinates_validatesLatitudeAndLongitudeBounds() {
+        assertTrue(com.example.orthodoxapp.ui.FinancialViewModel.isValidCoordinates(9.0356, 38.7525))
+        assertTrue(com.example.orthodoxapp.ui.FinancialViewModel.isValidCoordinates(-90.0, 180.0))
+        assertFalse(com.example.orthodoxapp.ui.FinancialViewModel.isValidCoordinates(91.0, 38.75))
+        assertFalse(com.example.orthodoxapp.ui.FinancialViewModel.isValidCoordinates(9.03, -181.0))
+        assertFalse(com.example.orthodoxapp.ui.FinancialViewModel.isValidCoordinates(Double.NaN, 38.75))
+    }
 }

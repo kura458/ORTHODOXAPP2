@@ -22,7 +22,7 @@ import com.example.orthodoxapp.ui.theme.*
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PersonnelScreen(viewModel: FinancialViewModel, onAddPersonnel: () -> Unit = {}, onBack: () -> Unit) {
+fun PersonnelScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
     val employees by viewModel.employees.collectAsState()
     val currentUser by viewModel.currentUser.collectAsState()
     var showAddDialog by remember { mutableStateOf(false) }
