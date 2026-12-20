@@ -94,9 +94,11 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation("com.google.android.material:material:1.12.0")
 
-    // Room
+    // Room & SQLCipher encryption
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
+    implementation("net.zetetic:sqlcipher-android:4.6.1@aar")
+    implementation("androidx.sqlite:sqlite-ktx:2.4.0")
     ksp(libs.androidx.room.compiler)
 
     // Navigation
@@ -124,10 +126,6 @@ dependencies {
     // Firebase (Disabled until google-services.json is added to prevent startup crash)
     // implementation(platform("com.google.firebase:firebase-bom:33.1.0"))
     // implementation("com.google.firebase:firebase-messaging-ktx")
-
-    // Email Support
-    implementation("com.sun.mail:android-mail:1.6.7")
-    implementation("com.sun.mail:android-activation:1.6.7")
 
     // Security & WorkManager
     implementation("androidx.security:security-crypto:1.1.0-alpha06")

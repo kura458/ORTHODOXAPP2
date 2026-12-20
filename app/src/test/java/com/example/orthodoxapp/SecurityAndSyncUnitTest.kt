@@ -107,4 +107,24 @@ class SecurityAndSyncUnitTest {
         assertFalse(com.example.orthodoxapp.ui.FinancialViewModel.isValidCoordinates(9.03, -181.0))
         assertFalse(com.example.orthodoxapp.ui.FinancialViewModel.isValidCoordinates(Double.NaN, 38.75))
     }
+
+    @Test
+    fun logout_clearsAuthenticatedUserAndToken() {
+        val user = com.example.orthodoxapp.data.model.User(
+            id = 4L,
+            name = "Treasurer",
+            email = "treasurer@church.org",
+            passwordHash = "",
+            roleId = 4L,
+            churchId = 1L,
+            role = "TREASURER"
+        )
+        com.example.orthodoxapp.security.SecurityManager.authenticate(user, "eyJtest.jwt.token")
+        assertTrue(com.example.orthodoxapp.security.SecurityManager.isTokenValid())
+
+        com.example.orthodoxapp.security.SecurityManager.logout()
+        assertFalse(com.example.orthodoxapp.security.SecurityManager.isTokenValid())
+        assertNull(com.example.orthodoxapp.security.SecurityManager.getAuthenticatedUser())
+        assertNull(com.example.orthodoxapp.security.SecurityManager.getAuthToken())
+    }
 }

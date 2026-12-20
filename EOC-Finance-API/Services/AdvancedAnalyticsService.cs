@@ -1,16 +1,14 @@
+using EOC.Finance.API.Constants;
 using EOC.Finance.API.Data;
 using EOC.Finance.API.DTOs;
 using Microsoft.EntityFrameworkCore;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading.Tasks;
 
 namespace EOC.Finance.API.Services
 {
     public interface IAdvancedAnalyticsService
     {
-        Task<AdvancedAnalyticsReportDto> GetNationalFinancialReportAsync(int year);
+        Task<AdvancedAnalyticsReportDto> GetNationalFinancialReportAsync(int year, CancellationToken ct = default);
+        Task<AdvancedAnalyticsReportDto> GetScopedFinancialReportAsync(int year, IReadOnlyList<long>? scopedChurchIds, CancellationToken ct = default);
     }
 
     public class AdvancedAnalyticsService : IAdvancedAnalyticsService
@@ -22,23 +20,48 @@ namespace EOC.Finance.API.Services
             _context = context;
         }
 
-        public async Task<AdvancedAnalyticsReportDto> GetNationalFinancialReportAsync(int year)
+        public Task<AdvancedAnalyticsReportDto> GetNationalFinancialReportAsync(int year, CancellationToken ct = default)
+            => GetScopedFinancialReportAsync(year, null, ct);
+
+        public async Task<AdvancedAnalyticsReportDto> GetScopedFinancialReportAsync(
+            int year,
+            IReadOnlyList<long>? scopedChurchIds,
+            CancellationToken ct = default)
         {
             var report = new AdvancedAnalyticsReportDto();
+            if (scopedChurchIds is { Count: 0 })
+            {
+                return report;
+            }
+
+            var approvedIncomes = _context.IncomeRecords.AsNoTracking()
+                .Where(i => i.Status == TransactionStatuses.Approved);
+            var approvedExpenses = _context.Expenses.AsNoTracking()
+                .Where(e => e.Status == TransactionStatuses.Approved);
+            var churchesQuery = _context.Churches.AsNoTracking();
+            var donorsQuery = _context.Donors.AsNoTracking();
+
+            if (scopedChurchIds != null)
+            {
+                approvedIncomes = approvedIncomes.Where(i => scopedChurchIds.Contains(i.ChurchId));
+                approvedExpenses = approvedExpenses.Where(e => scopedChurchIds.Contains(e.ChurchId));
+                churchesQuery = churchesQuery.Where(c => scopedChurchIds.Contains(c.Id));
+                donorsQuery = donorsQuery.Where(d => scopedChurchIds.Contains(d.ChurchId));
+            }
 
             // 1. Income & Expense Trend Analysis (Monthly)
             for (int month = 1; month <= 12; month++)
             {
-                var monthStart = new DateTime(year, month, 1);
-                var monthEnd = monthStart.AddMonths(1).AddDays(-1);
+                var monthStart = new DateTime(year, month, 1, 0, 0, 0, DateTimeKind.Utc);
+                var nextMonthStart = monthStart.AddMonths(1);
 
-                var income = await _context.IncomeRecords
-                    .Where(i => i.Date >= monthStart && i.Date <= monthEnd && i.Status == "APPROVED")
-                    .SumAsync(i => (decimal)i.Amount);
+                var income = await approvedIncomes
+                    .Where(i => i.Date >= monthStart && i.Date < nextMonthStart)
+                    .SumAsync(i => (decimal?)i.Amount, ct) ?? 0m;
 
-                var expense = await _context.Expenses
-                    .Where(e => e.Date >= monthStart && e.Date <= monthEnd && e.Status == "FINAL_APPROVED")
-                    .SumAsync(e => (decimal)e.Amount);
+                var expense = await approvedExpenses
+                    .Where(e => e.Date >= monthStart && e.Date < nextMonthStart)
+                    .SumAsync(e => (decimal?)e.Amount, ct) ?? 0m;
 
                 report.YearlyTrends.Add(new MonthlyTrendDto
                 {
@@ -48,19 +71,19 @@ namespace EOC.Finance.API.Services
                 });
             }
 
-            // 2. Church Performance Ranking
-            var churches = await _context.Churches.ToListAsync();
-            var performanceList = new List<ChurchPerformanceDto>();
+            // 2. Church Performance Ranking (within authorized scope)
+            var churches = await churchesQuery.ToListAsync(ct);
+            var performanceList = new List<ChurchPerformanceDto>(churches.Count);
 
             foreach (var church in churches)
             {
-                var totalInc = await _context.IncomeRecords
-                    .Where(i => i.ChurchId == church.Id && i.Status == "APPROVED")
-                    .SumAsync(i => (decimal)i.Amount);
+                var totalInc = await approvedIncomes
+                    .Where(i => i.ChurchId == church.Id)
+                    .SumAsync(i => (decimal?)i.Amount, ct) ?? 0m;
 
-                var totalExp = await _context.Expenses
-                    .Where(e => e.ChurchId == church.Id && e.Status == "FINAL_APPROVED")
-                    .SumAsync(e => (decimal)e.Amount);
+                var totalExp = await approvedExpenses
+                    .Where(e => e.ChurchId == church.Id)
+                    .SumAsync(e => (decimal?)e.Amount, ct) ?? 0m;
 
                 performanceList.Add(new ChurchPerformanceDto
                 {
@@ -76,15 +99,13 @@ namespace EOC.Finance.API.Services
                 .Take(10)
                 .ToList();
 
-            // 3. Donation Behavior Tracking
-            var donors = await _context.Donors.ToListAsync();
+            // 3. Donation Behavior Tracking (within authorized scope)
+            var donors = await donorsQuery.ToListAsync(ct);
             if (donors.Any())
             {
                 report.DonorInsights.TotalDonors = donors.Count;
                 report.DonorInsights.AverageDonation = donors.Average(d => d.TotalDonatedAmount);
-                
-                // Simplified Retention calculation (Repeat vs Total)
-                var repeatDonors = donors.Count(d => d.TotalDonatedAmount > (d.TotalDonatedAmount / 2)); // Mock logic
+                var repeatDonors = donors.Count(d => d.TotalDonatedAmount > 0);
                 report.DonorInsights.RetentionRate = (decimal)repeatDonors / donors.Count * 100;
             }
 
