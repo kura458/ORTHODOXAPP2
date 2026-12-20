@@ -25,6 +25,7 @@ namespace EOC.Finance.API.Services
         public List<Expense> Expenses { get; set; } = new();
         public List<MemberContribution> MemberContributions { get; set; } = new();
         public List<Payment> Payments { get; set; } = new();
+        public List<CurrencyRate> CurrencyRates { get; set; } = new();
         public List<Budget> Budgets { get; set; } = new();
         public List<Document> Documents { get; set; } = new();
         public List<ChurchAsset> ChurchAssets { get; set; } = new();
@@ -37,7 +38,7 @@ namespace EOC.Finance.API.Services
         public int TotalRecordCount() =>
             Dioceses.Count + Churches.Count + Users.Count + PasswordResetChallenges.Count +
             IncomeRecords.Count + Expenses.Count + MemberContributions.Count + Payments.Count +
-            Budgets.Count + Documents.Count + ChurchAssets.Count + Notifications.Count +
+            CurrencyRates.Count + Budgets.Count + Documents.Count + ChurchAssets.Count + Notifications.Count +
             Donors.Count + AuditLogs.Count + SystemLogs.Count + LoginHistory.Count;
     }
 
@@ -277,6 +278,10 @@ namespace EOC.Finance.API.Services
                 return new BackupRestoreResult(false, 400, "BACKUP_CORRUPTED_OR_TAMPERED", "Backup integrity or decryption verification failed.", 0, 0);
             }
 
+            await using var tx = targetContext.Database.IsRelational()
+                ? await targetContext.Database.BeginTransactionAsync(ct)
+                : null;
+
             await ClearAllTablesAsync(targetContext, ct);
             await InsertSnapshotAsync(targetContext, snapshot, ct);
 
@@ -290,6 +295,7 @@ namespace EOC.Finance.API.Services
                 await targetContext.Expenses.CountAsync(ct) +
                 await targetContext.MemberContributions.CountAsync(ct) +
                 await targetContext.Payments.CountAsync(ct) +
+                await targetContext.CurrencyRates.CountAsync(ct) +
                 await targetContext.Budgets.CountAsync(ct) +
                 await targetContext.Documents.CountAsync(ct) +
                 await targetContext.ChurchAssets.CountAsync(ct) +
@@ -302,6 +308,7 @@ namespace EOC.Finance.API.Services
             var expectedCount = snapshot.TotalRecordCount();
             if (verifiedCount != expectedCount)
             {
+                if (tx != null) await tx.RollbackAsync(ct);
                 return new BackupRestoreResult(
                     false,
                     500,
@@ -311,7 +318,8 @@ namespace EOC.Finance.API.Services
                     verifiedCount);
             }
 
-            return new BackupRestoreResult(true, 200, null, null, 16, verifiedCount);
+            if (tx != null) await tx.CommitAsync(ct);
+            return new BackupRestoreResult(true, 200, null, null, 17, verifiedCount);
         }
 
         public List<string> GetAvailableBackups()
@@ -337,6 +345,7 @@ namespace EOC.Finance.API.Services
                 Expenses = await db.Expenses.AsNoTracking().ToListAsync(ct),
                 MemberContributions = await db.MemberContributions.AsNoTracking().ToListAsync(ct),
                 Payments = await db.Payments.AsNoTracking().ToListAsync(ct),
+                CurrencyRates = await db.CurrencyRates.AsNoTracking().ToListAsync(ct),
                 Budgets = await db.Budgets.AsNoTracking().ToListAsync(ct),
                 Documents = await db.Documents.AsNoTracking().ToListAsync(ct),
                 ChurchAssets = await db.ChurchAssets.AsNoTracking().ToListAsync(ct),
@@ -358,6 +367,7 @@ namespace EOC.Finance.API.Services
             db.ChurchAssets.RemoveRange(await db.ChurchAssets.ToListAsync(ct));
             db.Documents.RemoveRange(await db.Documents.ToListAsync(ct));
             db.Budgets.RemoveRange(await db.Budgets.ToListAsync(ct));
+            db.CurrencyRates.RemoveRange(await db.CurrencyRates.ToListAsync(ct));
             db.Payments.RemoveRange(await db.Payments.ToListAsync(ct));
             db.MemberContributions.RemoveRange(await db.MemberContributions.ToListAsync(ct));
             db.Expenses.RemoveRange(await db.Expenses.ToListAsync(ct));
@@ -386,6 +396,7 @@ namespace EOC.Finance.API.Services
             await db.Expenses.AddRangeAsync(s.Expenses, ct);
             await db.MemberContributions.AddRangeAsync(s.MemberContributions, ct);
             await db.Payments.AddRangeAsync(s.Payments, ct);
+            await db.CurrencyRates.AddRangeAsync(s.CurrencyRates, ct);
             await db.Budgets.AddRangeAsync(s.Budgets, ct);
             await db.Documents.AddRangeAsync(s.Documents, ct);
             await db.ChurchAssets.AddRangeAsync(s.ChurchAssets, ct);
