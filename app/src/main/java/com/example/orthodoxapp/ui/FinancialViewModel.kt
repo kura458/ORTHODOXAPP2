@@ -428,33 +428,52 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
             else -> "member"
         }
         setRole(roleString)
-        
-        // Auto-award two mock certificates if they have none, so the Certificates Screen is populated
-        viewModelScope.launch {
-            try {
-                val certs = repository.getCertificatesByUser(user.id).first()
-                if (certs.isEmpty()) {
-                    repository.addCertificate(
-                        userId = user.id,
-                        churchId = user.churchId ?: 1L,
-                        title = "Certificate of Spiritual Devotion",
-                        awardType = "SERVICE",
-                        description = "In recognition of outstanding dedication, faithful attendance, and active participation in the holy services of the parish.",
-                        issuerId = 1L
-                    )
-                    repository.addCertificate(
-                        userId = user.id,
-                        churchId = user.churchId ?: 1L,
-                        title = "Sacred Liturgy & Hymnody Training",
-                        awardType = "PROGRAM",
-                        description = "Awarded for completing the ecclesiastical educational course in traditional liturgical hymns and Geez language basics.",
-                        issuerId = 1L
-                    )
-                }
-            } catch (_: Exception) {}
-        }
-        
         _loginState.value = LoginState.Success(roleString)
+    }
+
+    fun issueAuthorizedCertificate(
+        targetUserId: Long,
+        churchId: Long,
+        title: String,
+        awardType: String,
+        description: String
+    ) {
+        viewModelScope.launch {
+            val actor = SecurityManager.getAuthenticatedUser()
+            val allowedRoles = setOf("SYNOD_ADMIN", "DIOCESE_ADMIN", "CHURCH_ADMIN")
+            if (actor == null || actor.role?.uppercase() !in allowedRoles) {
+                _actionState.value = ActionState.Error("Only an authorized church, diocese, or synod administrator can issue certificates.")
+                return@launch
+            }
+            if (title.isBlank() || description.isBlank()) {
+                _actionState.value = ActionState.Error("Certificate title and achievement description are required.")
+                return@launch
+            }
+            _actionState.value = ActionState.Loading
+            try {
+                repository.addCertificate(
+                    userId = targetUserId,
+                    churchId = churchId,
+                    title = title.trim(),
+                    awardType = awardType.trim(),
+                    description = description.trim(),
+                    issuerId = actor.id
+                )
+                repository.insertAuditLog(
+                    AuditLog(
+                        userId = actor.id,
+                        action = "CERTIFICATE_ISSUED",
+                        tableName = "certificates",
+                        recordId = targetUserId,
+                        details = "Issued '$title' ($awardType) for user=$targetUserId, church=$churchId",
+                        timestamp = System.currentTimeMillis()
+                    )
+                )
+                _actionState.value = ActionState.Success
+            } catch (e: Exception) {
+                _actionState.value = ActionState.Error(e.message ?: "Failed to issue certificate.")
+            }
+        }
     }
 
     fun setRole(roleString: String) {
