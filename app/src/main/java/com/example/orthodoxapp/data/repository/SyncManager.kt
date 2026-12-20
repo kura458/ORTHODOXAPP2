@@ -99,7 +99,12 @@ class SyncManager(
 
             outcome
         } catch (e: IOException) {
-            val reason = e.message ?: "Network I/O error"
+            val prefix = if (SecurityManager.isUseLocalServer()) {
+                "Local server (${SecurityManager.getLocalServerUrl()}) unreachable"
+            } else {
+                "Network I/O error"
+            }
+            val reason = "$prefix: ${e.message ?: "connection failed"}"
             recordFailure(item, reason)
             SyncItemOutcome.TransientFailure(reason)
         } catch (e: Exception) {
@@ -162,23 +167,31 @@ class SyncManager(
     }
 
     private suspend fun syncPayment(id: Long): SyncItemOutcome {
-        val payment = financeDao.getIncomeById(id)
+        val payment = financeDao.getPaymentById(id)
             ?: return SyncItemOutcome.PermanentFailure("Local payment record #$id not found")
 
         val currentUser = SecurityManager.getAuthenticatedUser()
+        val memberId = payment.memberId ?: currentUser?.id
             ?: return SyncItemOutcome.PermanentFailure("Authenticated user profile required to sync payment #$id")
 
         val request = GatewayPaymentInitiateRequest(
-            paymentType = payment.category?.ifBlank { "Tithe" } ?: "Tithe",
-            originalAmount = payment.amount,
-            currencyCode = "ETB",
+            paymentType = payment.paymentType.ifBlank { "Tithe" },
+            originalAmount = payment.originalAmount,
+            currencyCode = payment.currencyCode.ifBlank { "ETB" },
             churchId = payment.churchId,
-            memberId = currentUser.id,
-            paymentMethod = payment.paymentMethod ?: "Offline",
-            referenceNumber = payment.referenceNumber
+            memberId = memberId,
+            paymentMethod = payment.paymentMethod.ifBlank { "Offline" },
+            referenceNumber = payment.referenceNumber,
+            clientTransactionId = payment.clientTransactionId ?: "PAY-${payment.id}"
         )
 
         val response = api.initiateGatewayPayment(request)
+        if (response.isSuccessful) {
+            val body = response.body()
+            val serverStatus = body?.status?.takeIf { it.isNotBlank() } ?: "Pending"
+            val serverReceipt = body?.receiptNumber?.takeIf { it.isNotBlank() } ?: payment.receiptNumber
+            financeDao.updatePaymentSyncState(id, serverStatus, serverReceipt, isSynced = true)
+        }
         return classifyHttpResponse(response.isSuccessful, response.code(), response.message())
     }
 

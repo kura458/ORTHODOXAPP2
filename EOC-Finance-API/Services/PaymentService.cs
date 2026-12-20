@@ -242,6 +242,32 @@ namespace EOC.Finance.API.Services
             long currentUserId,
             CancellationToken ct = default)
         {
+            var normalizedClientTxId = string.IsNullOrWhiteSpace(dto.ClientTransactionId)
+                ? null
+                : dto.ClientTransactionId.Trim();
+
+            if (normalizedClientTxId != null)
+            {
+                var existing = await _context.Payments
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(p => p.ChurchId == dto.ChurchId && p.ClientTransactionId == normalizedClientTxId, ct);
+                if (existing != null)
+                {
+                    var existingCheckoutUrl =
+                        $"{(_config?["PaymentGateway:BaseCheckoutUrl"] ?? "https://checkout.tewahedo-finance.org").TrimEnd('/')}/pay/{Uri.EscapeDataString(existing.PaymentMethod)}?receipt={Uri.EscapeDataString(existing.ReceiptNumber)}";
+
+                    return new PaymentInitiateResponseDto
+                    {
+                        PaymentId = existing.Id,
+                        ReceiptNumber = existing.ReceiptNumber,
+                        Status = existing.Status,
+                        Provider = existing.PaymentMethod,
+                        CheckoutUrl = existingCheckoutUrl,
+                        AmountEtb = existing.Amount
+                    };
+                }
+            }
+
             var (normalizedCurrency, exchangeRate, finalEtbValue, normalizedRef) =
                 await ValidateAndResolveRateAsync(dto.OriginalAmount, dto.CurrencyCode, dto.ChurchId, dto.ReferenceNumber, ct);
 
@@ -260,6 +286,7 @@ namespace EOC.Finance.API.Services
                 MemberId = dto.MemberId,
                 PaymentMethod = dto.PaymentMethod.Trim(),
                 ReferenceNumber = normalizedRef,
+                ClientTransactionId = normalizedClientTxId,
                 Status = "Pending",
                 CreatedBy = currentUserId,
                 ReceiptNumber = receiptNo

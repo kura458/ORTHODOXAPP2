@@ -50,7 +50,7 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         ChurchAsset::class,
         FinancialApproval::class
     ],
-    version = 26,
+    version = 27,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -69,6 +69,13 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_26_27 = object : Migration(26, 27) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE payments ADD COLUMN clientTransactionId TEXT")
+                db.execSQL("ALTER TABLE payments ADD COLUMN isSynced INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun getDatabase(context: android.content.Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 System.loadLibrary("sqlcipher")
@@ -80,7 +87,7 @@ abstract class AppDatabase : RoomDatabase() {
                     Constants.DATABASE_NAME
                 )
                 .openHelperFactory(factory)
-                .addMigrations(MIGRATION_25_26)
+                .addMigrations(MIGRATION_25_26, MIGRATION_26_27)
                 .build()
                 INSTANCE = instance
                 instance

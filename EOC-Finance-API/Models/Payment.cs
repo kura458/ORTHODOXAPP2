@@ -50,6 +50,8 @@ namespace EOC.Finance.API.Models
         public string? ProviderTransactionId { get; set; }
         [MaxLength(128)]
         public string? ProviderEventId { get; set; }
+        [MaxLength(64)]
+        public string? ClientTransactionId { get; set; }
         public DateTime? VerifiedAtUtc { get; set; }
 
         [Required]

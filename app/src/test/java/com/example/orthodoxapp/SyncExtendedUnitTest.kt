@@ -3,12 +3,14 @@ package com.example.orthodoxapp
 import com.example.orthodoxapp.data.local.dao.FinanceDao
 import com.example.orthodoxapp.data.local.dao.SyncDao
 import com.example.orthodoxapp.data.model.Income
+import com.example.orthodoxapp.data.model.Payment
 import com.example.orthodoxapp.data.model.SyncQueue
 import com.example.orthodoxapp.data.model.User
 import com.example.orthodoxapp.data.network.ApiService
 import com.example.orthodoxapp.data.network.CreateIncomeRequestDto
 import com.example.orthodoxapp.data.network.GatewayPaymentInitiateRequest
 import com.example.orthodoxapp.data.network.GatewayPaymentInitiateResponse
+import com.example.orthodoxapp.data.network.NetworkClient
 import com.example.orthodoxapp.data.repository.SyncItemOutcome
 import com.example.orthodoxapp.data.repository.SyncManager
 import com.example.orthodoxapp.security.SecurityManager
@@ -98,15 +100,34 @@ class SyncExtendedUnitTest {
             override suspend fun clearQueue() {}
         }
 
-        val paymentRecord = Income(id = 55L, churchId = 1L, accountId = 1L, amount = 500.0, source = "Tithe", createdBy = 4L, category = "TITHE")
+        val paymentRecord = Payment(
+            id = 55L,
+            paymentType = "Tithe",
+            amount = 500.0,
+            originalAmount = 500.0,
+            currencyCode = "ETB",
+            churchId = 1L,
+            memberId = null,
+            paymentMethod = "Telebirr",
+            clientTransactionId = "PAY-LOCAL-55"
+        )
+        var syncedReceiptNumber: String? = null
         val financeDao = Proxy.newProxyInstance(
             FinanceDao::class.java.classLoader,
             arrayOf(FinanceDao::class.java)
-        ) { _, method, _ ->
-            if (method.name == "getIncomeById") paymentRecord else null
+        ) { _, method, args ->
+            when (method.name) {
+                "getPaymentById" -> paymentRecord
+                "updatePaymentSyncState" -> {
+                    syncedReceiptNumber = args?.get(2) as? String
+                    Unit
+                }
+                else -> null
+            }
         } as FinanceDao
 
         var capturedMemberId: Long? = null
+        var capturedClientTxId: String? = null
         val apiService = Proxy.newProxyInstance(
             ApiService::class.java.classLoader,
             arrayOf(ApiService::class.java)
@@ -114,6 +135,7 @@ class SyncExtendedUnitTest {
             if (method.name == "initiateGatewayPayment") {
                 val req = args?.get(0) as GatewayPaymentInitiateRequest
                 capturedMemberId = req.memberId
+                capturedClientTxId = req.clientTransactionId
                 Response.success(
                     GatewayPaymentInitiateResponse(
                         paymentId = "pay-55",
@@ -134,7 +156,7 @@ class SyncExtendedUnitTest {
         val unauth = manager.processSyncItem(SyncQueue(id = 9L, entityType = "PAYMENT", entityId = 55L, action = "CREATE"))
         assertTrue(unauth is SyncItemOutcome.PermanentFailure)
 
-        // Authenticated -> uses real user email (never offline@church.local)
+        // Authenticated -> uses real Payment record, clientTransactionId, and updates receiptNumber
         SecurityManager.authenticate(
             User(id = 4L, name = "Abba Tesfaye", email = "tesfaye@church.org", passwordHash = "", roleId = 4L, churchId = 1L),
             "jwt-token"
@@ -142,6 +164,16 @@ class SyncExtendedUnitTest {
         val auth = manager.processSyncItem(SyncQueue(id = 10L, entityType = "PAYMENT", entityId = 55L, action = "CREATE"))
         assertTrue(auth is SyncItemOutcome.Synced)
         assertEquals(4L, capturedMemberId)
+        assertEquals("PAY-LOCAL-55", capturedClientTxId)
+        assertEquals("RCPT-55", syncedReceiptNumber)
+    }
+
+    @Test
+    fun networkClient_normalizesLocalServerUrls() {
+        assertEquals("http://192.168.1.50:5000/api/", NetworkClient.normalizeApiBaseUrl("192.168.1.50:5000"))
+        assertEquals("http://192.168.1.50:5000/api/", NetworkClient.normalizeApiBaseUrl("http://192.168.1.50:5000/api"))
+        assertEquals("https://church-lan.local/api/", NetworkClient.normalizeApiBaseUrl("https://church-lan.local/api/"))
+        assertEquals(null, NetworkClient.normalizeApiBaseUrl("   "))
     }
 
     @Test
