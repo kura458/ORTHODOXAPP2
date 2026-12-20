@@ -51,9 +51,11 @@ builder.Services.AddDbContext<AppDbContext>(options =>
 builder.Services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();  
 
 // Register all 17 Ecclesiastical Services
+builder.Services.AddHttpClient();
 builder.Services.AddScoped<IEmailSender, SmtpEmailSender>();
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IGatewaySignatureService, GatewaySignatureService>();
+builder.Services.AddScoped<IPaymentGatewayRouter, HttpPaymentGatewayRouter>();
 builder.Services.AddScoped<IPaymentService, PaymentService>();
 builder.Services.AddScoped<IAdvancedAnalyticsService, AdvancedAnalyticsService>();
 builder.Services.AddScoped<IAdvancedSecurityService, AdvancedSecurityService>();
