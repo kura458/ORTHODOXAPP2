@@ -1309,4 +1309,49 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
         });
         Assert.Equal(HttpStatusCode.BadRequest, stalePay.StatusCode);
     }
+
+    [Fact]
+    public async Task OrganizationAndAnalytics_EnforceChurchAndDioceseScope()
+    {
+        await _factory.SeedAsync();
+        var synod = await CreateAuthenticatedClientAsync("synod@test.local");
+        var diocese1 = await CreateAuthenticatedClientAsync("diocese1@test.local");
+        var treasurerA = await CreateAuthenticatedClientAsync("treasurerA@test.local");
+
+        // 1. Organization churches & dioceses are scoped per role
+        var synodChurches = await synod.GetFromJsonAsync<List<Church>>("/api/v1/organization/churches");
+        Assert.Contains(synodChurches!, c => c.Id == 30);
+
+        var dioceseChurches = await diocese1.GetFromJsonAsync<List<Church>>("/api/v1/organization/churches");
+        Assert.NotNull(dioceseChurches);
+        Assert.All(dioceseChurches!, c => Assert.Equal(1L, c.DioceseId));
+        Assert.DoesNotContain(dioceseChurches!, c => c.Id == 30);
+
+        var dioceseList = await diocese1.GetFromJsonAsync<List<Diocese>>("/api/v1/organization/dioceses");
+        Assert.Single(dioceseList!);
+        Assert.Equal(1L, dioceseList![0].Id);
+
+        var churchChurches = await treasurerA.GetFromJsonAsync<List<Church>>("/api/v1/organization/churches");
+        Assert.Single(churchChurches!);
+        Assert.Equal(10L, churchChurches![0].Id);
+
+        var churchDioceses = await treasurerA.GetFromJsonAsync<List<Diocese>>("/api/v1/organization/dioceses");
+        Assert.Single(churchDioceses!);
+        Assert.Equal(1L, churchDioceses![0].Id);
+
+        // 2. Diocese Admin cannot access national analytics -> 403 Forbidden
+        var nationalDenied = await diocese1.GetAsync("/api/v1/analytics/national-report/2026");
+        Assert.Equal(HttpStatusCode.Forbidden, nationalDenied.StatusCode);
+
+        // 3. Diocese Admin receives only their diocese's churches in diocesan-report
+        var diocesanReport = await diocese1.GetFromJsonAsync<AdvancedAnalyticsReportDto>("/api/v1/analytics/diocesan-report/2026");
+        Assert.NotNull(diocesanReport);
+        Assert.DoesNotContain(diocesanReport!.TopPerformingChurches, c => c.ChurchId == 30L);
+        Assert.Contains(diocesanReport.TopPerformingChurches, c => c.ChurchId == 10L);
+
+        // 4. Synod Admin accesses national-report and sees all dioceses' churches
+        var nationalReport = await synod.GetFromJsonAsync<AdvancedAnalyticsReportDto>("/api/v1/analytics/national-report/2026");
+        Assert.NotNull(nationalReport);
+        Assert.Contains(nationalReport!.TopPerformingChurches, c => c.ChurchId == 30L);
+    }
 }
