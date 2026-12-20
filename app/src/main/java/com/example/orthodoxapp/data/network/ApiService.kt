@@ -105,6 +105,12 @@ interface ApiService {
 
     @GET("v1/payment/status/{receiptNumber}")
     suspend fun getGatewayPaymentStatus(@Path("receiptNumber") receiptNumber: String): Response<GatewayPaymentStatusResponse>
+
+    @GET("v1/report/church/{churchId}/summary")
+    suspend fun getChurchReportSummary(
+        @Path("churchId") churchId: Long,
+        @Query("period") period: String = "ALL"
+    ): Response<ChurchFinancialReportResponse>
 }
 
 // Data Classes for Network Transfer
@@ -240,6 +246,16 @@ data class GatewayPaymentStatusResponse(
     val paymentMethod: String,
     val amountEtb: Double,
     val verifiedAtUtc: String? = null
+)
+
+data class ChurchFinancialReportResponse(
+    val churchId: Long,
+    val churchName: String,
+    val period: String,
+    val totalIncome: Double,
+    val totalExpenses: Double,
+    val netBalance: Double,
+    val generatedAt: String
 )
 
 data class ServerExchangeRateDto(

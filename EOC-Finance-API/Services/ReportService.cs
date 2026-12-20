@@ -8,9 +8,11 @@ namespace EOC.Finance.API.Services
 {
     public interface IReportService
     {
-        Task<ChurchFinancialReportDto> GenerateChurchReportAsync(long churchId);
-        Task<DioceseFinancialReportDto> GenerateDioceseReportAsync(long dioceseId);
-        Task<NationalFinancialReportDto> GenerateNationalReportAsync();
+        Task<ChurchFinancialReportDto> GenerateChurchReportAsync(long churchId, string period = "ALL", CancellationToken ct = default);
+        Task<IntermediateUnitFinancialReportDto> GenerateIntermediateUnitReportAsync(long unitId, string period = "ALL", CancellationToken ct = default);
+        Task<DepartmentFinancialReportDto> GenerateDepartmentReportAsync(long departmentId, string period = "ALL", CancellationToken ct = default);
+        Task<DioceseFinancialReportDto> GenerateDioceseReportAsync(long dioceseId, string period = "ALL", CancellationToken ct = default);
+        Task<NationalFinancialReportDto> GenerateNationalReportAsync(string period = "ALL", CancellationToken ct = default);
         Task<IEnumerable<ReportDto>> GetReportsByChurchAsync(long churchId);
         Task<ReportDto> GenerateReportAsync(long churchId, string type, long userId);
     }
@@ -24,23 +26,46 @@ namespace EOC.Finance.API.Services
             _context = context;
         }
 
-        public async Task<ChurchFinancialReportDto> GenerateChurchReportAsync(long churchId)
+        private static (string NormalizedPeriod, DateTime? CutoffUtc) ResolvePeriodCutoff(string? period)
         {
-            var church = await _context.Churches.FindAsync(churchId);
-            if (church == null) throw new Exception("Church not found");
+            var normalized = (period ?? "ALL").Trim().ToUpperInvariant();
+            var now = DateTime.UtcNow;
+            DateTime? cutoff = normalized switch
+            {
+                "DAILY" => now.Date,
+                "MONTHLY" => new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc),
+                "YEARLY" => new DateTime(now.Year, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+                _ => null
+            };
+            return (cutoff.HasValue ? normalized : "ALL", cutoff);
+        }
 
-            var totalIncome = await _context.IncomeRecords
-                .Where(i => i.ChurchId == churchId && i.Status == "APPROVED")
-                .SumAsync(i => (decimal)i.Amount);
+        public async Task<ChurchFinancialReportDto> GenerateChurchReportAsync(long churchId, string period = "ALL", CancellationToken ct = default)
+        {
+            var church = await _context.Churches.FindAsync(new object[] { churchId }, ct)
+                ?? throw new Exception("Church not found");
 
-            var totalExpenses = await _context.Expenses
-                .Where(e => e.ChurchId == churchId && e.Status == "APPROVED")
-                .SumAsync(e => (decimal)e.Amount);
+            var (normalizedPeriod, cutoff) = ResolvePeriodCutoff(period);
+
+            var incomeQuery = _context.IncomeRecords
+                .Where(i => i.ChurchId == churchId && i.Status == "APPROVED");
+            var expenseQuery = _context.Expenses
+                .Where(e => e.ChurchId == churchId && e.Status == "APPROVED");
+
+            if (cutoff.HasValue)
+            {
+                incomeQuery = incomeQuery.Where(i => i.Date >= cutoff.Value);
+                expenseQuery = expenseQuery.Where(e => e.Date >= cutoff.Value);
+            }
+
+            var totalIncome = await incomeQuery.SumAsync(i => (decimal)i.Amount, ct);
+            var totalExpenses = await expenseQuery.SumAsync(e => (decimal)e.Amount, ct);
 
             return new ChurchFinancialReportDto
             {
                 ChurchId = church.Id,
                 ChurchName = church.Name,
+                Period = normalizedPeriod,
                 TotalIncome = totalIncome,
                 TotalExpenses = totalExpenses,
                 NetBalance = totalIncome - totalExpenses,
@@ -48,20 +73,92 @@ namespace EOC.Finance.API.Services
             };
         }
 
-        public async Task<DioceseFinancialReportDto> GenerateDioceseReportAsync(long dioceseId)
+        public async Task<IntermediateUnitFinancialReportDto> GenerateIntermediateUnitReportAsync(long unitId, string period = "ALL", CancellationToken ct = default)
         {
-            var diocese = await _context.Dioceses.FindAsync(dioceseId);
-            if (diocese == null) throw new Exception("Diocese not found");
+            var unit = await _context.IntermediateUnits.FindAsync(new object[] { unitId }, ct)
+                ?? throw new Exception("Intermediate unit not found");
 
-            var churches = await _context.Churches.Where(c => c.DioceseId == dioceseId).ToListAsync();
+            var (normalizedPeriod, _) = ResolvePeriodCutoff(period);
+            var churches = await _context.Churches.Where(c => c.IntermediateUnitId == unitId).ToListAsync(ct);
+
+            var comparisons = new List<ChurchFinancialReportDto>();
+            decimal sumIncome = 0m;
+            decimal sumExpenses = 0m;
+
+            foreach (var church in churches)
+            {
+                var report = await GenerateChurchReportAsync(church.Id, normalizedPeriod, ct);
+                comparisons.Add(report);
+                sumIncome += report.TotalIncome;
+                sumExpenses += report.TotalExpenses;
+            }
+
+            return new IntermediateUnitFinancialReportDto
+            {
+                IntermediateUnitId = unit.Id,
+                IntermediateUnitName = unit.Name,
+                DioceseId = unit.DioceseId,
+                Period = normalizedPeriod,
+                TotalIncome = sumIncome,
+                TotalExpenses = sumExpenses,
+                NetBalance = sumIncome - sumExpenses,
+                ChurchComparisons = comparisons.OrderByDescending(r => r.NetBalance).ToList(),
+                GeneratedAt = DateTime.UtcNow
+            };
+        }
+
+        public async Task<DepartmentFinancialReportDto> GenerateDepartmentReportAsync(long departmentId, string period = "ALL", CancellationToken ct = default)
+        {
+            var dept = await _context.ChurchDepartments.FindAsync(new object[] { departmentId }, ct)
+                ?? throw new Exception("Department not found");
+
+            var (normalizedPeriod, cutoff) = ResolvePeriodCutoff(period);
+            var deptTag = $"[DEPT:{dept.Id}]";
+
+            var incomeQuery = _context.IncomeRecords
+                .Where(i => i.ChurchId == dept.ChurchId && i.Status == "APPROVED" &&
+                            ((i.Description != null && i.Description.Contains(deptTag)) || i.Category == dept.Name));
+            var expenseQuery = _context.Expenses
+                .Where(e => e.ChurchId == dept.ChurchId && e.Status == "APPROVED" &&
+                            ((e.Description != null && e.Description.Contains(deptTag)) || e.Category == dept.Name));
+
+            if (cutoff.HasValue)
+            {
+                incomeQuery = incomeQuery.Where(i => i.Date >= cutoff.Value);
+                expenseQuery = expenseQuery.Where(e => e.Date >= cutoff.Value);
+            }
+
+            var totalIncome = await incomeQuery.SumAsync(i => (decimal)i.Amount, ct);
+            var totalExpenses = await expenseQuery.SumAsync(e => (decimal)e.Amount, ct);
+
+            return new DepartmentFinancialReportDto
+            {
+                DepartmentId = dept.Id,
+                DepartmentName = dept.Name,
+                ChurchId = dept.ChurchId,
+                Period = normalizedPeriod,
+                TotalIncome = totalIncome,
+                TotalExpenses = totalExpenses,
+                NetBalance = totalIncome - totalExpenses,
+                GeneratedAt = DateTime.UtcNow
+            };
+        }
+
+        public async Task<DioceseFinancialReportDto> GenerateDioceseReportAsync(long dioceseId, string period = "ALL", CancellationToken ct = default)
+        {
+            var diocese = await _context.Dioceses.FindAsync(new object[] { dioceseId }, ct)
+                ?? throw new Exception("Diocese not found");
+
+            var (normalizedPeriod, _) = ResolvePeriodCutoff(period);
+            var churches = await _context.Churches.Where(c => c.DioceseId == dioceseId).ToListAsync(ct);
             var churchReports = new List<ChurchFinancialReportDto>();
-            
+
             decimal sumIncome = 0;
             decimal sumExpenses = 0;
 
-            foreach(var church in churches)
+            foreach (var church in churches)
             {
-                var report = await GenerateChurchReportAsync(church.Id);
+                var report = await GenerateChurchReportAsync(church.Id, normalizedPeriod, ct);
                 churchReports.Add(report);
                 sumIncome += report.TotalIncome;
                 sumExpenses += report.TotalExpenses;
@@ -71,6 +168,7 @@ namespace EOC.Finance.API.Services
             {
                 DioceseId = diocese.Id,
                 DioceseName = diocese.Name,
+                Period = normalizedPeriod,
                 SumTotalIncome = sumIncome,
                 SumTotalExpenses = sumExpenses,
                 TotalNetBalance = sumIncome - sumExpenses,
@@ -78,17 +176,18 @@ namespace EOC.Finance.API.Services
             };
         }
 
-        public async Task<NationalFinancialReportDto> GenerateNationalReportAsync()
+        public async Task<NationalFinancialReportDto> GenerateNationalReportAsync(string period = "ALL", CancellationToken ct = default)
         {
-            var dioceses = await _context.Dioceses.ToListAsync();
+            var (normalizedPeriod, _) = ResolvePeriodCutoff(period);
+            var dioceses = await _context.Dioceses.ToListAsync(ct);
             var dioceseReports = new List<DioceseFinancialReportDto>();
 
             decimal nationalIncome = 0;
             decimal nationalExpenses = 0;
 
-            foreach(var diocese in dioceses)
+            foreach (var diocese in dioceses)
             {
-                var report = await GenerateDioceseReportAsync(diocese.Id);
+                var report = await GenerateDioceseReportAsync(diocese.Id, normalizedPeriod, ct);
                 dioceseReports.Add(report);
                 nationalIncome += report.SumTotalIncome;
                 nationalExpenses += report.SumTotalExpenses;
@@ -96,6 +195,7 @@ namespace EOC.Finance.API.Services
 
             return new NationalFinancialReportDto
             {
+                Period = normalizedPeriod,
                 AllEthiopiaTotalIncome = nationalIncome,
                 AllEthiopiaTotalExpenses = nationalExpenses,
                 NationalReserve = nationalIncome - nationalExpenses,
