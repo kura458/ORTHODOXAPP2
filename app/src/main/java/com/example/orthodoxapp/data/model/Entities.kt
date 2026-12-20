@@ -545,7 +545,9 @@ data class Payment(
     val paymentMethod: String,
     val referenceNumber: String? = null,
     val status: String = "Pending",
-    val receiptNumber: String = ""
+    val receiptNumber: String = "",
+    val clientTransactionId: String? = null,
+    val isSynced: Boolean = false
 )
 
 @Entity(tableName = "sync_queue")

@@ -54,6 +54,15 @@ object SecurityManager {
 
     fun getLanguageCode(): String = prefsHelper?.getLanguageCode() ?: "EN"
 
+    fun setLocalServerConfig(enabled: Boolean, rawUrl: String) {
+        prefsHelper?.setUseLocalServer(enabled)
+        prefsHelper?.saveLocalServerUrl(rawUrl)
+    }
+
+    fun isUseLocalServer(): Boolean = prefsHelper?.isUseLocalServer() ?: false
+
+    fun getLocalServerUrl(): String = prefsHelper?.getLocalServerUrl() ?: ""
+
     enum class Action {
         CREATE, READ, UPDATE, DELETE, APPROVE, EXPORT, AUDIT
     }

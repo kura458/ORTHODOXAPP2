@@ -5,19 +5,27 @@ using Microsoft.EntityFrameworkCore;
 
 namespace EOC.Finance.API.Services;
 
-public sealed record UserScope(long UserId, string Role, long? ChurchId, long? DioceseId);
+public sealed record UserScope(
+    long UserId,
+    string Role,
+    long? ChurchId,
+    long? DioceseId,
+    long? IntermediateUnitId = null,
+    long? DepartmentId = null);
 
 public interface IChurchScopeService
 {
     UserScope? GetUserScope(ClaimsPrincipal user);
     Task<bool> CanAccessChurchAsync(ClaimsPrincipal user, long targetChurchId, CancellationToken ct = default);
+    Task<bool> CanAccessIntermediateUnitAsync(ClaimsPrincipal user, long targetIntermediateUnitId, CancellationToken ct = default);
+    Task<bool> CanAccessDepartmentAsync(ClaimsPrincipal user, long targetDepartmentId, CancellationToken ct = default);
     Task<bool> CanReadChurchFinancialsAsync(ClaimsPrincipal user, long targetChurchId, CancellationToken ct = default);
     Task<IReadOnlyList<long>?> GetScopedChurchIdsAsync(ClaimsPrincipal user, CancellationToken ct = default);
 }
 
 /// <summary>
-/// Enforces server-side church and diocese ownership using authenticated JWT claims
-/// and database relationships (never client-supplied scope IDs).
+/// Enforces server-side 5-level ecclesiastical hierarchy ownership (Synod -> Diocese ->
+/// IntermediateUnit -> Church -> ChurchDepartment) using authenticated JWT claims.
 /// </summary>
 public sealed class ChurchScopeService : IChurchScopeService
 {
@@ -40,8 +48,10 @@ public sealed class ChurchScopeService : IChurchScopeService
 
         long? churchId = long.TryParse(user.FindFirst("ChurchId")?.Value, out var cid) ? cid : null;
         long? dioceseId = long.TryParse(user.FindFirst("DioceseId")?.Value, out var did) ? did : null;
+        long? intermediateUnitId = long.TryParse(user.FindFirst("IntermediateUnitId")?.Value, out var iuid) ? iuid : null;
+        long? departmentId = long.TryParse(user.FindFirst("DepartmentId")?.Value, out var deptId) ? deptId : null;
 
-        return new UserScope(userId, role, churchId, dioceseId);
+        return new UserScope(userId, role, churchId, dioceseId, intermediateUnitId, departmentId);
     }
 
     public async Task<bool> CanAccessChurchAsync(ClaimsPrincipal user, long targetChurchId, CancellationToken ct = default)
@@ -59,22 +69,76 @@ public sealed class ChurchScopeService : IChurchScopeService
 
         if (scope.Role == AppRoles.DioceseAdmin)
         {
-            if (!scope.DioceseId.HasValue)
-            {
-                return false;
-            }
-
-            return await _context.Churches.AnyAsync(
-                c => c.Id == targetChurchId && c.DioceseId == scope.DioceseId.Value,
-                ct);
+            return scope.DioceseId.HasValue && await _context.Churches.AnyAsync(
+                c => c.Id == targetChurchId && c.DioceseId == scope.DioceseId.Value, ct);
         }
 
-        if (scope.Role is AppRoles.ChurchAdmin or AppRoles.Treasurer or AppRoles.Approver or AppRoles.Auditor or AppRoles.Member)
+        if (scope.Role == AppRoles.IntermediateUnitAdmin)
+        {
+            return scope.IntermediateUnitId.HasValue && await _context.Churches.AnyAsync(
+                c => c.Id == targetChurchId && c.IntermediateUnitId == scope.IntermediateUnitId.Value, ct);
+        }
+
+        if (scope.Role is AppRoles.ChurchAdmin or AppRoles.DepartmentManager or AppRoles.Treasurer or AppRoles.Approver or AppRoles.Auditor or AppRoles.Member)
         {
             return scope.ChurchId.HasValue && scope.ChurchId.Value == targetChurchId;
         }
 
         return false;
+    }
+
+    public async Task<bool> CanAccessIntermediateUnitAsync(ClaimsPrincipal user, long targetIntermediateUnitId, CancellationToken ct = default)
+    {
+        var scope = GetUserScope(user);
+        if (scope == null || targetIntermediateUnitId <= 0)
+        {
+            return false;
+        }
+
+        if (scope.Role == AppRoles.SynodAdmin)
+        {
+            return await _context.IntermediateUnits.AnyAsync(u => u.Id == targetIntermediateUnitId, ct);
+        }
+
+        if (scope.Role == AppRoles.DioceseAdmin)
+        {
+            return scope.DioceseId.HasValue && await _context.IntermediateUnits.AnyAsync(
+                u => u.Id == targetIntermediateUnitId && u.DioceseId == scope.DioceseId.Value, ct);
+        }
+
+        if (scope.Role == AppRoles.IntermediateUnitAdmin)
+        {
+            return scope.IntermediateUnitId.HasValue && scope.IntermediateUnitId.Value == targetIntermediateUnitId;
+        }
+
+        return false;
+    }
+
+    public async Task<bool> CanAccessDepartmentAsync(ClaimsPrincipal user, long targetDepartmentId, CancellationToken ct = default)
+    {
+        var scope = GetUserScope(user);
+        if (scope == null || targetDepartmentId <= 0)
+        {
+            return false;
+        }
+
+        if (scope.Role == AppRoles.DepartmentManager)
+        {
+            return scope.DepartmentId.HasValue && scope.DepartmentId.Value == targetDepartmentId;
+        }
+
+        var departmentChurchId = await _context.ChurchDepartments
+            .AsNoTracking()
+            .Where(d => d.Id == targetDepartmentId)
+            .Select(d => (long?)d.ChurchId)
+            .FirstOrDefaultAsync(ct);
+
+        if (!departmentChurchId.HasValue)
+        {
+            return false;
+        }
+
+        return await CanAccessChurchAsync(user, departmentChurchId.Value, ct);
     }
 
     /// <summary>
@@ -117,6 +181,19 @@ public sealed class ChurchScopeService : IChurchScopeService
 
             return await _context.Churches
                 .Where(c => c.DioceseId == scope.DioceseId.Value)
+                .Select(c => c.Id)
+                .ToListAsync(ct);
+        }
+
+        if (scope.Role == AppRoles.IntermediateUnitAdmin)
+        {
+            if (!scope.IntermediateUnitId.HasValue)
+            {
+                return Array.Empty<long>();
+            }
+
+            return await _context.Churches
+                .Where(c => c.IntermediateUnitId == scope.IntermediateUnitId.Value)
                 .Select(c => c.Id)
                 .ToListAsync(ct);
         }

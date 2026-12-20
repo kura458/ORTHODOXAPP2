@@ -32,6 +32,8 @@ class SharedPrefsHelper(context: Context) {
         private const val KEY_ROLE_ID = "ROLE_ID"
         private const val KEY_IS_DARK_MODE = "IS_DARK_MODE"
         private const val KEY_LANGUAGE_CODE = "APP_LANGUAGE_CODE"
+        private const val KEY_USE_LOCAL_SERVER = "USE_LOCAL_SERVER"
+        private const val KEY_LOCAL_SERVER_URL = "LOCAL_SERVER_URL"
     }
 
     private fun createEncryptedPrefsWithRecovery(): SharedPreferences {
@@ -119,6 +121,18 @@ class SharedPrefsHelper(context: Context) {
     }
 
     fun getLanguageCode(): String = uiPrefs.getString(KEY_LANGUAGE_CODE, "EN") ?: "EN"
+
+    fun setUseLocalServer(enabled: Boolean) {
+        uiPrefs.edit().putBoolean(KEY_USE_LOCAL_SERVER, enabled).apply()
+    }
+
+    fun isUseLocalServer(): Boolean = uiPrefs.getBoolean(KEY_USE_LOCAL_SERVER, false)
+
+    fun saveLocalServerUrl(url: String) {
+        uiPrefs.edit().putString(KEY_LOCAL_SERVER_URL, url.trim()).apply()
+    }
+
+    fun getLocalServerUrl(): String = uiPrefs.getString(KEY_LOCAL_SERVER_URL, "") ?: ""
 
     fun clearAll() {
         securePrefs.edit()

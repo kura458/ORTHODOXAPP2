@@ -62,7 +62,7 @@ namespace EOC.Finance.API.Validators
                 .EmailAddress().WithMessage("Invalid email format.");
 
             RuleFor(x => x.RoleId)
-                .InclusiveBetween(1, 7).WithMessage("RoleId must be between 1 and 7.");
+                .InclusiveBetween(1, 9).WithMessage("RoleId must be between 1 and 9.");
         }
     }
 
@@ -114,7 +114,8 @@ namespace EOC.Finance.API.Validators
         public CreateIncomeRequestValidator()
         {
             RuleFor(x => x.ChurchId).GreaterThan(0);
-            RuleFor(x => x.Amount).GreaterThan(0).LessThanOrEqualTo(10000000);
+            RuleFor(x => x.Amount).GreaterThan(0).LessThanOrEqualTo(10000000)
+                .PrecisionScale(18, 2, true).WithMessage("Amount cannot have more than 2 decimal places.");
             RuleFor(x => x.Currency)
                 .NotEmpty()
                 .Must(c => SupportedCurrencies.IsSupported(SupportedCurrencies.Normalize(c)))
@@ -130,7 +131,8 @@ namespace EOC.Finance.API.Validators
         public CreateExpenseRequestValidator()
         {
             RuleFor(x => x.ChurchId).GreaterThan(0);
-            RuleFor(x => x.Amount).GreaterThan(0).LessThanOrEqualTo(10000000);
+            RuleFor(x => x.Amount).GreaterThan(0).LessThanOrEqualTo(10000000)
+                .PrecisionScale(18, 2, true).WithMessage("Amount cannot have more than 2 decimal places.");
             RuleFor(x => x.Currency)
                 .NotEmpty()
                 .Must(c => SupportedCurrencies.IsSupported(SupportedCurrencies.Normalize(c)))

@@ -30,6 +30,14 @@ namespace EOC.Finance.API.Models
         [ForeignKey("DioceseId")]
         public Diocese? Diocese { get; set; }
 
+        public long? IntermediateUnitId { get; set; }
+        [ForeignKey("IntermediateUnitId")]
+        public IntermediateUnit? IntermediateUnit { get; set; }
+
+        public long? DepartmentId { get; set; }
+        [ForeignKey("DepartmentId")]
+        public ChurchDepartment? Department { get; set; }
+
         public bool MustSetPassword { get; set; } = false;
         public string? PasswordSetupTokenHash { get; set; }
         public DateTime? PasswordSetupExpiresAtUtc { get; set; }
