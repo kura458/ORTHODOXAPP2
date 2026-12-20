@@ -220,7 +220,8 @@ data class GatewayPaymentInitiateRequest(
     val churchId: Long,
     val memberId: Long? = null,
     val paymentMethod: String,
-    val referenceNumber: String? = null
+    val referenceNumber: String? = null,
+    val clientTransactionId: String? = null
 )
 
 data class GatewayPaymentInitiateResponse(

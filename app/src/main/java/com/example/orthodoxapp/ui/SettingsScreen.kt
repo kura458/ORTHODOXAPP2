@@ -2,7 +2,13 @@ package com.example.orthodoxapp.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.platform.LocalContext
+import com.example.orthodoxapp.data.network.NetworkClient
+import com.example.orthodoxapp.security.SecurityManager
+import com.example.orthodoxapp.sync.SyncWorker
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Lock
@@ -25,6 +31,11 @@ import com.example.orthodoxapp.ui.theme.*
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(viewModel: FinancialViewModel, onBack: () -> Unit, onNavigate: (String) -> Unit) {
+    val context = LocalContext.current
+    var useLocalServer by remember { mutableStateOf(SecurityManager.isUseLocalServer()) }
+    var localServerUrl by remember { mutableStateOf(SecurityManager.getLocalServerUrl()) }
+    var localSyncStatus by remember { mutableStateOf<String?>(null) }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -42,6 +53,7 @@ fun SettingsScreen(viewModel: FinancialViewModel, onBack: () -> Unit, onNavigate
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .verticalScroll(rememberScrollState())
                 .background(MaterialTheme.colorScheme.background)
         ) {
             SettingsSectionHeader("Account & Security")
@@ -69,6 +81,49 @@ fun SettingsScreen(viewModel: FinancialViewModel, onBack: () -> Unit, onNavigate
                 supportingContent = { Text("Remote push notifications are disabled in this MVP build") },
                 leadingContent = { Icon(Icons.Default.Notifications, contentDescription = null, tint = Color.Gray) }
             )
+            HorizontalDivider()
+
+            SettingsSectionHeader("Local Network Sync (Wi-Fi / LAN)")
+
+            ListItem(
+                headlineContent = { Text("Use Local Parish Server") },
+                supportingContent = { Text("Sync offline records over church Wi-Fi/LAN without internet") },
+                trailingContent = {
+                    Switch(
+                        checked = useLocalServer,
+                        onCheckedChange = { checked ->
+                            useLocalServer = checked
+                            SecurityManager.setLocalServerConfig(checked, localServerUrl)
+                        }
+                    )
+                }
+            )
+
+            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                OutlinedTextField(
+                    value = localServerUrl,
+                    onValueChange = { localServerUrl = it },
+                    label = { Text("Local Server URL (e.g. http://192.168.1.50:5000/api/)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
+                            SecurityManager.setLocalServerConfig(useLocalServer, localServerUrl)
+                            SyncWorker.enqueueLocalSync(context)
+                            localSyncStatus = "Active API: ${NetworkClient.getActiveBaseUrl()} (sync queued)"
+                        }
+                    ) {
+                        Text("Save & Sync Now")
+                    }
+                }
+                localSyncStatus?.let { msg ->
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(msg, fontSize = 12.sp, color = OrthodoxBlue)
+                }
+            }
             HorizontalDivider()
 
             SettingsSectionHeader("System")

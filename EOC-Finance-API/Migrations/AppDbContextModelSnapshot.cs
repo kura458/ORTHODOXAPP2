@@ -731,6 +731,10 @@ namespace EOCFinanceAPI.Migrations
                     b.Property<long>("ChurchId")
                         .HasColumnType("bigint");
 
+                    b.Property<string>("ClientTransactionId")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
                     b.Property<long>("CreatedBy")
                         .HasColumnType("bigint");
 
@@ -779,6 +783,10 @@ namespace EOCFinanceAPI.Migrations
                         .HasColumnType("datetime2");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ChurchId", "ClientTransactionId")
+                        .IsUnique()
+                        .HasFilter("[ClientTransactionId] IS NOT NULL");
 
                     b.HasIndex("ChurchId", "ReferenceNumber")
                         .IsUnique()

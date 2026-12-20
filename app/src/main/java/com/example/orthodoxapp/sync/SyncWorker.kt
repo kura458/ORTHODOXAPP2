@@ -63,5 +63,12 @@ class SyncWorker(
                     request
                 )
         }
+
+        /**
+         * Enqueues immediate synchronization over Wi-Fi / LAN when a local church server is configured.
+         */
+        fun enqueueLocalSync(context: Context) {
+            enqueue(context)
+        }
     }
 }
