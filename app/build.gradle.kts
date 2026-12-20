@@ -22,6 +22,15 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        val localProps = Properties().apply {
+            val f = rootProject.file("local.properties")
+            if (f.exists()) f.inputStream().use { load(it) }
+        }
+        val mapsApiKey = System.getenv("MAPS_API_KEY")
+            ?: localProps.getProperty("MAPS_API_KEY")
+            ?: ""
+        manifestPlaceholders["MAPS_API_KEY"] = mapsApiKey
     }
 
     signingConfigs {
@@ -46,7 +55,10 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            buildConfigField("String", "API_BASE_URL", "\"https://api.tewahedo-finance.org/api/\"")
+            val releaseApiUrl = System.getenv("RELEASE_API_BASE_URL")
+                ?: project.findProperty("RELEASE_API_BASE_URL")?.toString()
+                ?: "https://api.tewahedo-finance.org/api/"
+            buildConfigField("String", "API_BASE_URL", "\"$releaseApiUrl\"")
             signingConfigs.findByName("release")?.let { signingConfig = it }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

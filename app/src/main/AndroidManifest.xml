@@ -38,16 +38,12 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
-        <!-- 
-            To get a Google Maps API Key:
-            1. Go to https://console.cloud.google.com/
-            2. Create a project and enable 'Maps SDK for Android'
-            3. Go to Credentials -> Create Credentials -> API Key
-            4. Replace 'YOUR_API_KEY_HERE' below with your actual key
+        <!--
+            Configure MAPS_API_KEY via environment variable or local.properties (never commit real keys).
         -->
         <meta-data
             android:name="com.google.android.geo.API_KEY"
-            android:value="YOUR_API_KEY_HERE" />
+            android:value="${MAPS_API_KEY}" />
 
     </application>
 
