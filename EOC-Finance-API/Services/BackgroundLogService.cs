@@ -1,6 +1,7 @@
 using System.Threading.Channels;
 using EOC.Finance.API.Data;
 using EOC.Finance.API.Models;
+using Microsoft.EntityFrameworkCore;
 
 namespace EOC.Finance.API.Services;
 
@@ -11,18 +12,24 @@ public interface IBackgroundLogQueue
 
 /// <summary>
 /// Bounded in-memory queue and hosted worker for asynchronous operational SystemLog persistence.
-/// Prevents per-request database latency and isolates logging failures from business endpoints.
+/// Enforces configured retention (default 90 days) and isolates logging failures from business endpoints.
 /// </summary>
 public sealed class BackgroundLogService : BackgroundService, IBackgroundLogQueue
 {
     private readonly Channel<SystemLog> _channel;
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<BackgroundLogService> _logger;
+    private readonly int _retentionDays;
+    private DateTime _lastPurgeUtc = DateTime.MinValue;
 
-    public BackgroundLogService(IServiceScopeFactory scopeFactory, ILogger<BackgroundLogService> logger)
+    public BackgroundLogService(
+        IServiceScopeFactory scopeFactory,
+        ILogger<BackgroundLogService> logger,
+        IConfiguration? config = null)
     {
         _scopeFactory = scopeFactory;
         _logger = logger;
+        _retentionDays = Math.Max(1, config?.GetValue<int?>("Logging:RetentionDays") ?? 90);
         _channel = Channel.CreateBounded<SystemLog>(new BoundedChannelOptions(1024)
         {
             FullMode = BoundedChannelFullMode.DropOldest,
@@ -48,6 +55,21 @@ public sealed class BackgroundLogService : BackgroundService, IBackgroundLogQueu
                 using var scope = _scopeFactory.CreateScope();
                 var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
                 db.SystemLogs.AddRange(batch);
+
+                // Enforce log retention policy at most once per hour
+                if ((DateTime.UtcNow - _lastPurgeUtc) >= TimeSpan.FromHours(1))
+                {
+                    var cutoff = DateTime.UtcNow.AddDays(-_retentionDays);
+                    var expired = await db.SystemLogs
+                        .Where(l => l.Timestamp < cutoff)
+                        .ToListAsync(stoppingToken);
+                    if (expired.Count > 0)
+                    {
+                        db.SystemLogs.RemoveRange(expired);
+                    }
+                    _lastPurgeUtc = DateTime.UtcNow;
+                }
+
                 await db.SaveChangesAsync(stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -56,8 +78,7 @@ public sealed class BackgroundLogService : BackgroundService, IBackgroundLogQueu
             }
             catch (Exception ex)
             {
-                // Operational log persistence failure must never crash the host or mask request errors.
-                _logger.LogWarning(ex, "Failed to persist {Count} operational log entries.", batch.Count);
+                _logger.LogWarning("Failed to persist {Count} operational log entries ({ErrorType}).", batch.Count, ex.GetType().Name);
             }
         }
     }
