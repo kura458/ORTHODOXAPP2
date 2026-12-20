@@ -287,9 +287,14 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
 
     fun addAsset(name: String, type: String, value: Double, churchId: Long, description: String? = null) {
         viewModelScope.launch {
+            if (name.isBlank() || type.isBlank() || value <= 0.0) {
+                _actionState.value = ActionState.Error("Asset name, type, and a positive valuation are required.")
+                return@launch
+            }
             _actionState.value = ActionState.Loading
             try {
-                repository.addChurchAsset(name, type, value, churchId, description)
+                repository.addChurchAsset(name.trim(), type.trim(), value, churchId, description?.trim())
+                logAudit("ADD_ASSET", "Asset: ${name.trim()} (${type.trim()}) Value=$value ChurchId=$churchId", "church_assets", churchId)
                 _actionState.value = ActionState.Success
             } catch (e: Exception) {
                 _actionState.value = ActionState.Error(e.message ?: "Failed to register asset")
@@ -747,8 +752,18 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
 
     fun addEmployee(fullName: String, role: String, churchId: Long, salary: Double, phone: String? = null) {
         viewModelScope.launch {
-            repository.addEmployee(fullName, role, churchId, salary, phone)
-            logAudit("ADD_EMPLOYEE", "Employee: $fullName Role: $role", "employees", 0L)
+            if (fullName.isBlank() || role.isBlank() || salary <= 0.0) {
+                _actionState.value = ActionState.Error("Personnel name, role, and a positive salary are required.")
+                return@launch
+            }
+            _actionState.value = ActionState.Loading
+            try {
+                repository.addEmployee(fullName.trim(), role.trim(), churchId, salary, phone?.trim())
+                logAudit("ADD_EMPLOYEE", "Employee: ${fullName.trim()} Role=${role.trim()} ChurchId=$churchId", "employees", churchId)
+                _actionState.value = ActionState.Success
+            } catch (e: Exception) {
+                _actionState.value = ActionState.Error(e.message ?: "Failed to register personnel")
+            }
         }
     }
 

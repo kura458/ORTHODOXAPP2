@@ -141,12 +141,12 @@ fun NavGraph(
         }
         composable(Screen.Personnel.route) {
             ProtectedRoute(navController, viewModel, listOf(UserRole.SYNOD_ADMIN, UserRole.DIOCESE_ADMIN, UserRole.CHURCH_ADMIN)) {
-                PersonnelScreen(viewModel, onAddPersonnel = { /* TODO */ }, onBack = { navController.popBackStack() })
+                PersonnelScreen(viewModel, onBack = { navController.popBackStack() })
             }
         }
         composable(Screen.Assets.route) {
             ProtectedRoute(navController, viewModel, listOf(UserRole.SYNOD_ADMIN, UserRole.DIOCESE_ADMIN, UserRole.CHURCH_ADMIN)) {
-                AssetsScreen(viewModel, onAddAsset = { /* TODO */ }, onBack = { navController.popBackStack() })
+                AssetsScreen(viewModel, onBack = { navController.popBackStack() })
             }
         }
 
