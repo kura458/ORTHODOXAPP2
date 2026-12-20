@@ -17,11 +17,16 @@ public class FinancialController : ControllerBase
 {
     private readonly AppDbContext _context;
     private readonly IChurchScopeService _scopeService;
+    private readonly IApprovalWorkflowService _workflowService;
 
-    public FinancialController(AppDbContext context, IChurchScopeService scopeService)
+    public FinancialController(
+        AppDbContext context,
+        IChurchScopeService scopeService,
+        IApprovalWorkflowService workflowService)
     {
         _context = context;
         _scopeService = scopeService;
+        _workflowService = workflowService;
     }
 
     // --- INCOME ENDPOINTS ---
@@ -96,74 +101,43 @@ public class FinancialController : ControllerBase
             Status = initialStatus
         };
 
-        _context.IncomeRecords.Add(income);
-        await _context.SaveChangesAsync(ct);
+        var saved = await IdempotencyHelper.CreateAtomicWithIdempotencyAsync(
+            _context,
+            income,
+            entity => new AuditLog
+            {
+                UserId = scope.UserId,
+                Action = $"INCOME_{initialStatus}",
+                TableName = "IncomeRecords",
+                RecordId = entity.Id,
+                Details = $"Role={scope.Role}; ChurchId={entity.ChurchId}; Amount={entity.Amount} {entity.Currency}",
+                Timestamp = DateTime.UtcNow
+            },
+            async () => normalizedKey == null
+                ? null
+                : await _context.IncomeRecords.AsNoTracking()
+                    .FirstOrDefaultAsync(i => i.ChurchId == request.ChurchId && i.ClientTransactionId == normalizedKey, ct),
+            ct);
 
-        AddAuditLog(scope.UserId, $"INCOME_{initialStatus}", "IncomeRecords", income.Id,
-            $"Role={scope.Role}; ChurchId={income.ChurchId}; Amount={income.Amount} {income.Currency}");
-        await _context.SaveChangesAsync(ct);
-
-        return Ok(income);
+        return Ok(saved);
     }
 
     [HttpPost("income/{id}/submit")]
-    [Authorize(Roles = $"{AppRoles.Treasurer},{AppRoles.ChurchAdmin},{AppRoles.SynodAdmin}")]
+    [Authorize(Roles = AppRoles.CreatorRoles)]
     public async Task<IActionResult> SubmitIncome(long id, CancellationToken ct = default)
-    {
-        var income = await _context.IncomeRecords.FindAsync(new object[] { id }, ct);
-        if (income == null) return NotFound(new { message = "Income record not found." });
-
-        var (scope, error) = await ValidateSubmitAsync(income.ChurchId, income.Status, "income", ct);
-        if (error != null) return error;
-
-        income.Status = TransactionStatuses.Submitted;
-        AddAuditLog(scope!.UserId, "INCOME_SUBMITTED", "IncomeRecords", income.Id,
-            $"Role={scope.Role}; ChurchId={income.ChurchId}");
-
-        await _context.SaveChangesAsync(ct);
-        return Ok(income);
-    }
+        => FromWorkflowResult(await _workflowService.SubmitIncomeAsync(id, User, ct), income => Ok(income));
 
     [HttpPost("income/{id}/approve")]
-    [Authorize(Roles = $"{AppRoles.Approver},{AppRoles.ChurchAdmin},{AppRoles.DioceseAdmin},{AppRoles.SynodAdmin}")]
+    [Authorize(Roles = AppRoles.ApproverRoles)]
     public async Task<IActionResult> ApproveIncome(long id, CancellationToken ct = default)
-    {
-        var income = await _context.IncomeRecords.FindAsync(new object[] { id }, ct);
-        if (income == null) return NotFound(new { message = "Income record not found." });
-
-        var (scope, error) = await ValidateApproveAsync(income.ChurchId, income.Status, income.CreatedBy, "income", ct);
-        if (error != null) return error;
-
-        income.ApprovedBy = scope!.UserId;
-        income.Status = TransactionStatuses.Approved;
-        AddAuditLog(scope.UserId, "INCOME_APPROVED", "IncomeRecords", income.Id,
-            $"Role={scope.Role}; ChurchId={income.ChurchId}; Amount={income.Amount} {income.Currency}");
-
-        var concurrencyError = await SaveWithConcurrencyAsync("This income record was modified by another user.", ct);
-        if (concurrencyError != null) return concurrencyError;
-
-        return Ok(new { message = "Income record approved successfully.", income });
-    }
+        => FromWorkflowResult(await _workflowService.ApproveIncomeAsync(id, User, ct),
+            income => Ok(new { message = "Income record approved successfully.", income }));
 
     [HttpPost("income/{id}/reject")]
-    [Authorize(Roles = $"{AppRoles.Approver},{AppRoles.ChurchAdmin},{AppRoles.DioceseAdmin},{AppRoles.SynodAdmin}")]
+    [Authorize(Roles = AppRoles.ApproverRoles)]
     public async Task<IActionResult> RejectIncome(long id, [FromBody] RejectRequest? request, CancellationToken ct = default)
-    {
-        var income = await _context.IncomeRecords.FindAsync(new object[] { id }, ct);
-        if (income == null) return NotFound(new { message = "Income record not found." });
-
-        var (scope, trimmedReason, error) = await ValidateRejectAsync(income.ChurchId, income.Status, request, "income", ct);
-        if (error != null) return error;
-
-        income.Status = TransactionStatuses.Rejected;
-        AddAuditLog(scope!.UserId, "INCOME_REJECTED", "IncomeRecords", income.Id,
-            $"Role={scope.Role}; ChurchId={income.ChurchId}; Reason={trimmedReason}");
-
-        var concurrencyError = await SaveWithConcurrencyAsync("This income record was modified by another user.", ct);
-        if (concurrencyError != null) return concurrencyError;
-
-        return Ok(new { message = "Income record rejected.", reason = trimmedReason });
-    }
+        => FromWorkflowResult(await _workflowService.RejectIncomeAsync(id, User, request?.Reason, ct),
+            _ => Ok(new { message = "Income record rejected.", reason = request?.Reason?.Trim() }));
 
     // --- EXPENSE ENDPOINTS ---
 
@@ -236,75 +210,43 @@ public class FinancialController : ControllerBase
             Status = initialStatus
         };
 
-        _context.Expenses.Add(expense);
-        await _context.SaveChangesAsync(ct);
+        var saved = await IdempotencyHelper.CreateAtomicWithIdempotencyAsync(
+            _context,
+            expense,
+            entity => new AuditLog
+            {
+                UserId = scope.UserId,
+                Action = $"EXPENSE_{initialStatus}",
+                TableName = "Expenses",
+                RecordId = entity.Id,
+                Details = $"Role={scope.Role}; ChurchId={entity.ChurchId}; Amount={entity.Amount} {entity.Currency}",
+                Timestamp = DateTime.UtcNow
+            },
+            async () => normalizedKey == null
+                ? null
+                : await _context.Expenses.AsNoTracking()
+                    .FirstOrDefaultAsync(e => e.ChurchId == request.ChurchId && e.ClientTransactionId == normalizedKey, ct),
+            ct);
 
-        AddAuditLog(scope.UserId, $"EXPENSE_{initialStatus}", "Expenses", expense.Id,
-            $"Role={scope.Role}; ChurchId={expense.ChurchId}; Amount={expense.Amount} {expense.Currency}");
-        await _context.SaveChangesAsync(ct);
-
-        return Ok(expense);
+        return Ok(saved);
     }
 
     [HttpPost("expenses/{id}/submit")]
-    [Authorize(Roles = $"{AppRoles.Treasurer},{AppRoles.ChurchAdmin},{AppRoles.SynodAdmin}")]
+    [Authorize(Roles = AppRoles.CreatorRoles)]
     public async Task<IActionResult> SubmitExpense(long id, CancellationToken ct = default)
-    {
-        var expense = await _context.Expenses.FindAsync(new object[] { id }, ct);
-        if (expense == null) return NotFound(new { message = "Expense record not found." });
-
-        var (scope, error) = await ValidateSubmitAsync(expense.ChurchId, expense.Status, "expenses", ct);
-        if (error != null) return error;
-
-        expense.Status = TransactionStatuses.Submitted;
-        AddAuditLog(scope!.UserId, "EXPENSE_SUBMITTED", "Expenses", expense.Id,
-            $"Role={scope.Role}; ChurchId={expense.ChurchId}");
-
-        await _context.SaveChangesAsync(ct);
-        return Ok(expense);
-    }
+        => FromWorkflowResult(await _workflowService.SubmitExpenseAsync(id, User, ct), expense => Ok(expense));
 
     [HttpPost("expenses/{id}/approve")]
-    [Authorize(Roles = $"{AppRoles.Approver},{AppRoles.ChurchAdmin},{AppRoles.DioceseAdmin},{AppRoles.SynodAdmin}")]
+    [Authorize(Roles = AppRoles.ApproverRoles)]
     public async Task<IActionResult> ApproveExpense(long id, CancellationToken ct = default)
-    {
-        var expense = await _context.Expenses.FindAsync(new object[] { id }, ct);
-        if (expense == null) return NotFound(new { message = "Expense record not found." });
-
-        var (scope, error) = await ValidateApproveAsync(expense.ChurchId, expense.Status, expense.RequestedBy, "expenses", ct);
-        if (error != null) return error;
-
-        expense.ApprovedBy = scope!.UserId;
-        expense.Status = TransactionStatuses.Approved;
-        AddAuditLog(scope.UserId, "EXPENSE_APPROVED", "Expenses", expense.Id,
-            $"Role={scope.Role}; ChurchId={expense.ChurchId}; Amount={expense.Amount} {expense.Currency}");
-
-        var concurrencyError = await SaveWithConcurrencyAsync("This expense record was modified by another user.", ct);
-        if (concurrencyError != null) return concurrencyError;
-
-        return Ok(new { message = "Expense record approved successfully.", expense });
-    }
+        => FromWorkflowResult(await _workflowService.ApproveExpenseAsync(id, User, ct),
+            expense => Ok(new { message = "Expense record approved successfully.", expense }));
 
     [HttpPost("expenses/{id}/reject")]
-    [Authorize(Roles = $"{AppRoles.Approver},{AppRoles.ChurchAdmin},{AppRoles.DioceseAdmin},{AppRoles.SynodAdmin}")]
+    [Authorize(Roles = AppRoles.ApproverRoles)]
     public async Task<IActionResult> RejectExpense(long id, [FromBody] RejectRequest? request, CancellationToken ct = default)
-    {
-        var expense = await _context.Expenses.FindAsync(new object[] { id }, ct);
-        if (expense == null) return NotFound(new { message = "Expense record not found." });
-
-        var (scope, trimmedReason, error) = await ValidateRejectAsync(expense.ChurchId, expense.Status, request, "expenses", ct);
-        if (error != null) return error;
-
-        expense.Status = TransactionStatuses.Rejected;
-        expense.RejectionReason = trimmedReason;
-        AddAuditLog(scope!.UserId, "EXPENSE_REJECTED", "Expenses", expense.Id,
-            $"Role={scope.Role}; ChurchId={expense.ChurchId}; Reason={trimmedReason}");
-
-        var concurrencyError = await SaveWithConcurrencyAsync("This expense record was modified by another user.", ct);
-        if (concurrencyError != null) return concurrencyError;
-
-        return Ok(new { message = "Expense record rejected.", reason = trimmedReason });
-    }
+        => FromWorkflowResult(await _workflowService.RejectExpenseAsync(id, User, request?.Reason, ct),
+            _ => Ok(new { message = "Expense record rejected.", reason = request?.Reason?.Trim() }));
 
     // --- APPROVED DASHBOARD TOTALS ---
 
@@ -458,57 +400,38 @@ public class FinancialController : ControllerBase
             Status = initialStatus
         };
 
-        _context.MemberContributions.Add(contribution);
-        await _context.SaveChangesAsync(ct);
+        var saved = await IdempotencyHelper.CreateAtomicWithIdempotencyAsync(
+            _context,
+            contribution,
+            entity => new AuditLog
+            {
+                UserId = scope.UserId,
+                Action = $"CONTRIBUTION_{initialStatus}",
+                TableName = "MemberContributions",
+                RecordId = entity.Id,
+                Details = $"Role={scope.Role}; ChurchId={entity.ChurchId}; MemberId={entity.MemberId}; Amount={entity.Amount} {entity.Currency}",
+                Timestamp = DateTime.UtcNow
+            },
+            async () => normalizedKey == null
+                ? null
+                : await _context.MemberContributions.AsNoTracking()
+                    .FirstOrDefaultAsync(c => c.ChurchId == request.ChurchId && c.ClientTransactionId == normalizedKey, ct),
+            ct);
 
-        AddAuditLog(scope.UserId, $"CONTRIBUTION_{initialStatus}", "MemberContributions", contribution.Id,
-            $"Role={scope.Role}; ChurchId={contribution.ChurchId}; MemberId={contribution.MemberId}; Amount={contribution.Amount} {contribution.Currency}");
-        await _context.SaveChangesAsync(ct);
-
-        return Ok(contribution);
+        return Ok(saved);
     }
 
     [HttpPost("contributions/{id}/approve")]
-    [Authorize(Roles = $"{AppRoles.Approver},{AppRoles.ChurchAdmin},{AppRoles.DioceseAdmin},{AppRoles.SynodAdmin}")]
+    [Authorize(Roles = AppRoles.ApproverRoles)]
     public async Task<IActionResult> ApproveContribution(long id, CancellationToken ct = default)
-    {
-        var contribution = await _context.MemberContributions.FindAsync(new object[] { id }, ct);
-        if (contribution == null) return NotFound(new { message = "Contribution record not found." });
-
-        var (scope, error) = await ValidateApproveAsync(contribution.ChurchId, contribution.Status, contribution.CreatedBy, "contributions", ct);
-        if (error != null) return error;
-
-        contribution.ApprovedBy = scope!.UserId;
-        contribution.Status = TransactionStatuses.Approved;
-        AddAuditLog(scope.UserId, "CONTRIBUTION_APPROVED", "MemberContributions", contribution.Id,
-            $"Role={scope.Role}; ChurchId={contribution.ChurchId}; MemberId={contribution.MemberId}; Amount={contribution.Amount} {contribution.Currency}");
-
-        var concurrencyError = await SaveWithConcurrencyAsync("This contribution record was modified by another user.", ct);
-        if (concurrencyError != null) return concurrencyError;
-
-        return Ok(new { message = "Contribution approved successfully.", contribution });
-    }
+        => FromWorkflowResult(await _workflowService.ApproveContributionAsync(id, User, ct),
+            contribution => Ok(new { message = "Contribution approved successfully.", contribution }));
 
     [HttpPost("contributions/{id}/reject")]
-    [Authorize(Roles = $"{AppRoles.Approver},{AppRoles.ChurchAdmin},{AppRoles.DioceseAdmin},{AppRoles.SynodAdmin}")]
+    [Authorize(Roles = AppRoles.ApproverRoles)]
     public async Task<IActionResult> RejectContribution(long id, [FromBody] RejectRequest? request, CancellationToken ct = default)
-    {
-        var contribution = await _context.MemberContributions.FindAsync(new object[] { id }, ct);
-        if (contribution == null) return NotFound(new { message = "Contribution record not found." });
-
-        var (scope, trimmedReason, error) = await ValidateRejectAsync(contribution.ChurchId, contribution.Status, request, "contributions", ct);
-        if (error != null) return error;
-
-        contribution.Status = TransactionStatuses.Rejected;
-        contribution.RejectionReason = trimmedReason;
-        AddAuditLog(scope!.UserId, "CONTRIBUTION_REJECTED", "MemberContributions", contribution.Id,
-            $"Role={scope.Role}; ChurchId={contribution.ChurchId}; Reason={trimmedReason}");
-
-        var concurrencyError = await SaveWithConcurrencyAsync("This contribution record was modified by another user.", ct);
-        if (concurrencyError != null) return concurrencyError;
-
-        return Ok(new { message = "Contribution rejected.", reason = trimmedReason });
-    }
+        => FromWorkflowResult(await _workflowService.RejectContributionAsync(id, User, request?.Reason, ct),
+            _ => Ok(new { message = "Contribution rejected.", reason = request?.Reason?.Trim() }));
 
     // --- AUDIT LOG VIEWING (FR-019) ---
 
@@ -566,92 +489,16 @@ public class FinancialController : ControllerBase
         return (scope, null);
     }
 
-    private async Task<(UserScope? Scope, IActionResult? Error)> ValidateSubmitAsync(
-        long churchId, string currentStatus, string entityLabel, CancellationToken ct)
+    private IActionResult FromWorkflowResult<T>(WorkflowActionResult<T> result, Func<T, IActionResult> onSuccess)
     {
-        var scope = _scopeService.GetUserScope(User);
-        if (scope == null) return (null, Unauthorized());
-
-        if (!await _scopeService.CanAccessChurchAsync(User, churchId, ct))
+        if (result.Succeeded && result.Entity != null)
         {
-            return (null, ForbiddenChurch($"You are not authorized to submit {entityLabel} for this church."));
+            return onSuccess(result.Entity);
         }
 
-        if (!string.Equals(currentStatus, TransactionStatuses.Draft, StringComparison.OrdinalIgnoreCase))
-        {
-            return (null, InvalidState($"Only DRAFT records can be submitted. Current status: {currentStatus}."));
-        }
-
-        return (scope, null);
-    }
-
-    private async Task<(UserScope? Scope, IActionResult? Error)> ValidateApproveAsync(
-        long churchId, string currentStatus, long createdBy, string entityLabel, CancellationToken ct)
-    {
-        var scope = _scopeService.GetUserScope(User);
-        if (scope == null) return (null, Unauthorized());
-
-        if (!await _scopeService.CanAccessChurchAsync(User, churchId, ct))
-        {
-            return (null, ForbiddenChurch($"You are not authorized to approve {entityLabel} for this church."));
-        }
-
-        if (!string.Equals(currentStatus, TransactionStatuses.Submitted, StringComparison.OrdinalIgnoreCase))
-        {
-            return (null, InvalidState($"Only SUBMITTED records can be approved. Current status: {currentStatus}."));
-        }
-
-        if (createdBy == scope.UserId && scope.Role != AppRoles.SynodAdmin)
-        {
-            return (null, StatusCode(StatusCodes.Status403Forbidden, new
-            {
-                code = "SELF_APPROVAL_NOT_ALLOWED",
-                message = "Separation of duties violation: Creator cannot approve their own transaction."
-            }));
-        }
-
-        return (scope, null);
-    }
-
-    private async Task<(UserScope? Scope, string Reason, IActionResult? Error)> ValidateRejectAsync(
-        long churchId, string currentStatus, RejectRequest? request, string entityLabel, CancellationToken ct)
-    {
-        var scope = _scopeService.GetUserScope(User);
-        if (scope == null) return (null, string.Empty, Unauthorized());
-
-        if (request == null || string.IsNullOrWhiteSpace(request.Reason))
-        {
-            return (null, string.Empty, BadRequest(new
-            {
-                code = "REJECTION_REASON_REQUIRED",
-                message = "A non-empty rejection reason is required."
-            }));
-        }
-
-        if (!await _scopeService.CanAccessChurchAsync(User, churchId, ct))
-        {
-            return (null, string.Empty, ForbiddenChurch($"You are not authorized to reject {entityLabel} for this church."));
-        }
-
-        if (!string.Equals(currentStatus, TransactionStatuses.Submitted, StringComparison.OrdinalIgnoreCase))
-        {
-            return (null, string.Empty, InvalidState($"Only SUBMITTED records can be rejected. Current status: {currentStatus}."));
-        }
-
-        return (scope, request.Reason.Trim(), null);
-    }
-
-    private async Task<IActionResult?> SaveWithConcurrencyAsync(string conflictMessage, CancellationToken ct)
-    {
-        try
-        {
-            await _context.SaveChangesAsync(ct);
-            return null;
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            return Conflict(new { code = "CONCURRENT_MODIFICATION", message = conflictMessage });
-        }
+        if (result.StatusCode == StatusCodes.Status401Unauthorized) return Unauthorized();
+        if (result.StatusCode == StatusCodes.Status404NotFound) return NotFound(new { message = result.ErrorMessage });
+        return StatusCode(result.StatusCode, new { code = result.ErrorCode, message = result.ErrorMessage });
     }
 
     private void AddAuditLog(long userId, string action, string tableName, long recordId, string details)
