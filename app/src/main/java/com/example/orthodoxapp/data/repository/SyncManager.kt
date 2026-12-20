@@ -5,7 +5,9 @@ import com.example.orthodoxapp.data.local.dao.FinanceDao
 import com.example.orthodoxapp.data.local.dao.SyncDao
 import com.example.orthodoxapp.data.model.SyncQueue
 import com.example.orthodoxapp.data.network.ApiService
-import com.example.orthodoxapp.data.network.PaymentRequest
+import com.example.orthodoxapp.data.network.CreateExpenseRequestDto
+import com.example.orthodoxapp.data.network.CreateIncomeRequestDto
+import com.example.orthodoxapp.data.network.GatewayPaymentInitiateRequest
 import com.example.orthodoxapp.security.SecurityManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -111,7 +113,22 @@ class SyncManager(
         val income = financeDao.getIncomeById(id)
             ?: return SyncItemOutcome.PermanentFailure("Local income record #$id not found")
 
-        val response = api.recordIncome(income)
+        val request = CreateIncomeRequestDto(
+            churchId = income.churchId,
+            amount = income.amount,
+            currency = income.originalCurrency ?: "ETB",
+            originalAmount = income.originalAmount,
+            originalCurrency = income.originalCurrency,
+            source = income.source,
+            category = income.category ?: "Tithe",
+            status = income.status,
+            description = income.description,
+            paymentMethod = income.paymentMethod,
+            referenceNumber = income.referenceNumber,
+            clientTransactionId = "INC-${income.id}"
+        )
+
+        val response = api.recordIncome(request)
         return classifyHttpResponse(response.isSuccessful, response.code(), response.message())
     }
 
@@ -119,7 +136,20 @@ class SyncManager(
         val expense = financeDao.getExpenseById(id)
             ?: return SyncItemOutcome.PermanentFailure("Local expense record #$id not found")
 
-        val response = api.recordExpense(expense)
+        val request = CreateExpenseRequestDto(
+            churchId = expense.churchId,
+            amount = expense.amount,
+            currency = "ETB",
+            recipient = expense.recipient?.takeIf { it.isNotBlank() } ?: "Parish Expense",
+            category = expense.category ?: "Maintenance",
+            status = expense.status,
+            description = expense.description,
+            paymentMethod = expense.paymentMethod,
+            referenceNumber = expense.referenceNumber,
+            clientTransactionId = "EXP-${expense.id}"
+        )
+
+        val response = api.recordExpense(request)
         return classifyHttpResponse(response.isSuccessful, response.code(), response.message())
     }
 
@@ -130,21 +160,17 @@ class SyncManager(
         val currentUser = SecurityManager.getAuthenticatedUser()
             ?: return SyncItemOutcome.PermanentFailure("Authenticated user profile required to sync payment #$id")
 
-        val nameParts = currentUser.name.trim().split(Regex("\\s+"), limit = 2)
-        val firstName = nameParts.getOrNull(0)?.takeIf { it.isNotBlank() } ?: currentUser.name
-        val lastName = nameParts.getOrNull(1)?.takeIf { it.isNotBlank() } ?: "-"
-
-        val request = PaymentRequest(
-            amount = payment.amount,
-            currency = "ETB",
-            email = currentUser.email,
-            firstName = firstName,
-            lastName = lastName,
-            purpose = payment.category?.ifBlank { "TITHE" } ?: "TITHE",
-            provider = payment.paymentMethod ?: "OFFLINE"
+        val request = GatewayPaymentInitiateRequest(
+            paymentType = payment.category?.ifBlank { "Tithe" } ?: "Tithe",
+            originalAmount = payment.amount,
+            currencyCode = "ETB",
+            churchId = payment.churchId,
+            memberId = currentUser.id,
+            paymentMethod = payment.paymentMethod ?: "Offline",
+            referenceNumber = payment.referenceNumber
         )
 
-        val response = api.initializePayment(request)
+        val response = api.initiateGatewayPayment(request)
         return classifyHttpResponse(response.isSuccessful, response.code(), response.message())
     }
 
