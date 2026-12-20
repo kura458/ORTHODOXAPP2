@@ -1,4 +1,5 @@
 using FluentValidation;
+using EOC.Finance.API.Constants;
 using EOC.Finance.API.DTOs;
 
 namespace EOC.Finance.API.Validators
@@ -105,6 +106,84 @@ namespace EOC.Finance.API.Validators
             RuleFor(x => x.NewPassword)
                 .NotEmpty()
                 .MinimumLength(8).WithMessage("Password must be at least 8 characters.");
+        }
+    }
+
+    public class CreateIncomeRequestValidator : AbstractValidator<CreateIncomeRequest>
+    {
+        public CreateIncomeRequestValidator()
+        {
+            RuleFor(x => x.ChurchId).GreaterThan(0);
+            RuleFor(x => x.Amount).GreaterThan(0).LessThanOrEqualTo(10000000);
+            RuleFor(x => x.Currency)
+                .NotEmpty()
+                .Must(c => SupportedCurrencies.IsSupported(SupportedCurrencies.Normalize(c)))
+                .WithMessage("Unsupported currency code.");
+            RuleFor(x => x.Source).NotEmpty().MaximumLength(200);
+            RuleFor(x => x.Category).NotEmpty().MaximumLength(100);
+            RuleFor(x => x.ClientTransactionId).MaximumLength(64);
+        }
+    }
+
+    public class CreateExpenseRequestValidator : AbstractValidator<CreateExpenseRequest>
+    {
+        public CreateExpenseRequestValidator()
+        {
+            RuleFor(x => x.ChurchId).GreaterThan(0);
+            RuleFor(x => x.Amount).GreaterThan(0).LessThanOrEqualTo(10000000);
+            RuleFor(x => x.Currency)
+                .NotEmpty()
+                .Must(c => SupportedCurrencies.IsSupported(SupportedCurrencies.Normalize(c)))
+                .WithMessage("Unsupported currency code.");
+            RuleFor(x => x.Recipient).NotEmpty().MaximumLength(200);
+            RuleFor(x => x.Category).NotEmpty().MaximumLength(100);
+            RuleFor(x => x.ClientTransactionId).MaximumLength(64);
+        }
+    }
+
+    public class CreateContributionRequestValidator : AbstractValidator<CreateContributionRequest>
+    {
+        public CreateContributionRequestValidator()
+        {
+            RuleFor(x => x.ChurchId).GreaterThan(0);
+            RuleFor(x => x.MemberId).GreaterThan(0);
+            RuleFor(x => x.Amount).GreaterThan(0).LessThanOrEqualTo(10000000);
+            RuleFor(x => x.Currency)
+                .NotEmpty()
+                .Must(c => SupportedCurrencies.IsSupported(SupportedCurrencies.Normalize(c)))
+                .WithMessage("Unsupported currency code.");
+            RuleFor(x => x.Category).NotEmpty().MaximumLength(100);
+            RuleFor(x => x.ClientTransactionId).MaximumLength(64);
+        }
+    }
+
+    public class PaymentCreateDtoValidator : AbstractValidator<PaymentCreateDto>
+    {
+        public PaymentCreateDtoValidator()
+        {
+            RuleFor(x => x.ChurchId).GreaterThan(0);
+            RuleFor(x => x.OriginalAmount).GreaterThan(0);
+            RuleFor(x => x.PaymentType).NotEmpty().MaximumLength(100);
+            RuleFor(x => x.PaymentMethod).NotEmpty().MaximumLength(100);
+            RuleFor(x => x.CurrencyCode)
+                .NotEmpty()
+                .Must(c => SupportedCurrencies.IsSupported(SupportedCurrencies.Normalize(c)))
+                .WithMessage("Unsupported currency code.");
+        }
+    }
+
+    public class PaymentInitiateDtoValidator : AbstractValidator<PaymentInitiateDto>
+    {
+        public PaymentInitiateDtoValidator()
+        {
+            RuleFor(x => x.ChurchId).GreaterThan(0);
+            RuleFor(x => x.OriginalAmount).GreaterThan(0);
+            RuleFor(x => x.PaymentType).NotEmpty().MaximumLength(100);
+            RuleFor(x => x.PaymentMethod).NotEmpty().MaximumLength(100);
+            RuleFor(x => x.CurrencyCode)
+                .NotEmpty()
+                .Must(c => SupportedCurrencies.IsSupported(SupportedCurrencies.Normalize(c)))
+                .WithMessage("Unsupported currency code.");
         }
     }
 }
