@@ -112,6 +112,10 @@ class SyncManager(
             ?: return SyncItemOutcome.PermanentFailure("Local income record #$id not found")
 
         val response = api.recordIncome(income)
+        if (response.isSuccessful) {
+            val serverStatus = response.body()?.status?.takeIf { it.isNotBlank() } ?: "SUBMITTED"
+            financeDao.updateIncomeStatus(id, serverStatus)
+        }
         return classifyHttpResponse(response.isSuccessful, response.code(), response.message())
     }
 
@@ -120,6 +124,10 @@ class SyncManager(
             ?: return SyncItemOutcome.PermanentFailure("Local expense record #$id not found")
 
         val response = api.recordExpense(expense)
+        if (response.isSuccessful) {
+            val serverStatus = response.body()?.status?.takeIf { it.isNotBlank() } ?: "SUBMITTED"
+            financeDao.patchExpenseStatus(id, serverStatus)
+        }
         return classifyHttpResponse(response.isSuccessful, response.code(), response.message())
     }
 
@@ -150,10 +158,11 @@ class SyncManager(
 
     private fun classifyHttpResponse(isSuccessful: Boolean, code: Int, message: String): SyncItemOutcome {
         if (isSuccessful) return SyncItemOutcome.Synced
-        return if (code in 500..599 || code == 408 || code == 429) {
-            SyncItemOutcome.TransientFailure("Server error HTTP $code: $message")
-        } else {
-            SyncItemOutcome.PermanentFailure("Rejected HTTP $code: $message")
+        return when {
+            code == 409 -> SyncItemOutcome.PermanentFailure("Conflict HTTP 409: $message")
+            code in 500..599 || code == 408 || code == 429 ->
+                SyncItemOutcome.TransientFailure("Server error HTTP $code: $message")
+            else -> SyncItemOutcome.PermanentFailure("Rejected HTTP $code: $message")
         }
     }
 
