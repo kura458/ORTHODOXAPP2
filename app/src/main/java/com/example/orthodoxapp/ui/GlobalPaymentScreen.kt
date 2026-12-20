@@ -33,8 +33,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import com.example.orthodoxapp.data.network.PaymentInitResponse
-import com.example.orthodoxapp.data.network.PaymentVerificationResponse
 import com.example.orthodoxapp.ui.theme.*
 import com.example.orthodoxapp.data.model.*
 import androidx.compose.ui.graphics.Color
