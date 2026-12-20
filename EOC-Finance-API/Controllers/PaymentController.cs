@@ -53,6 +53,19 @@ namespace EOC.Finance.API.Controllers
                 });
             }
 
+            if (IsOrdinaryMemberOnly())
+            {
+                if (dto.MemberId.HasValue && dto.MemberId.Value != scope.UserId)
+                {
+                    return StatusCode(StatusCodes.Status403Forbidden, new
+                    {
+                        code = "PAYMENT_OWNERSHIP_FORBIDDEN",
+                        message = "Members can only initiate payments for themselves."
+                    });
+                }
+                dto.MemberId = scope.UserId;
+            }
+
             try
             {
                 var initiated = await _paymentService.InitiatePaymentAsync(dto, scope.UserId, ct);
@@ -73,16 +86,16 @@ namespace EOC.Finance.API.Controllers
                 return NotFound(new { code = "PAYMENT_NOT_FOUND", message = "Payment record not found." });
             }
 
-            if (!await _scopeService.CanAccessChurchAsync(User, lookup.Value.ChurchId, ct))
+            if (!await CanAccessPaymentAsync(lookup.ChurchId, lookup.CreatedBy, lookup.MemberId, ct))
             {
                 return StatusCode(StatusCodes.Status403Forbidden, new
                 {
-                    code = "CHURCH_SCOPE_FORBIDDEN",
-                    message = "You are not authorized to view payments for this church."
+                    code = "PAYMENT_ACCESS_FORBIDDEN",
+                    message = "You are not authorized to view this payment."
                 });
             }
 
-            return Ok(lookup.Value.Status);
+            return Ok(lookup.Status);
         }
 
         [AllowAnonymous]
@@ -155,12 +168,12 @@ namespace EOC.Finance.API.Controllers
                 return NotFound(new { code = "RECEIPT_NOT_FOUND", message = "Receipt not found." });
             }
 
-            if (!await _scopeService.CanAccessChurchAsync(User, lookup.ChurchId, ct))
+            if (!await CanAccessPaymentAsync(lookup.ChurchId, lookup.CreatedBy, lookup.MemberId, ct))
             {
                 return StatusCode(StatusCodes.Status403Forbidden, new
                 {
-                    code = "CHURCH_SCOPE_FORBIDDEN",
-                    message = "You are not authorized to download receipts for this church."
+                    code = "PAYMENT_ACCESS_FORBIDDEN",
+                    message = "You are not authorized to download this receipt."
                 });
             }
 
@@ -241,6 +254,31 @@ namespace EOC.Finance.API.Controllers
                 ContentType = "text/html; charset=utf-8",
                 Content = html
             };
+        }
+
+        private bool IsOrdinaryMemberOnly() =>
+            User.IsInRole(Constants.AppRoles.Member) &&
+            !User.IsInRole(Constants.AppRoles.Treasurer) &&
+            !User.IsInRole(Constants.AppRoles.ChurchAdmin) &&
+            !User.IsInRole(Constants.AppRoles.DioceseAdmin) &&
+            !User.IsInRole(Constants.AppRoles.SynodAdmin) &&
+            !User.IsInRole(Constants.AppRoles.Auditor) &&
+            !User.IsInRole(Constants.AppRoles.Approver);
+
+        private async Task<bool> CanAccessPaymentAsync(long churchId, long createdBy, long? memberId, CancellationToken ct)
+        {
+            if (!await _scopeService.CanAccessChurchAsync(User, churchId, ct))
+            {
+                return false;
+            }
+
+            if (!IsOrdinaryMemberOnly())
+            {
+                return true;
+            }
+
+            var scope = _scopeService.GetUserScope(User);
+            return scope != null && (createdBy == scope.UserId || memberId == scope.UserId);
         }
     }
 }

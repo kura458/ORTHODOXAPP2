@@ -1615,4 +1615,105 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
         Assert.Equal(HttpStatusCode.OK, firstApprove.StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, secondApprove.StatusCode);
     }
+
+    [Fact]
+    public async Task MemberPaymentOwnership_RestrictsMemberToOwnPaymentsAndReceipts()
+    {
+        await _factory.SeedAsync();
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            if (!await db.Users.AnyAsync(u => u.Email == "memberA@test.local"))
+            {
+                var hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher<User>>();
+                var m = new User
+                {
+                    Id = 99,
+                    Name = "ChurchA Member",
+                    Email = "memberA@test.local",
+                    RoleId = 7,
+                    ChurchId = 10,
+                    DioceseId = 1,
+                    IsActive = true
+                };
+                m.PasswordHash = hasher.HashPassword(m, "Pass@123!");
+                db.Users.Add(m);
+                await db.SaveChangesAsync();
+            }
+        }
+        var memberA = await CreateAuthenticatedClientAsync("memberA@test.local");
+        var treasurerA = await CreateAuthenticatedClientAsync("treasurerA@test.local");
+
+        // 1. Member cannot initiate payment for another member
+        var forbiddenInit = await memberA.PostAsJsonAsync("/api/v1/payment/initiate", new
+        {
+            paymentType = "Tithe",
+            originalAmount = 150m,
+            currencyCode = "ETB",
+            churchId = 10L,
+            memberId = 1L,
+            paymentMethod = "Telebirr"
+        });
+        Assert.Equal(HttpStatusCode.Forbidden, forbiddenInit.StatusCode);
+
+        // 2. Member can initiate payment for themselves (MemberId omitted or self)
+        var ownInit = await memberA.PostAsJsonAsync("/api/v1/payment/initiate", new
+        {
+            paymentType = "Tithe",
+            originalAmount = 150m,
+            currencyCode = "ETB",
+            churchId = 10L,
+            paymentMethod = "Telebirr"
+        });
+        Assert.Equal(HttpStatusCode.OK, ownInit.StatusCode);
+        var ownResult = await ownInit.Content.ReadFromJsonAsync<PaymentInitiateResponseDto>();
+        Assert.NotNull(ownResult);
+
+        // 3. Treasurer initiates another payment; memberA cannot view/download it
+        var treasInit = await treasurerA.PostAsJsonAsync("/api/v1/payment/initiate", new
+        {
+            paymentType = "Offering",
+            originalAmount = 200m,
+            currencyCode = "ETB",
+            churchId = 10L,
+            paymentMethod = "Chapa"
+        });
+        Assert.Equal(HttpStatusCode.OK, treasInit.StatusCode);
+        var treasResult = await treasInit.Content.ReadFromJsonAsync<PaymentInitiateResponseDto>();
+
+        var memberViewOtherStatus = await memberA.GetAsync($"/api/v1/payment/status/{treasResult!.ReceiptNumber}");
+        Assert.Equal(HttpStatusCode.Forbidden, memberViewOtherStatus.StatusCode);
+
+        var memberDownloadOther = await memberA.GetAsync($"/api/v1/payment/download/{treasResult.ReceiptNumber}");
+        Assert.Equal(HttpStatusCode.Forbidden, memberDownloadOther.StatusCode);
+    }
+
+    [Fact]
+    public async Task PaymentWebhook_RejectsProviderMismatch()
+    {
+        await _factory.SeedAsync();
+        using var scope = _factory.Services.CreateScope();
+        var paymentService = scope.ServiceProvider.GetRequiredService<IPaymentService>();
+
+        var initiated = await paymentService.InitiatePaymentAsync(new PaymentInitiateDto
+        {
+            PaymentType = "Tithe",
+            OriginalAmount = 120m,
+            CurrencyCode = "ETB",
+            ChurchId = 10L,
+            PaymentMethod = "Telebirr"
+        }, 4L);
+
+        var mismatch = await paymentService.HandleProviderWebhookAsync("chapa", new PaymentWebhookDto
+        {
+            EventId = "EVT-PROV-MISMATCH",
+            ReceiptNumber = initiated.ReceiptNumber,
+            ProviderTransactionId = "PTX-PROV-1",
+            Status = "SUCCEEDED",
+            Amount = 120m,
+            CurrencyCode = "ETB"
+        });
+        Assert.False(mismatch.Succeeded);
+        Assert.Equal("WEBHOOK_PROVIDER_MISMATCH", mismatch.ErrorCode);
+    }
 }
