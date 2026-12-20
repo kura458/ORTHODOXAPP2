@@ -287,9 +287,14 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
 
     fun addAsset(name: String, type: String, value: Double, churchId: Long, description: String? = null) {
         viewModelScope.launch {
+            if (name.isBlank() || type.isBlank() || value <= 0.0) {
+                _actionState.value = ActionState.Error("Asset name, type, and a positive valuation are required.")
+                return@launch
+            }
             _actionState.value = ActionState.Loading
             try {
-                repository.addChurchAsset(name, type, value, churchId, description)
+                repository.addChurchAsset(name.trim(), type.trim(), value, churchId, description?.trim())
+                logAudit("ADD_ASSET", "Asset: ${name.trim()} (${type.trim()}) Value=$value ChurchId=$churchId", "church_assets", churchId)
                 _actionState.value = ActionState.Success
             } catch (e: Exception) {
                 _actionState.value = ActionState.Error(e.message ?: "Failed to register asset")
@@ -484,27 +489,41 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
                     repository.seedDatabase()
                 }
             } catch (_: Exception) {}
-
-            try {
-                // Ensure all churches in local database have latitude and longitude for Google Maps display
-                val list = repository.allChurches.first()
-                list.forEach { church ->
-                    if (church.latitude == null || church.longitude == null) {
-                        val updated = when (church.name) {
-                            "St. George Cathedral" -> church.copy(latitude = 9.0356, longitude = 38.7525)
-                            "Holy Trinity Cathedral" -> church.copy(latitude = 9.0315, longitude = 38.7628)
-                            "Bole Medhane Alem Cathedral" -> church.copy(latitude = 8.9984, longitude = 38.7885)
-                            else -> {
-                                val lat = 9.03 + (Math.random() - 0.5) * 0.1
-                                val lng = 38.74 + (Math.random() - 0.5) * 0.1
-                                church.copy(latitude = lat, longitude = lng)
-                            }
-                        }
-                        repository.updateChurch(updated)
-                    }
-                }
-            } catch (_: Exception) {}
         }
+    }
+
+    fun registerChurchLocation(churchId: Long, latitude: Double, longitude: Double) {
+        viewModelScope.launch {
+            val actor = SecurityManager.getAuthenticatedUser()
+            val allowedRoles = setOf("SYNOD_ADMIN", "DIOCESE_ADMIN", "CHURCH_ADMIN")
+            if (actor == null || actor.role?.uppercase() !in allowedRoles) {
+                _actionState.value = ActionState.Error("Only an authorized administrator can register church coordinates.")
+                return@launch
+            }
+            if (!isValidCoordinates(latitude, longitude)) {
+                _actionState.value = ActionState.Error("Invalid coordinates. Latitude must be [-90, 90] and longitude [-180, 180].")
+                return@launch
+            }
+            _actionState.value = ActionState.Loading
+            try {
+                val church = repository.allChurches.first().find { it.id == churchId }
+                if (church == null) {
+                    _actionState.value = ActionState.Error("Church not found.")
+                    return@launch
+                }
+                repository.updateChurch(church.copy(latitude = latitude, longitude = longitude))
+                logAudit("CHURCH_LOCATION_UPDATED", "Updated coordinates for church=$churchId ($latitude, $longitude)", "churches", churchId)
+                _actionState.value = ActionState.Success
+            } catch (e: Exception) {
+                _actionState.value = ActionState.Error(e.message ?: "Failed to update church location.")
+            }
+        }
+    }
+
+    companion object {
+        fun isValidCoordinates(latitude: Double, longitude: Double): Boolean =
+            !latitude.isNaN() && !longitude.isNaN() &&
+                latitude in -90.0..90.0 && longitude in -180.0..180.0
     }
 
     val income: StateFlow<List<Income>> = combine(currentUser, currentRole) { user, role ->
@@ -733,8 +752,18 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
 
     fun addEmployee(fullName: String, role: String, churchId: Long, salary: Double, phone: String? = null) {
         viewModelScope.launch {
-            repository.addEmployee(fullName, role, churchId, salary, phone)
-            logAudit("ADD_EMPLOYEE", "Employee: $fullName Role: $role", "employees", 0L)
+            if (fullName.isBlank() || role.isBlank() || salary <= 0.0) {
+                _actionState.value = ActionState.Error("Personnel name, role, and a positive salary are required.")
+                return@launch
+            }
+            _actionState.value = ActionState.Loading
+            try {
+                repository.addEmployee(fullName.trim(), role.trim(), churchId, salary, phone?.trim())
+                logAudit("ADD_EMPLOYEE", "Employee: ${fullName.trim()} Role=${role.trim()} ChurchId=$churchId", "employees", churchId)
+                _actionState.value = ActionState.Success
+            } catch (e: Exception) {
+                _actionState.value = ActionState.Error(e.message ?: "Failed to register personnel")
+            }
         }
     }
 
