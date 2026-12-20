@@ -1,90 +1,241 @@
+using System.Security.Claims;
+using EOC.Finance.API.Constants;
 using EOC.Finance.API.Data;
 using EOC.Finance.API.Models;
 using Microsoft.EntityFrameworkCore;
-using System;
-using System.Threading.Tasks;
 
-namespace EOC.Finance.API.Services
+namespace EOC.Finance.API.Services;
+
+public sealed record WorkflowActionResult<T>(
+    bool Succeeded,
+    int StatusCode,
+    string? ErrorCode,
+    string? ErrorMessage,
+    T? Entity);
+
+public interface IApprovalWorkflowService
 {
-    public interface IApprovalWorkflowService
+    Task<WorkflowActionResult<Income>> SubmitIncomeAsync(long id, ClaimsPrincipal actor, CancellationToken ct = default);
+    Task<WorkflowActionResult<Income>> ApproveIncomeAsync(long id, ClaimsPrincipal actor, CancellationToken ct = default);
+    Task<WorkflowActionResult<Income>> RejectIncomeAsync(long id, ClaimsPrincipal actor, string? reason, CancellationToken ct = default);
+
+    Task<WorkflowActionResult<Expense>> SubmitExpenseAsync(long id, ClaimsPrincipal actor, CancellationToken ct = default);
+    Task<WorkflowActionResult<Expense>> ApproveExpenseAsync(long id, ClaimsPrincipal actor, CancellationToken ct = default);
+    Task<WorkflowActionResult<Expense>> RejectExpenseAsync(long id, ClaimsPrincipal actor, string? reason, CancellationToken ct = default);
+
+    Task<WorkflowActionResult<MemberContribution>> ApproveContributionAsync(long id, ClaimsPrincipal actor, CancellationToken ct = default);
+    Task<WorkflowActionResult<MemberContribution>> RejectContributionAsync(long id, ClaimsPrincipal actor, string? reason, CancellationToken ct = default);
+}
+
+/// <summary>
+/// Single authoritative approval workflow for Income, Expense, and MemberContribution records.
+/// Enforces church/diocese scope, role authorization, Draft -> Submitted -> Approved/Rejected transitions,
+/// separation of duties (no self-approval), mandatory rejection reasons, concurrency, and transactional audit logging.
+/// </summary>
+public sealed class ApprovalWorkflowService : IApprovalWorkflowService
+{
+    private readonly AppDbContext _context;
+    private readonly IChurchScopeService _scopeService;
+
+    public ApprovalWorkflowService(AppDbContext context, IChurchScopeService scopeService)
     {
-        Task<bool> ApproveExpenseAsync(long expenseId, long approverUserId, string role);
-        Task<bool> RejectExpenseAsync(long expenseId, long approverUserId, string reason);
+        _context = context;
+        _scopeService = scopeService;
     }
 
-    public class ApprovalWorkflowService : IApprovalWorkflowService
+    public async Task<WorkflowActionResult<Income>> SubmitIncomeAsync(long id, ClaimsPrincipal actor, CancellationToken ct = default)
     {
-        private readonly AppDbContext _context;
+        var income = await _context.IncomeRecords.FindAsync(new object[] { id }, ct);
+        if (income == null) return NotFound<Income>("Income record not found.");
 
-        public ApprovalWorkflowService(AppDbContext context)
+        return await SubmitEntityAsync(
+            income, income.ChurchId, income.Status, "income", "INCOME_SUBMITTED", "IncomeRecords", income.Id,
+            () => income.Status = TransactionStatuses.Submitted, ct, actor);
+    }
+
+    public async Task<WorkflowActionResult<Income>> ApproveIncomeAsync(long id, ClaimsPrincipal actor, CancellationToken ct = default)
+    {
+        var income = await _context.IncomeRecords.FindAsync(new object[] { id }, ct);
+        if (income == null) return NotFound<Income>("Income record not found.");
+
+        return await ApproveEntityAsync(
+            income, income.ChurchId, income.Status, income.CreatedBy, "income", "INCOME_APPROVED", "IncomeRecords", income.Id,
+            $"Amount={income.Amount} {income.Currency}",
+            approverId => { income.ApprovedBy = approverId; income.Status = TransactionStatuses.Approved; },
+            "This income record was modified by another user.", ct, actor);
+    }
+
+    public async Task<WorkflowActionResult<Income>> RejectIncomeAsync(long id, ClaimsPrincipal actor, string? reason, CancellationToken ct = default)
+    {
+        var income = await _context.IncomeRecords.FindAsync(new object[] { id }, ct);
+        if (income == null) return NotFound<Income>("Income record not found.");
+
+        return await RejectEntityAsync(
+            income, income.ChurchId, income.Status, reason, "income", "INCOME_REJECTED", "IncomeRecords", income.Id,
+            _ => { income.Status = TransactionStatuses.Rejected; },
+            "This income record was modified by another user.", ct, actor);
+    }
+
+    public async Task<WorkflowActionResult<Expense>> SubmitExpenseAsync(long id, ClaimsPrincipal actor, CancellationToken ct = default)
+    {
+        var expense = await _context.Expenses.FindAsync(new object[] { id }, ct);
+        if (expense == null) return NotFound<Expense>("Expense record not found.");
+
+        return await SubmitEntityAsync(
+            expense, expense.ChurchId, expense.Status, "expenses", "EXPENSE_SUBMITTED", "Expenses", expense.Id,
+            () => expense.Status = TransactionStatuses.Submitted, ct, actor);
+    }
+
+    public async Task<WorkflowActionResult<Expense>> ApproveExpenseAsync(long id, ClaimsPrincipal actor, CancellationToken ct = default)
+    {
+        var expense = await _context.Expenses.FindAsync(new object[] { id }, ct);
+        if (expense == null) return NotFound<Expense>("Expense record not found.");
+
+        return await ApproveEntityAsync(
+            expense, expense.ChurchId, expense.Status, expense.RequestedBy, "expenses", "EXPENSE_APPROVED", "Expenses", expense.Id,
+            $"Amount={expense.Amount} {expense.Currency}",
+            approverId => { expense.ApprovedBy = approverId; expense.Status = TransactionStatuses.Approved; },
+            "This expense record was modified by another user.", ct, actor);
+    }
+
+    public async Task<WorkflowActionResult<Expense>> RejectExpenseAsync(long id, ClaimsPrincipal actor, string? reason, CancellationToken ct = default)
+    {
+        var expense = await _context.Expenses.FindAsync(new object[] { id }, ct);
+        if (expense == null) return NotFound<Expense>("Expense record not found.");
+
+        return await RejectEntityAsync(
+            expense, expense.ChurchId, expense.Status, reason, "expenses", "EXPENSE_REJECTED", "Expenses", expense.Id,
+            trimmed => { expense.Status = TransactionStatuses.Rejected; expense.RejectionReason = trimmed; },
+            "This expense record was modified by another user.", ct, actor);
+    }
+
+    public async Task<WorkflowActionResult<MemberContribution>> ApproveContributionAsync(long id, ClaimsPrincipal actor, CancellationToken ct = default)
+    {
+        var contribution = await _context.MemberContributions.FindAsync(new object[] { id }, ct);
+        if (contribution == null) return NotFound<MemberContribution>("Contribution record not found.");
+
+        return await ApproveEntityAsync(
+            contribution, contribution.ChurchId, contribution.Status, contribution.CreatedBy, "contributions",
+            "CONTRIBUTION_APPROVED", "MemberContributions", contribution.Id,
+            $"MemberId={contribution.MemberId}; Amount={contribution.Amount} {contribution.Currency}",
+            approverId => { contribution.ApprovedBy = approverId; contribution.Status = TransactionStatuses.Approved; },
+            "This contribution record was modified by another user.", ct, actor);
+    }
+
+    public async Task<WorkflowActionResult<MemberContribution>> RejectContributionAsync(long id, ClaimsPrincipal actor, string? reason, CancellationToken ct = default)
+    {
+        var contribution = await _context.MemberContributions.FindAsync(new object[] { id }, ct);
+        if (contribution == null) return NotFound<MemberContribution>("Contribution record not found.");
+
+        return await RejectEntityAsync(
+            contribution, contribution.ChurchId, contribution.Status, reason, "contributions",
+            "CONTRIBUTION_REJECTED", "MemberContributions", contribution.Id,
+            trimmed => { contribution.Status = TransactionStatuses.Rejected; contribution.RejectionReason = trimmed; },
+            "This contribution record was modified by another user.", ct, actor);
+    }
+
+    private async Task<WorkflowActionResult<T>> SubmitEntityAsync<T>(
+        T entity, long churchId, string currentStatus, string entityLabel,
+        string auditAction, string tableName, long recordId, Action applySubmit,
+        CancellationToken ct, ClaimsPrincipal actor)
+    {
+        var scope = _scopeService.GetUserScope(actor);
+        if (scope == null) return Fail<T>(401, "UNAUTHORIZED", "Invalid user token claims.");
+        if (!AppRoles.IsCreatorRole(scope.Role))
+            return Fail<T>(403, "ROLE_FORBIDDEN", $"Your role is not authorized to submit {entityLabel}.");
+        if (!await _scopeService.CanAccessChurchAsync(actor, churchId, ct))
+            return Fail<T>(403, "CHURCH_SCOPE_FORBIDDEN", $"You are not authorized to submit {entityLabel} for this church.");
+        if (!string.Equals(currentStatus, TransactionStatuses.Draft, StringComparison.OrdinalIgnoreCase))
+            return Fail<T>(409, "INVALID_TRANSACTION_STATE", $"Only DRAFT records can be submitted. Current status: {currentStatus}.");
+
+        applySubmit();
+        return await PersistTransitionAsync(
+            entity, scope.UserId, auditAction, tableName, recordId,
+            $"Role={scope.Role}; ChurchId={churchId}",
+            $"This {entityLabel} record was modified by another user.", ct);
+    }
+
+    private async Task<WorkflowActionResult<T>> ApproveEntityAsync<T>(
+        T entity, long churchId, string currentStatus, long createdBy, string entityLabel,
+        string auditAction, string tableName, long recordId, string extraAuditDetails,
+        Action<long> applyApprove, string concurrencyMessage,
+        CancellationToken ct, ClaimsPrincipal actor)
+    {
+        var scope = _scopeService.GetUserScope(actor);
+        if (scope == null) return Fail<T>(401, "UNAUTHORIZED", "Invalid user token claims.");
+        if (!AppRoles.IsApproverRole(scope.Role))
+            return Fail<T>(403, "ROLE_FORBIDDEN", $"Your role is not authorized to approve {entityLabel}.");
+        if (!await _scopeService.CanAccessChurchAsync(actor, churchId, ct))
+            return Fail<T>(403, "CHURCH_SCOPE_FORBIDDEN", $"You are not authorized to approve {entityLabel} for this church.");
+        if (!string.Equals(currentStatus, TransactionStatuses.Submitted, StringComparison.OrdinalIgnoreCase))
+            return Fail<T>(409, "INVALID_TRANSACTION_STATE", $"Only SUBMITTED records can be approved. Current status: {currentStatus}.");
+        if (createdBy == scope.UserId && scope.Role != AppRoles.SynodAdmin)
+            return Fail<T>(403, "SELF_APPROVAL_NOT_ALLOWED", "Separation of duties violation: Creator cannot approve their own transaction.");
+
+        applyApprove(scope.UserId);
+        return await PersistTransitionAsync(
+            entity, scope.UserId, auditAction, tableName, recordId,
+            $"Role={scope.Role}; ChurchId={churchId}; {extraAuditDetails}",
+            concurrencyMessage, ct);
+    }
+
+    private async Task<WorkflowActionResult<T>> RejectEntityAsync<T>(
+        T entity, long churchId, string currentStatus, string? reason, string entityLabel,
+        string auditAction, string tableName, long recordId, Action<string> applyReject,
+        string concurrencyMessage, CancellationToken ct, ClaimsPrincipal actor)
+    {
+        var scope = _scopeService.GetUserScope(actor);
+        if (scope == null) return Fail<T>(401, "UNAUTHORIZED", "Invalid user token claims.");
+        if (string.IsNullOrWhiteSpace(reason))
+            return Fail<T>(400, "REJECTION_REASON_REQUIRED", "A non-empty rejection reason is required.");
+        if (!AppRoles.IsApproverRole(scope.Role))
+            return Fail<T>(403, "ROLE_FORBIDDEN", $"Your role is not authorized to reject {entityLabel}.");
+        if (!await _scopeService.CanAccessChurchAsync(actor, churchId, ct))
+            return Fail<T>(403, "CHURCH_SCOPE_FORBIDDEN", $"You are not authorized to reject {entityLabel} for this church.");
+        if (!string.Equals(currentStatus, TransactionStatuses.Submitted, StringComparison.OrdinalIgnoreCase))
+            return Fail<T>(409, "INVALID_TRANSACTION_STATE", $"Only SUBMITTED records can be rejected. Current status: {currentStatus}.");
+
+        var trimmedReason = reason.Trim();
+        applyReject(trimmedReason);
+        return await PersistTransitionAsync(
+            entity, scope.UserId, auditAction, tableName, recordId,
+            $"Role={scope.Role}; ChurchId={churchId}; Reason={trimmedReason}",
+            concurrencyMessage, ct);
+    }
+
+    private async Task<WorkflowActionResult<T>> PersistTransitionAsync<T>(
+        T entity, long actorUserId, string auditAction, string tableName, long recordId,
+        string details, string concurrencyMessage, CancellationToken ct)
+    {
+        await using var tx = _context.Database.IsRelational()
+            ? await _context.Database.BeginTransactionAsync(ct)
+            : null;
+
+        _context.AuditLogs.Add(new AuditLog
         {
-            _context = context;
+            UserId = actorUserId,
+            Action = auditAction,
+            TableName = tableName,
+            RecordId = recordId,
+            Details = details,
+            Timestamp = DateTime.UtcNow
+        });
+
+        try
+        {
+            await _context.SaveChangesAsync(ct);
+            if (tx != null) await tx.CommitAsync(ct);
+            return new WorkflowActionResult<T>(true, 200, null, null, entity);
         }
-
-        public async Task<bool> ApproveExpenseAsync(long expenseId, long approverUserId, string role)
+        catch (DbUpdateConcurrencyException)
         {
-            var expense = await _context.Expenses.FindAsync(expenseId);
-            if (expense == null) return false;
-
-            // Multi-level approval chain logic
-            if (expense.Status == "PENDING" && role == "CHURCH_ADMIN")
-            {
-                expense.Status = "APPROVED_BY_CHURCH";
-            }
-            else if (expense.Status == "APPROVED_BY_CHURCH" && role == "DIOCESE_ADMIN")
-            {
-                expense.Status = "FINAL_APPROVED";
-            }
-            else if (expense.Status == "PENDING" && role == "DIOCESE_ADMIN")
-            {
-                // Diocese override
-                expense.Status = "FINAL_APPROVED";
-            }
-            else
-            {
-                return false; // Invalid state transition
-            }
-
-            expense.ApprovedBy = approverUserId;
-
-            // Log Approval
-            var audit = new AuditLog
-            {
-                UserId = approverUserId,
-                Action = $"EXPENSE_APPROVED_TO_{expense.Status}",
-                TableName = "Expenses",
-                RecordId = expense.Id,
-                Details = $"Expense of {expense.Amount} advanced to {expense.Status}.",
-                Timestamp = DateTime.UtcNow
-            };
-            
-            _context.AuditLogs.Add(audit);
-            await _context.SaveChangesAsync();
-
-            return true;
-        }
-
-        public async Task<bool> RejectExpenseAsync(long expenseId, long approverUserId, string reason)
-        {
-            var expense = await _context.Expenses.FindAsync(expenseId);
-            if (expense == null) return false;
-
-            expense.Status = "REJECTED";
-            
-            var audit = new AuditLog
-            {
-                UserId = approverUserId,
-                Action = "EXPENSE_REJECTED",
-                TableName = "Expenses",
-                RecordId = expense.Id,
-                Details = $"Expense rejected. Reason: {reason}",
-                Timestamp = DateTime.UtcNow
-            };
-
-            _context.AuditLogs.Add(audit);
-            await _context.SaveChangesAsync();
-
-            return true;
+            return Fail<T>(409, "CONCURRENT_MODIFICATION", concurrencyMessage);
         }
     }
+
+    private static WorkflowActionResult<T> NotFound<T>(string message) =>
+        new(false, 404, "NOT_FOUND", message, default);
+
+    private static WorkflowActionResult<T> Fail<T>(int statusCode, string code, string message) =>
+        new(false, statusCode, code, message, default);
 }
