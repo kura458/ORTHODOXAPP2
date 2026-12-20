@@ -95,4 +95,13 @@ namespace EOC.Finance.API.DTOs
         [MinLength(8)]
         public string NewPassword { get; set; } = string.Empty;
     }
+
+    public class UpdateProfileDto
+    {
+        [Required]
+        [MinLength(2)]
+        public string Name { get; set; } = string.Empty;
+
+        public string? Phone { get; set; }
+    }
 }

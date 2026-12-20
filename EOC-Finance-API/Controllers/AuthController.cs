@@ -101,4 +101,17 @@ public class AuthController : ControllerBase
 
         return Ok(new { message = "Password updated successfully. Please sign in with your new password." });
     }
+
+    [Authorize]
+    [HttpPut("profile")]
+    public async Task<IActionResult> UpdateProfile([FromBody] UpdateProfileDto dto, CancellationToken ct = default)
+    {
+        var scope = _scopeService.GetUserScope(User);
+        if (scope == null) return Unauthorized();
+
+        var updated = await _authService.UpdateOwnProfileAsync(scope.UserId, dto, ct);
+        if (updated == null) return NotFound(new { message = "Active user account not found." });
+
+        return Ok(updated);
+    }
 }
