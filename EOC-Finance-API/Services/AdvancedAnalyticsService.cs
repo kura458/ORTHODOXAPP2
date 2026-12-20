@@ -10,7 +10,7 @@ namespace EOC.Finance.API.Services
 {
     public interface IAdvancedAnalyticsService
     {
-        Task<AdvancedAnalyticsReportDto> GetNationalFinancialReportAsync(int year);
+        Task<AdvancedAnalyticsReportDto> GetNationalFinancialReportAsync(int year, CancellationToken ct = default);
     }
 
     public class AdvancedAnalyticsService : IAdvancedAnalyticsService
@@ -22,7 +22,7 @@ namespace EOC.Finance.API.Services
             _context = context;
         }
 
-        public async Task<AdvancedAnalyticsReportDto> GetNationalFinancialReportAsync(int year)
+        public async Task<AdvancedAnalyticsReportDto> GetNationalFinancialReportAsync(int year, CancellationToken ct = default)
         {
             var report = new AdvancedAnalyticsReportDto();
 
@@ -77,15 +77,45 @@ namespace EOC.Finance.API.Services
                 .ToList();
 
             // 3. Donation Behavior Tracking
-            var donors = await _context.Donors.ToListAsync();
-            if (donors.Any())
+            // Retention metric: percentage of distinct approved contributors in the reporting year
+            // who either made >= 2 distinct approved contributions in that year or also contributed
+            // in the immediately preceding year. Zero denominators yield 0%.
+            var yearStart = new DateTime(year, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            var nextYearStart = yearStart.AddYears(1);
+            var prevYearStart = yearStart.AddYears(-1);
+
+            var currentPeriodContributions = await _context.MemberContributions
+                .AsNoTracking()
+                .Where(c => c.Status == EOC.Finance.API.Constants.TransactionStatuses.Approved &&
+                            c.Date >= yearStart && c.Date < nextYearStart)
+                .ToListAsync(ct);
+
+            var previousDonorIds = await _context.MemberContributions
+                .AsNoTracking()
+                .Where(c => c.Status == EOC.Finance.API.Constants.TransactionStatuses.Approved &&
+                            c.Date >= prevYearStart && c.Date < yearStart)
+                .Select(c => c.MemberId)
+                .Distinct()
+                .ToListAsync(ct);
+            var previousDonorSet = previousDonorIds.ToHashSet();
+
+            var groupedByMember = currentPeriodContributions
+                .GroupBy(c => c.MemberId)
+                .ToList();
+
+            if (groupedByMember.Count > 0)
             {
-                report.DonorInsights.TotalDonors = donors.Count;
-                report.DonorInsights.AverageDonation = donors.Average(d => d.TotalDonatedAmount);
-                
-                // Simplified Retention calculation (Repeat vs Total)
-                var repeatDonors = donors.Count(d => d.TotalDonatedAmount > (d.TotalDonatedAmount / 2)); // Mock logic
-                report.DonorInsights.RetentionRate = (decimal)repeatDonors / donors.Count * 100;
+                report.DonorInsights.TotalDonors = groupedByMember.Count;
+                report.DonorInsights.AverageDonation = Math.Round(currentPeriodContributions.Average(c => c.Amount), 2);
+
+                var retainedCount = groupedByMember.Count(g => g.Count() >= 2 || previousDonorSet.Contains(g.Key));
+                report.DonorInsights.RetentionRate = Math.Round((decimal)retainedCount / groupedByMember.Count * 100m, 2);
+            }
+            else
+            {
+                report.DonorInsights.TotalDonors = 0;
+                report.DonorInsights.AverageDonation = 0m;
+                report.DonorInsights.RetentionRate = 0m;
             }
 
             return report;
