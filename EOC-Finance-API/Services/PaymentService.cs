@@ -425,12 +425,17 @@ namespace EOC.Finance.API.Services
             {
                 var rateRecord = await _context.Set<CurrencyRate>()
                     .AsNoTracking()
-                    .FirstOrDefaultAsync(r => r.CurrencyCode == normalizedCurrency, ct);
+                    .FirstOrDefaultAsync(r => r.CurrencyCode == normalizedCurrency && r.IsActive, ct);
 
                 if (rateRecord == null || rateRecord.RateToEtb <= 0)
                 {
                     throw new PaymentOperationException(StatusCodes.Status400BadRequest, "EXCHANGE_RATE_UNAVAILABLE",
                         $"Trusted exchange rate for '{normalizedCurrency}' is not configured.");
+                }
+                if ((DateTime.UtcNow - rateRecord.LastUpdated) > TimeSpan.FromHours(24))
+                {
+                    throw new PaymentOperationException(StatusCodes.Status400BadRequest, "EXCHANGE_RATE_STALE",
+                        $"Exchange rate for '{normalizedCurrency}' is stale and must be refreshed by an administrator.");
                 }
                 exchangeRate = rateRecord.RateToEtb;
             }
