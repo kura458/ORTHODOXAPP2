@@ -1311,6 +1311,74 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
     }
 
     [Fact]
+    public async Task DonorRetention_UsesRealContributionHistory_AndLoggingMasksIpAndQueryStrings()
+    {
+        await _factory.SeedAsync();
+
+        // 1. Seed approved contributions for 2030:
+        //    Member 101 makes 2 approved contributions -> retained (50%)
+        //    Member 102 makes 1 approved contribution -> not retained
+        using (var seedScope = _factory.Services.CreateScope())
+        {
+            var db = seedScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.MemberContributions.AddRange(
+                new MemberContribution
+                {
+                    ChurchId = 10,
+                    MemberId = 101,
+                    Amount = 200m,
+                    Currency = "ETB",
+                    Category = "Tithe",
+                    Status = EOC.Finance.API.Constants.TransactionStatuses.Approved,
+                    CreatedBy = 4,
+                    Date = new DateTime(2030, 2, 10, 0, 0, 0, DateTimeKind.Utc)
+                },
+                new MemberContribution
+                {
+                    ChurchId = 10,
+                    MemberId = 101,
+                    Amount = 300m,
+                    Currency = "ETB",
+                    Category = "Tithe",
+                    Status = EOC.Finance.API.Constants.TransactionStatuses.Approved,
+                    CreatedBy = 4,
+                    Date = new DateTime(2030, 6, 15, 0, 0, 0, DateTimeKind.Utc)
+                },
+                new MemberContribution
+                {
+                    ChurchId = 10,
+                    MemberId = 102,
+                    Amount = 100m,
+                    Currency = "ETB",
+                    Category = "Offering",
+                    Status = EOC.Finance.API.Constants.TransactionStatuses.Approved,
+                    CreatedBy = 4,
+                    Date = new DateTime(2030, 3, 20, 0, 0, 0, DateTimeKind.Utc)
+                });
+            await db.SaveChangesAsync();
+        }
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var analytics = scope.ServiceProvider.GetRequiredService<IAdvancedAnalyticsService>();
+
+            var report2030 = await analytics.GetNationalFinancialReportAsync(2030);
+            Assert.Equal(2, report2030.DonorInsights.TotalDonors);
+            Assert.Equal(50.00m, report2030.DonorInsights.RetentionRate);
+
+            // Zero-donor year handles zero denominator safely
+            var report2035 = await analytics.GetNationalFinancialReportAsync(2035);
+            Assert.Equal(0, report2035.DonorInsights.TotalDonors);
+            Assert.Equal(0m, report2035.DonorInsights.RetentionRate);
+        }
+
+        // 2. Verify IP masking and query-string sanitization in LoggingMiddleware
+        Assert.Equal("192.168.1.xxx", EOC.Finance.API.Middleware.LoggingMiddleware.MaskIpAddress(IPAddress.Parse("192.168.1.42")));
+        Assert.Equal("2001:db8:85a3::xxxx", EOC.Finance.API.Middleware.LoggingMiddleware.MaskIpAddress(IPAddress.Parse("2001:0db8:85a3:0000:0000:8a2e:0370:7334")));
+        Assert.Equal("/api/v1/auth/login", EOC.Finance.API.Middleware.LoggingMiddleware.SanitizePath("/api/v1/auth/login?token=secret"));
+    }
+
+    [Fact]
     public async Task OrganizationAndAnalytics_EnforceChurchAndDioceseScope()
     {
         await _factory.SeedAsync();
