@@ -1424,6 +1424,66 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
     }
 
     [Fact]
+    public async Task FluentValidation_RejectsInvalidFinancialAndAuthPayloads()
+    {
+        await _factory.SeedAsync();
+        var treasurerA = await CreateAuthenticatedClientAsync("treasurerA@test.local");
+
+        var invalidIncomeResp = await treasurerA.PostAsJsonAsync("/api/v1/financial/income", new
+        {
+            churchId = 10L,
+            amount = 0m,
+            currency = "ZZZ",
+            source = "",
+            category = "Tithe"
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, invalidIncomeResp.StatusCode);
+
+        var anonClient = _factory.CreateClient();
+        var invalidResetResp = await anonClient.PostAsJsonAsync("/api/v1/auth/password-reset/confirm", new
+        {
+            email = "treasurerA@test.local",
+            resetToken = "dummy-token",
+            newPassword = "short"
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, invalidResetResp.StatusCode);
+    }
+
+    [Fact]
+    public async Task PaymentReceipt_UsesCanonicalVerificationUrl()
+    {
+        await _factory.SeedAsync();
+        var treasurerA = await CreateAuthenticatedClientAsync("treasurerA@test.local");
+
+        var resp = await treasurerA.PostAsJsonAsync("/api/v1/payment/process", new
+        {
+            paymentType = "Tithe",
+            originalAmount = 100m,
+            currencyCode = "ETB",
+            churchId = 10L,
+            paymentMethod = "Cash"
+        });
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+
+        var receipt = await resp.Content.ReadFromJsonAsync<PaymentReceiptDto>();
+        Assert.NotNull(receipt);
+        Assert.Contains($"/api/v1/payment/verify/{receipt!.ReceiptNumber}", receipt.VerificationUrl);
+    }
+
+    [Fact]
+    public async Task DailyBackupWorker_StopsGracefullyWhenCancelled()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var logger = scope.ServiceProvider.GetRequiredService<Microsoft.Extensions.Logging.ILogger<DailyBackupWorker>>();
+        var worker = new DailyBackupWorker(_factory.Services, logger);
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        await worker.StartAsync(cts.Token);
+        await worker.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
     public async Task UpdateOwnProfile_PersistsNameAndPhone_AndWritesAuditLog()
     {
         await _factory.SeedAsync();
