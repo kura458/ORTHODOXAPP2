@@ -112,8 +112,7 @@ namespace EOC.Finance.API.Services
             var member = dto.MemberId.HasValue ? await _context.Users.FindAsync(dto.MemberId.Value) : null;
             var creator = await _context.Users.FindAsync(currentUserId);
 
-            var baseUrl = (_config?["PaymentGateway:BaseCheckoutUrl"] ?? "https://api.tewahedo-finance.org").TrimEnd('/');
-            var verificationUrl = $"{baseUrl}/api/v1/payment/verify/{payment.ReceiptNumber}";
+            var verificationUrl = BuildVerificationUrl(payment.ReceiptNumber);
 
             return new PaymentReceiptDto
             {
@@ -222,7 +221,7 @@ namespace EOC.Finance.API.Services
                 ReferenceNumber = payment.ReferenceNumber,
                 PaymentDate = payment.PaymentDate,
                 GeneratedBy = creator?.Name ?? "System",
-                VerificationUrl = $"/api/v1/payment/verify/{payment.ReceiptNumber}"
+                VerificationUrl = BuildVerificationUrl(payment.ReceiptNumber)
             };
 
             return new PaymentReceiptLookupResult(payment.ChurchId, dto);
@@ -398,6 +397,12 @@ namespace EOC.Finance.API.Services
             }
 
             return new PaymentWebhookResult(false, 400, "UNSUPPORTED_WEBHOOK_STATUS", "Unsupported gateway status.", false);
+        }
+
+        private string BuildVerificationUrl(string receiptNumber)
+        {
+            var baseUrl = (_config?["PaymentGateway:BaseCheckoutUrl"] ?? "https://api.tewahedo-finance.org").TrimEnd('/');
+            return $"{baseUrl}/api/v1/payment/verify/{receiptNumber}";
         }
 
         private async Task<(string Currency, decimal ExchangeRate, decimal AmountEtb, string? ReferenceNumber)> ValidateAndResolveRateAsync(
