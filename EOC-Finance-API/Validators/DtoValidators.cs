@@ -12,8 +12,7 @@ namespace EOC.Finance.API.Validators
                 .EmailAddress().WithMessage("Invalid email format.");
 
             RuleFor(x => x.Password)
-                .NotEmpty().WithMessage("Password is required.")
-                .MinimumLength(6).WithMessage("Password must be at least 6 characters.");
+                .NotEmpty().WithMessage("Password is required.");
         }
     }
 
@@ -46,6 +45,66 @@ namespace EOC.Finance.API.Validators
 
             RuleFor(x => x.Category)
                 .NotEmpty().WithMessage("Expense category is required.");
+        }
+    }
+
+    public class CreateAccountDtoValidator : AbstractValidator<CreateAccountDto>
+    {
+        public CreateAccountDtoValidator()
+        {
+            RuleFor(x => x.Name)
+                .NotEmpty().WithMessage("Name is required.")
+                .MaximumLength(150);
+
+            RuleFor(x => x.Email)
+                .NotEmpty().WithMessage("Email is required.")
+                .EmailAddress().WithMessage("Invalid email format.");
+
+            RuleFor(x => x.RoleId)
+                .InclusiveBetween(1, 7).WithMessage("RoleId must be between 1 and 7.");
+        }
+    }
+
+    public class CompleteAccountSetupDtoValidator : AbstractValidator<CompleteAccountSetupDto>
+    {
+        public CompleteAccountSetupDtoValidator()
+        {
+            RuleFor(x => x.Email).NotEmpty().EmailAddress();
+            RuleFor(x => x.SetupToken).NotEmpty();
+            RuleFor(x => x.NewPassword)
+                .NotEmpty()
+                .MinimumLength(8).WithMessage("Password must be at least 8 characters.");
+        }
+    }
+
+    public class PasswordResetRequestDtoValidator : AbstractValidator<PasswordResetRequestDto>
+    {
+        public PasswordResetRequestDtoValidator()
+        {
+            RuleFor(x => x.Email).NotEmpty().EmailAddress();
+        }
+    }
+
+    public class VerifyPasswordResetOtpDtoValidator : AbstractValidator<VerifyPasswordResetOtpDto>
+    {
+        public VerifyPasswordResetOtpDtoValidator()
+        {
+            RuleFor(x => x.Email).NotEmpty().EmailAddress();
+            RuleFor(x => x.Otp)
+                .NotEmpty()
+                .Matches(@"^\d{6}$").WithMessage("OTP must be a 6-digit code.");
+        }
+    }
+
+    public class ConfirmPasswordResetDtoValidator : AbstractValidator<ConfirmPasswordResetDto>
+    {
+        public ConfirmPasswordResetDtoValidator()
+        {
+            RuleFor(x => x.Email).NotEmpty().EmailAddress();
+            RuleFor(x => x.ResetToken).NotEmpty();
+            RuleFor(x => x.NewPassword)
+                .NotEmpty()
+                .MinimumLength(8).WithMessage("Password must be at least 8 characters.");
         }
     }
 }

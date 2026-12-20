@@ -15,12 +15,18 @@ using EOC.Finance.API.Data;
 using EOC.Finance.API.Services;
 using EOC.Finance.API.Hubs;
 using EOC.Finance.API.Middleware;
+using EOC.Finance.API.Validators;
 using EOC.Finance.API.Workers;
+using FluentValidation;
 
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
-builder.Services.AddControllers();
+builder.Services.AddControllers(options =>
+{
+    options.Filters.Add<FluentValidationActionFilter>();
+});
+builder.Services.AddValidatorsFromAssemblyContaining<LoginDtoValidator>();
 builder.Services.AddProblemDetails();
 builder.Services.AddRateLimiter(options =>
 {
@@ -96,6 +102,21 @@ if (key.Length < 32)
 {
     throw new InvalidOperationException(
         "JWT signing key must contain at least 32 bytes.");
+}
+
+if (builder.Environment.IsProduction())
+{
+    if (string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("DefaultConnection")))
+    {
+        throw new InvalidOperationException(
+            "Production ConnectionStrings:DefaultConnection must be supplied via environment variables or secret store.");
+    }
+
+    if (string.IsNullOrWhiteSpace(builder.Configuration["Backup:EncryptionKey"]))
+    {
+        throw new InvalidOperationException(
+            "Production Backup:EncryptionKey must be supplied via environment variables or secret store.");
+    }
 }
 
 builder.Services.AddAuthentication(options =>
