@@ -123,7 +123,7 @@ fun NotificationsScreen(viewModel: FinancialViewModel, filter: String = "", onBa
                     if (selectedNotification?.type == "APPROVAL" && selectedNotification?.entityId != null) {
                         TextButton(
                             onClick = { 
-                                viewModel.rejectIncome(selectedNotification!!.entityId!!)
+                                viewModel.rejectIncome(selectedNotification!!.entityId!!, "Rejected from notifications review")
                                 selectedNotification = null 
                             },
                             colors = ButtonDefaults.textButtonColors(contentColor = ErrorRed)
