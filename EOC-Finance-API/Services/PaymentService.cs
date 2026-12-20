@@ -1,3 +1,4 @@
+using EOC.Finance.API.Constants;
 using EOC.Finance.API.Data;
 using EOC.Finance.API.Models;
 using EOC.Finance.API.DTOs;
@@ -26,6 +27,18 @@ namespace EOC.Finance.API.Services
     public record PaymentReceiptLookupResult(
         long ChurchId,
         PaymentReceiptDto Receipt);
+
+    public sealed class PaymentOperationException : Exception
+    {
+        public int StatusCode { get; }
+        public string Code { get; }
+
+        public PaymentOperationException(int statusCode, string code, string message) : base(message)
+        {
+            StatusCode = statusCode;
+            Code = code;
+        }
+    }
 
     public record PaymentWebhookResult(
         bool Succeeded,
@@ -57,74 +70,50 @@ namespace EOC.Finance.API.Services
 
         public async Task<PaymentReceiptDto> ProcessPaymentAsync(PaymentCreateDto dto, long currentUserId)
         {
-            // 1. Fetch Exchange Rate & Calculate Base Amount
-            decimal exchangeRate = 1.0m;
-            if (dto.CurrencyCode != "ETB")
-            {
-                var rateRecord = await _context.Set<CurrencyRate>().FindAsync(dto.CurrencyCode);
-                exchangeRate = rateRecord?.RateToEtb ?? 1.0m;
-            }
-            
-            decimal finalEtbValue = dto.OriginalAmount * exchangeRate;
+            var (normalizedCurrency, exchangeRate, finalEtbValue, normalizedRef) =
+                await ValidateAndResolveRateAsync(dto.OriginalAmount, dto.CurrencyCode, dto.ChurchId, dto.ReferenceNumber, CancellationToken.None);
 
-            // 2. Generate Unique Receipt Number
-            string receiptNo = $"RCPT-{DateTime.UtcNow:yyyyMMdd}-{Guid.NewGuid().ToString().Substring(0, 8).ToUpper()}";
+            string receiptNo = $"RCPT-{DateTime.UtcNow:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..8].ToUpperInvariant()}";
 
+            // Never trust client-supplied Status; all initiated payments start as Pending until provider verification.
             var payment = new Payment
             {
                 Id = Guid.NewGuid(),
-                PaymentType = dto.PaymentType,
+                PaymentType = dto.PaymentType.Trim(),
                 OriginalAmount = dto.OriginalAmount,
-                Amount = finalEtbValue, // Final ETB Value = OriginalAmount * ExchangeRate
-                CurrencyCode = dto.CurrencyCode,
+                Amount = finalEtbValue,
+                CurrencyCode = normalizedCurrency,
                 ExchangeRate = exchangeRate,
                 PaymentDate = DateTime.UtcNow,
                 ChurchId = dto.ChurchId,
                 MemberId = dto.MemberId,
-                PaymentMethod = dto.PaymentMethod,
-                ReferenceNumber = dto.ReferenceNumber,
-                Status = dto.Status,
+                PaymentMethod = dto.PaymentMethod.Trim(),
+                ReferenceNumber = normalizedRef,
+                Status = "Pending",
                 CreatedBy = currentUserId,
                 ReceiptNumber = receiptNo
             };
 
-            // 2. Add Payment to Database
             _context.Payments.Add(payment);
-
-            // 3. Create Audit Log for immutability
-            var audit = new AuditLog
+            _context.AuditLogs.Add(new AuditLog
             {
                 UserId = currentUserId,
-                Action = "PAYMENT_PROCESSED",
+                Action = "PAYMENT_INITIATED",
                 TableName = "Payments",
-                RecordId = payment.ChurchId, // Using ChurchId as general ref since RecordId is long and Payment.Id is Guid
-                Details = $"Received {finalEtbValue} ETB via {dto.PaymentMethod}. Receipt: {receiptNo}",
+                RecordId = payment.ChurchId,
+                Details = $"Initiated {dto.OriginalAmount} {normalizedCurrency} ({finalEtbValue} ETB) via {payment.PaymentMethod}; Receipt={receiptNo}; Status=Pending",
                 Timestamp = DateTime.UtcNow
-            };
-            _context.AuditLogs.Add(audit);
+            });
 
-            // 4. Update Income Reports Automatically (Bridge to existing Income system)
-            var income = new Income
-            {
-                ChurchId = dto.ChurchId,
-                Amount = finalEtbValue, // Unified ETB for Reporting
-                Source = dto.PaymentMethod,
-                Category = dto.PaymentType,
-                Status = "SUBMITTED",
-                CreatedBy = currentUserId,
-                Date = DateTime.UtcNow
-            };
-            _context.IncomeRecords.Add(income);
-
+            // Approved Income ledger entry is only created after verified gateway settlement (HandleProviderWebhookAsync).
             await _context.SaveChangesAsync();
 
-            // 5. Generate Receipt DTO
             var church = await _context.Churches.FindAsync(dto.ChurchId);
             var member = dto.MemberId.HasValue ? await _context.Users.FindAsync(dto.MemberId.Value) : null;
             var creator = await _context.Users.FindAsync(currentUserId);
 
-            var baseUrl = "https://api.tewahedo-finance.org"; // Production base URL
-            var verificationUrl = $"{baseUrl}/api/payment/verify/{payment.ReceiptNumber}";
+            var baseUrl = (_config?["PaymentGateway:BaseCheckoutUrl"] ?? "https://api.tewahedo-finance.org").TrimEnd('/');
+            var verificationUrl = $"{baseUrl}/api/v1/payment/verify/{payment.ReceiptNumber}";
 
             return new PaymentReceiptDto
             {
@@ -244,29 +233,24 @@ namespace EOC.Finance.API.Services
             long currentUserId,
             CancellationToken ct = default)
         {
-            decimal exchangeRate = 1.0m;
-            if (!string.Equals(dto.CurrencyCode, "ETB", StringComparison.OrdinalIgnoreCase))
-            {
-                var rateRecord = await _context.Set<CurrencyRate>().FindAsync(new object[] { dto.CurrencyCode }, ct);
-                exchangeRate = rateRecord?.RateToEtb ?? 1.0m;
-            }
+            var (normalizedCurrency, exchangeRate, finalEtbValue, normalizedRef) =
+                await ValidateAndResolveRateAsync(dto.OriginalAmount, dto.CurrencyCode, dto.ChurchId, dto.ReferenceNumber, ct);
 
-            decimal finalEtbValue = dto.OriginalAmount * exchangeRate;
             string receiptNo = $"RCPT-{DateTime.UtcNow:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..8].ToUpperInvariant()}";
 
             var payment = new Payment
             {
                 Id = Guid.NewGuid(),
-                PaymentType = dto.PaymentType,
+                PaymentType = dto.PaymentType.Trim(),
                 OriginalAmount = dto.OriginalAmount,
                 Amount = finalEtbValue,
-                CurrencyCode = dto.CurrencyCode.ToUpperInvariant(),
+                CurrencyCode = normalizedCurrency,
                 ExchangeRate = exchangeRate,
                 PaymentDate = DateTime.UtcNow,
                 ChurchId = dto.ChurchId,
                 MemberId = dto.MemberId,
-                PaymentMethod = dto.PaymentMethod,
-                ReferenceNumber = dto.ReferenceNumber,
+                PaymentMethod = dto.PaymentMethod.Trim(),
+                ReferenceNumber = normalizedRef,
                 Status = "Pending",
                 CreatedBy = currentUserId,
                 ReceiptNumber = receiptNo
@@ -357,6 +341,10 @@ namespace EOC.Finance.API.Services
             var normalizedStatus = (dto.Status ?? string.Empty).Trim().ToUpperInvariant();
             if (normalizedStatus is "SUCCEEDED" or "COMPLETED")
             {
+                await using var tx = _context.Database.IsRelational()
+                    ? await _context.Database.BeginTransactionAsync(ct)
+                    : null;
+
                 payment.Status = "Completed";
                 payment.ProviderTransactionId = dto.ProviderTransactionId.Trim();
                 payment.ProviderEventId = dto.EventId.Trim();
@@ -386,6 +374,7 @@ namespace EOC.Finance.API.Services
                 });
 
                 await _context.SaveChangesAsync(ct);
+                if (tx != null) await tx.CommitAsync(ct);
                 return new PaymentWebhookResult(true, 200, null, null, false);
             }
 
@@ -409,6 +398,57 @@ namespace EOC.Finance.API.Services
             }
 
             return new PaymentWebhookResult(false, 400, "UNSUPPORTED_WEBHOOK_STATUS", "Unsupported gateway status.", false);
+        }
+
+        private async Task<(string Currency, decimal ExchangeRate, decimal AmountEtb, string? ReferenceNumber)> ValidateAndResolveRateAsync(
+            decimal originalAmount,
+            string currencyCode,
+            long churchId,
+            string? referenceNumber,
+            CancellationToken ct)
+        {
+            if (originalAmount <= 0)
+            {
+                throw new PaymentOperationException(StatusCodes.Status400BadRequest, "INVALID_AMOUNT",
+                    "Payment amount must be greater than zero.");
+            }
+
+            var normalizedCurrency = SupportedCurrencies.Normalize(currencyCode);
+            if (!SupportedCurrencies.IsSupported(normalizedCurrency))
+            {
+                throw new PaymentOperationException(StatusCodes.Status400BadRequest, "UNSUPPORTED_CURRENCY",
+                    $"Currency '{currencyCode}' is not supported.");
+            }
+
+            decimal exchangeRate = 1.0m;
+            if (normalizedCurrency != SupportedCurrencies.Etb)
+            {
+                var rateRecord = await _context.Set<CurrencyRate>()
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(r => r.CurrencyCode == normalizedCurrency, ct);
+
+                if (rateRecord == null || rateRecord.RateToEtb <= 0)
+                {
+                    throw new PaymentOperationException(StatusCodes.Status400BadRequest, "EXCHANGE_RATE_UNAVAILABLE",
+                        $"Trusted exchange rate for '{normalizedCurrency}' is not configured.");
+                }
+                exchangeRate = rateRecord.RateToEtb;
+            }
+
+            string? normalizedRef = string.IsNullOrWhiteSpace(referenceNumber) ? null : referenceNumber.Trim();
+            if (normalizedRef != null)
+            {
+                var duplicate = await _context.Payments
+                    .AsNoTracking()
+                    .AnyAsync(p => p.ChurchId == churchId && p.ReferenceNumber == normalizedRef, ct);
+                if (duplicate)
+                {
+                    throw new PaymentOperationException(StatusCodes.Status409Conflict, "DUPLICATE_PAYMENT_REFERENCE",
+                        "A payment with this reference number already exists for this church.");
+                }
+            }
+
+            return (normalizedCurrency, exchangeRate, Math.Round(originalAmount * exchangeRate, 2), normalizedRef);
         }
     }
 }

@@ -702,7 +702,7 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
         Assert.Equal(HttpStatusCode.OK, reversedResp.StatusCode);
         Assert.Contains("RECEIPT REVERSED / VOIDED", await reversedResp.Content.ReadAsStringAsync());
 
-        // 4. Process a completed payment via API (with sensitive reference & member)
+        // 4. Process a payment via API (ignores client Status="Completed" and stays Pending until verified)
         var processResp = await treasurerA.PostAsJsonAsync("/api/v1/payment/process", new PaymentCreateDto
         {
             PaymentType = "Tithe",
@@ -718,8 +718,33 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
         var createdReceipt = await processResp.Content.ReadFromJsonAsync<PaymentReceiptDto>();
         Assert.NotNull(createdReceipt);
 
+        // Before verification, public verify shows Pending (not Verified)
+        var preVerifyResp = await anonClient.GetAsync($"/api/v1/payment/verify/{createdReceipt!.ReceiptNumber}");
+        Assert.Contains("PAYMENT PENDING VERIFICATION", await preVerifyResp.Content.ReadAsStringAsync());
+
+        // Settle via signed provider callback
+        using (var settleScope = _factory.Services.CreateScope())
+        {
+            var sig = settleScope.ServiceProvider.GetRequiredService<IGatewaySignatureService>();
+            var settlePayload = JsonSerializer.Serialize(new PaymentWebhookDto
+            {
+                EventId = $"evt_settle_{Guid.NewGuid():N}",
+                ReceiptNumber = createdReceipt.ReceiptNumber,
+                ProviderTransactionId = "cash_verified_888",
+                Status = "SUCCEEDED",
+                Amount = 1234.56m,
+                CurrencyCode = "ETB"
+            });
+            var settleReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/payment/webhook/Cash")
+            {
+                Content = new StringContent(settlePayload, System.Text.Encoding.UTF8, "application/json")
+            };
+            settleReq.Headers.Add("X-Gateway-Signature", sig.ComputeSignature("Cash", settlePayload));
+            (await anonClient.SendAsync(settleReq)).EnsureSuccessStatusCode();
+        }
+
         // Public verification confirms Completed state without exposing PII or sensitive financial details
-        var verifiedResp = await anonClient.GetAsync($"/api/v1/payment/verify/{createdReceipt!.ReceiptNumber}");
+        var verifiedResp = await anonClient.GetAsync($"/api/v1/payment/verify/{createdReceipt.ReceiptNumber}");
         Assert.Equal(HttpStatusCode.OK, verifiedResp.StatusCode);
         var verifiedHtml = await verifiedResp.Content.ReadAsStringAsync();
         Assert.Contains("OFFICIAL RECEIPT VERIFIED", verifiedHtml);
@@ -888,6 +913,77 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
 
         var tamperedRestore = await synod.PostAsync($"/api/v1/backup/restore/{fileName}", null);
         Assert.Equal(HttpStatusCode.BadRequest, tamperedRestore.StatusCode);
+    }
+
+    [Fact]
+    public async Task ProcessPayment_IgnoresClientStatus_ValidatesCurrencyAndRate_AndBlocksDuplicateReferences()
+    {
+        await _factory.SeedAsync();
+        var treasurerA = await CreateAuthenticatedClientAsync("treasurerA@test.local");
+
+        // 1. Zero / negative amount -> 400
+        var badAmount = await treasurerA.PostAsJsonAsync("/api/v1/payment/process", new PaymentCreateDto
+        {
+            PaymentType = "Tithe",
+            OriginalAmount = -50m,
+            CurrencyCode = "ETB",
+            ChurchId = 10,
+            PaymentMethod = "Cash"
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, badAmount.StatusCode);
+
+        // 2. Unsupported currency -> 400
+        var badCurrency = await treasurerA.PostAsJsonAsync("/api/v1/payment/process", new PaymentCreateDto
+        {
+            PaymentType = "Tithe",
+            OriginalAmount = 100m,
+            CurrencyCode = "XYZ",
+            ChurchId = 10,
+            PaymentMethod = "Cash"
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, badCurrency.StatusCode);
+
+        // 3. Non-ETB supported currency without configured server rate -> 400 (no silent 1:1 fallback)
+        var missingRate = await treasurerA.PostAsJsonAsync("/api/v1/payment/process", new PaymentCreateDto
+        {
+            PaymentType = "Tithe",
+            OriginalAmount = 100m,
+            CurrencyCode = "USD",
+            ChurchId = 10,
+            PaymentMethod = "PayPal"
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, missingRate.StatusCode);
+
+        // 4. Valid ETB payment with client Status="Completed" is stored as Pending (no premature Income)
+        var uniqueRef = $"UNIQUE-REF-{Guid.NewGuid():N}";
+        var okResp = await treasurerA.PostAsJsonAsync("/api/v1/payment/process", new PaymentCreateDto
+        {
+            PaymentType = "Donation",
+            OriginalAmount = 420m,
+            CurrencyCode = "ETB",
+            ChurchId = 10,
+            PaymentMethod = "BankTransfer",
+            ReferenceNumber = uniqueRef,
+            Status = "Completed"
+        });
+        Assert.Equal(HttpStatusCode.OK, okResp.StatusCode);
+        var receipt = await okResp.Content.ReadFromJsonAsync<PaymentReceiptDto>();
+
+        var statusResp = await treasurerA.GetFromJsonAsync<PaymentStatusDto>($"/api/v1/payment/status/{receipt!.ReceiptNumber}");
+        Assert.Equal("Pending", statusResp?.Status);
+
+        // 5. Duplicate ReferenceNumber in the same church -> 409 Conflict
+        var dupRefResp = await treasurerA.PostAsJsonAsync("/api/v1/payment/process", new PaymentCreateDto
+        {
+            PaymentType = "Donation",
+            OriginalAmount = 420m,
+            CurrencyCode = "ETB",
+            ChurchId = 10,
+            PaymentMethod = "BankTransfer",
+            ReferenceNumber = uniqueRef,
+            Status = "Completed"
+        });
+        Assert.Equal(HttpStatusCode.Conflict, dupRefResp.StatusCode);
     }
 
     [Fact]

@@ -16,6 +16,7 @@ namespace EOC.Finance.API.Data
         public DbSet<MemberContribution> MemberContributions { get; set; }
         public DbSet<AuditLog> AuditLogs { get; set; }
         public DbSet<Payment> Payments { get; set; }
+        public DbSet<CurrencyRate> CurrencyRates { get; set; }
         public DbSet<Budget> Budgets { get; set; }
         public DbSet<Document> Documents { get; set; }
         public DbSet<ChurchAsset> ChurchAssets { get; set; }
@@ -57,6 +58,11 @@ namespace EOC.Finance.API.Data
 
             modelBuilder.Entity<PasswordResetChallenge>()
                 .HasIndex(c => new { c.Email, c.IsUsed });
+
+            modelBuilder.Entity<Payment>()
+                .HasIndex(p => new { p.ChurchId, p.ReferenceNumber })
+                .IsUnique()
+                .HasFilter("[ReferenceNumber] IS NOT NULL");
         }
     }
 }
