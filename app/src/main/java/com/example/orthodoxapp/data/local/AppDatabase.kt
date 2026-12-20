@@ -1,6 +1,8 @@
 package com.example.orthodoxapp.data.local
 
+import android.content.Context
 import androidx.room.Database
+import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
@@ -9,9 +11,6 @@ import com.example.orthodoxapp.data.local.dao.UserDao
 import com.example.orthodoxapp.data.local.dao.SyncDao
 import com.example.orthodoxapp.data.model.*
 import com.example.orthodoxapp.data.model.Certificate
-import com.example.orthodoxapp.security.DatabaseKeyManager
-import com.example.orthodoxapp.utils.Constants
-import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 
 @Database(
     entities = [
@@ -76,18 +75,15 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
-        fun getDatabase(context: android.content.Context): AppDatabase {
+        fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
-                System.loadLibrary("sqlcipher")
-                val passphrase = DatabaseKeyManager.getOrCreatePassphrase(context)
-                val factory = SupportOpenHelperFactory(passphrase)
-                val instance = androidx.room.Room.databaseBuilder(
+                val instance = Room.databaseBuilder(
                     context.applicationContext,
                     AppDatabase::class.java,
-                    Constants.DATABASE_NAME
+                    "orthodox_database"
                 )
-                .openHelperFactory(factory)
                 .addMigrations(MIGRATION_25_26, MIGRATION_26_27)
+                .fallbackToDestructiveMigration()
                 .build()
                 INSTANCE = instance
                 instance

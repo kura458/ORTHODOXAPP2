@@ -6,12 +6,7 @@ import com.example.orthodoxapp.data.model.User
 import com.example.orthodoxapp.data.model.UserRole
 import com.example.orthodoxapp.utils.Constants
 
-/**
- * Ecclesiastical Security Manager
- *
- * Aligns client UI role presentation with backend RBAC policies.
- * Backend authorization and server-side church/diocese scoping remain authoritative.
- */
+
 object SecurityManager {
 
     private var authenticatedUser: User? = null
