@@ -1507,4 +1507,112 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
         var logs = await synod.GetFromJsonAsync<List<AuditLog>>("/api/v1/financial/audit-logs");
         Assert.Contains(logs!, l => l.Action == "PROFILE_UPDATED" && l.Details != null && l.Details.Contains("Abba Treasurer Updated"));
     }
+
+    [Fact]
+    public async Task PaymentWebhook_HandlesFailedCancelledRepeatedAndDelayedCallbacks()
+    {
+        await _factory.SeedAsync();
+        using var scope = _factory.Services.CreateScope();
+        var paymentService = scope.ServiceProvider.GetRequiredService<IPaymentService>();
+
+        var initiated = await paymentService.InitiatePaymentAsync(new PaymentInitiateDto
+        {
+            PaymentType = "Tithe",
+            OriginalAmount = 300m,
+            CurrencyCode = "ETB",
+            ChurchId = 10L,
+            PaymentMethod = "Telebirr"
+        }, 4L);
+
+        // 1. Mismatched amount is rejected
+        var mismatch = await paymentService.HandleProviderWebhookAsync("telebirr", new PaymentWebhookDto
+        {
+            EventId = "EVT-MISMATCH",
+            ReceiptNumber = initiated.ReceiptNumber,
+            ProviderTransactionId = "PTX-1",
+            Status = "SUCCEEDED",
+            Amount = 299m,
+            CurrencyCode = "ETB"
+        });
+        Assert.False(mismatch.Succeeded);
+        Assert.Equal("PAYMENT_AMOUNT_MISMATCH", mismatch.ErrorCode);
+
+        // 2. Cancelled callback finalizes payment as Cancelled
+        var cancelled = await paymentService.HandleProviderWebhookAsync("telebirr", new PaymentWebhookDto
+        {
+            EventId = "EVT-CANCEL-1",
+            ReceiptNumber = initiated.ReceiptNumber,
+            ProviderTransactionId = "PTX-2",
+            Status = "CANCELLED",
+            Amount = 300m,
+            CurrencyCode = "ETB"
+        });
+        Assert.True(cancelled.Succeeded);
+        Assert.False(cancelled.Duplicate);
+
+        // 3. Repeated failure/cancel callback with new EventId is treated idempotently
+        var repeatedCancel = await paymentService.HandleProviderWebhookAsync("telebirr", new PaymentWebhookDto
+        {
+            EventId = "EVT-CANCEL-2",
+            ReceiptNumber = initiated.ReceiptNumber,
+            ProviderTransactionId = "PTX-2",
+            Status = "FAILED",
+            Amount = 300m,
+            CurrencyCode = "ETB"
+        });
+        Assert.True(repeatedCancel.Succeeded);
+        Assert.True(repeatedCancel.Duplicate);
+
+        // 4. Delayed SUCCEEDED after terminal Cancelled is rejected with 409
+        var delayedSuccess = await paymentService.HandleProviderWebhookAsync("telebirr", new PaymentWebhookDto
+        {
+            EventId = "EVT-LATE-SUCCESS",
+            ReceiptNumber = initiated.ReceiptNumber,
+            ProviderTransactionId = "PTX-3",
+            Status = "SUCCEEDED",
+            Amount = 300m,
+            CurrencyCode = "ETB"
+        });
+        Assert.False(delayedSuccess.Succeeded);
+        Assert.Equal(409, delayedSuccess.StatusCode);
+        Assert.Equal("PAYMENT_ALREADY_FINALIZED", delayedSuccess.ErrorCode);
+    }
+
+    [Fact]
+    public async Task ConcurrentApprovals_AllowOnlyOneApprovalAndRejectSecondWith409()
+    {
+        using var isolatedFactory = new TestApiFactory();
+        await isolatedFactory.SeedAsync();
+
+        var treasurerClient = isolatedFactory.CreateClient();
+        var treasLogin = await treasurerClient.PostAsJsonAsync("/api/auth/login", new { email = "treasurerA@test.local", password = "Pass@123!" });
+        treasLogin.EnsureSuccessStatusCode();
+        var treasAuth = await treasLogin.Content.ReadFromJsonAsync<AuthResponseDto>();
+        treasurerClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", treasAuth!.Token);
+
+        var approverClient = isolatedFactory.CreateClient();
+        var appLogin = await approverClient.PostAsJsonAsync("/api/auth/login", new { email = "approverA@test.local", password = "Pass@123!" });
+        appLogin.EnsureSuccessStatusCode();
+        var appAuth = await appLogin.Content.ReadFromJsonAsync<AuthResponseDto>();
+        approverClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", appAuth!.Token);
+
+        var createResp = await treasurerClient.PostAsJsonAsync("/api/v1/financial/income", new
+        {
+            churchId = 10L,
+            amount = 750m,
+            currency = "ETB",
+            source = "Tithe",
+            category = "Tithe",
+            clientTransactionId = "TX-CONCURRENT-APP-1"
+        });
+        Assert.Equal(HttpStatusCode.OK, createResp.StatusCode);
+        var created = await createResp.Content.ReadFromJsonAsync<Income>();
+        Assert.NotNull(created);
+
+        var firstApprove = await approverClient.PostAsync($"/api/v1/financial/income/{created!.Id}/approve", null);
+        var secondApprove = await approverClient.PostAsync($"/api/v1/financial/income/{created.Id}/approve", null);
+
+        Assert.Equal(HttpStatusCode.OK, firstApprove.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, secondApprove.StatusCode);
+    }
 }
