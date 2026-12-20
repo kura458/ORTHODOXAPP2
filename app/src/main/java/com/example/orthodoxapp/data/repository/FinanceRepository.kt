@@ -7,7 +7,6 @@ import com.example.orthodoxapp.data.model.*
 import com.example.orthodoxapp.data.network.ApiService
 import com.example.orthodoxapp.data.network.AuthResponse
 import com.example.orthodoxapp.data.network.LoginRequest
-import com.example.orthodoxapp.util.EmailUtility
 import com.example.orthodoxapp.security.SecurityManager
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -144,25 +143,6 @@ class FinanceRepository(
 
     suspend fun syncPendingQueue(): SyncBatchResult {
         return SyncManager(syncDao, dao, api).syncPendingQueue()
-    }
-
-    suspend fun reconcileFromServer(): Result<Unit> {
-        return try {
-            val incomeResp = api.getIncome()
-            val expenseResp = api.getExpenses()
-            if (incomeResp.isSuccessful && expenseResp.isSuccessful) {
-                db.withTransaction {
-                    incomeResp.body()?.forEach { dao.insertIncome(it) }
-                    expenseResp.body()?.forEach { dao.insertExpense(it) }
-                }
-                Result.success(Unit)
-            } else {
-                val code = if (!incomeResp.isSuccessful) incomeResp.code() else expenseResp.code()
-                Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(code)))
-            }
-        } catch (e: Exception) {
-            Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(e)))
-        }
     }
 
     suspend fun confirmPasswordReset(email: String, resetToken: String, newPassword: String): Result<Unit> {
@@ -374,14 +354,6 @@ class FinanceRepository(
                     type = "Approval",
                     entityId = insertedId
                 )
-            )
-
-            EmailUtility.sendReferenceEmail(
-                recipientEmail = admin.email,
-                referenceNumber = referenceNumber ?: "N/A",
-                memberName = contributorName,
-                amount = amount,
-                paymentMethod = paymentMethod ?: "Cash"
             )
         }
     }

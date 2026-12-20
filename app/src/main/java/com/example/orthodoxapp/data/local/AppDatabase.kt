@@ -9,7 +9,9 @@ import com.example.orthodoxapp.data.local.dao.UserDao
 import com.example.orthodoxapp.data.local.dao.SyncDao
 import com.example.orthodoxapp.data.model.*
 import com.example.orthodoxapp.data.model.Certificate
+import com.example.orthodoxapp.security.DatabaseKeyManager
 import com.example.orthodoxapp.utils.Constants
+import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 
 @Database(
     entities = [
@@ -69,11 +71,15 @@ abstract class AppDatabase : RoomDatabase() {
 
         fun getDatabase(context: android.content.Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
+                System.loadLibrary("sqlcipher")
+                val passphrase = DatabaseKeyManager.getOrCreatePassphrase(context)
+                val factory = SupportOpenHelperFactory(passphrase)
                 val instance = androidx.room.Room.databaseBuilder(
                     context.applicationContext,
                     AppDatabase::class.java,
                     Constants.DATABASE_NAME
                 )
+                .openHelperFactory(factory)
                 .addMigrations(MIGRATION_25_26)
                 .build()
                 INSTANCE = instance
