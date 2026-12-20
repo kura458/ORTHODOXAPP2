@@ -58,6 +58,78 @@ namespace EOC.Finance.API.Controllers
             var report = await _reportService.GenerateReportAsync(request.ChurchId, request.Type, scope.UserId);
             return Ok(report);
         }
+
+        [HttpGet("church/{churchId}/summary")]
+        public async Task<IActionResult> GetChurchSummary(long churchId, [FromQuery] string period = "ALL", CancellationToken ct = default)
+        {
+            if (!await _scopeService.CanReadChurchFinancialsAsync(User, churchId, ct))
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new
+                {
+                    code = "CHURCH_SCOPE_FORBIDDEN",
+                    message = "You are not authorized to view financial summaries for this church."
+                });
+            }
+
+            return Ok(await _reportService.GenerateChurchReportAsync(churchId, period, ct));
+        }
+
+        [HttpGet("intermediate-unit/{unitId}/summary")]
+        public async Task<IActionResult> GetIntermediateUnitSummary(long unitId, [FromQuery] string period = "ALL", CancellationToken ct = default)
+        {
+            if (!await _scopeService.CanAccessIntermediateUnitAsync(User, unitId, ct))
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new
+                {
+                    code = "INTERMEDIATE_UNIT_SCOPE_FORBIDDEN",
+                    message = "You are not authorized to view reports for this intermediate unit."
+                });
+            }
+
+            return Ok(await _reportService.GenerateIntermediateUnitReportAsync(unitId, period, ct));
+        }
+
+        [HttpGet("department/{departmentId}/summary")]
+        public async Task<IActionResult> GetDepartmentSummary(long departmentId, [FromQuery] string period = "ALL", CancellationToken ct = default)
+        {
+            if (!await _scopeService.CanAccessDepartmentAsync(User, departmentId, ct))
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new
+                {
+                    code = "DEPARTMENT_SCOPE_FORBIDDEN",
+                    message = "You are not authorized to view reports for this department."
+                });
+            }
+
+            return Ok(await _reportService.GenerateDepartmentReportAsync(departmentId, period, ct));
+        }
+
+        [HttpGet("diocese/{dioceseId}/summary")]
+        public async Task<IActionResult> GetDioceseSummary(long dioceseId, [FromQuery] string period = "ALL", CancellationToken ct = default)
+        {
+            var scope = _scopeService.GetUserScope(User);
+            if (scope == null) return Unauthorized();
+
+            var allowed = scope.Role == Constants.AppRoles.SynodAdmin ||
+                          (scope.Role == Constants.AppRoles.DioceseAdmin && scope.DioceseId == dioceseId);
+            if (!allowed)
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new
+                {
+                    code = "DIOCESE_SCOPE_FORBIDDEN",
+                    message = "You are not authorized to view reports for this diocese."
+                });
+            }
+
+            return Ok(await _reportService.GenerateDioceseReportAsync(dioceseId, period, ct));
+        }
+
+        [HttpGet("national/summary")]
+        [Authorize(Roles = Constants.AppRoles.SynodAdmin)]
+        public async Task<IActionResult> GetNationalSummary([FromQuery] string period = "ALL", CancellationToken ct = default)
+        {
+            return Ok(await _reportService.GenerateNationalReportAsync(period, ct));
+        }
     }
 
     public class GenerateReportRequest
