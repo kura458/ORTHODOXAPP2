@@ -128,6 +128,43 @@ class FinanceRepository(
         }
     }
 
+    suspend fun getAuthorizedExchangeRates(): Result<List<com.example.orthodoxapp.data.network.ServerExchangeRateDto>> {
+        return try {
+            val response = api.getAuthorizedExchangeRates()
+            val body = response.body()
+            if (response.isSuccessful && body != null) {
+                Result.success(body)
+            } else {
+                Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(response.code())))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(e)))
+        }
+    }
+
+    suspend fun syncPendingQueue(): SyncBatchResult {
+        return SyncManager(syncDao, dao, api).syncPendingQueue()
+    }
+
+    suspend fun reconcileFromServer(): Result<Unit> {
+        return try {
+            val incomeResp = api.getIncome()
+            val expenseResp = api.getExpenses()
+            if (incomeResp.isSuccessful && expenseResp.isSuccessful) {
+                db.withTransaction {
+                    incomeResp.body()?.forEach { dao.insertIncome(it) }
+                    expenseResp.body()?.forEach { dao.insertExpense(it) }
+                }
+                Result.success(Unit)
+            } else {
+                val code = if (!incomeResp.isSuccessful) incomeResp.code() else expenseResp.code()
+                Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(code)))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(e)))
+        }
+    }
+
     suspend fun confirmPasswordReset(email: String, resetToken: String, newPassword: String): Result<Unit> {
         return try {
             val response = api.confirmPasswordReset(

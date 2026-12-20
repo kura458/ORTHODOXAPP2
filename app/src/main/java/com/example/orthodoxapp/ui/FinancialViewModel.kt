@@ -41,35 +41,42 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
     val isDarkMode = MutableStateFlow(false)
     val currentLanguage = MutableStateFlow(com.example.orthodoxapp.util.Language.ENGLISH)
     
-    private val _exchangeRates = MutableStateFlow<Map<String, Double>>(mapOf("USD" to 110.0, "EUR" to 120.0, "GBP" to 140.0, "ETB" to 1.0))
+    sealed class ExchangeRateStatus {
+        object Loading : ExchangeRateStatus()
+        data class Ready(val source: String, val lastUpdatedUtc: String) : ExchangeRateStatus()
+        data class Unavailable(val message: String) : ExchangeRateStatus()
+    }
+
+    // Never seed hardcoded foreign currency rates; only base ETB (1.0) is known without server rates.
+    private val _exchangeRates = MutableStateFlow<Map<String, Double>>(mapOf("ETB" to 1.0))
     val exchangeRates: StateFlow<Map<String, Double>> = _exchangeRates
+
+    private val _exchangeRateStatus = MutableStateFlow<ExchangeRateStatus>(ExchangeRateStatus.Loading)
+    val exchangeRateStatus: StateFlow<ExchangeRateStatus> = _exchangeRateStatus
 
     fun fetchExchangeRates() {
         viewModelScope.launch {
-            try {
-                val response = repository.getLatestExchangeRates("USD")
-                if (response.isSuccessful) {
-                    response.body()?.let { 
-                        // Cross-calculate ETB if USD is base
-                        val rates = it.rates
-                        val etbRate = rates["ETB"] ?: 115.0
-                        _exchangeRates.value = rates.mapValues { entry -> 
-                            // We want rates relative to ETB for easy multiplication, 
-                            // but the API usually gives rates relative to USD.
-                            // However, in GlobalPaymentScreen, we use enteredAmount * rateToEtb.
-                            // So if USD is base, 1 USD = etbRate ETB.
-                            // If base is USD: USD=1.0 -> ETB=etbRate.
-                            // So enteredAmount (USD) * etbRate = ETB amount.
-                            // Thus, for a currency 'C', its rate to ETB is (1/rate_of_C_in_USD) * etbRate? 
-                            // No, usually API gives 1 USD = X Currency.
-                            // So 1 Currency = 1/X USD = (1/X) * etbRate ETB.
-                            
-                            val rateInUsd = entry.value
-                            (1.0 / rateInUsd) * etbRate
-                        }
-                    }
+            _exchangeRateStatus.value = ExchangeRateStatus.Loading
+            val result = repository.getAuthorizedExchangeRates()
+            if (result.isSuccess) {
+                val allRates = result.getOrThrow()
+                val freshRates = allRates.filter { !it.isStale && it.rateToEtb > 0.0 }
+                val updatedMap = mutableMapOf("ETB" to 1.0)
+                freshRates.forEach { updatedMap[it.currencyCode.uppercase()] = it.rateToEtb }
+                _exchangeRates.value = updatedMap
+
+                val latest = freshRates.firstOrNull()
+                _exchangeRateStatus.value = if (latest != null) {
+                    ExchangeRateStatus.Ready(latest.source, latest.lastUpdatedUtc)
+                } else {
+                    ExchangeRateStatus.Unavailable("No fresh server-authorized foreign exchange rates available.")
                 }
-            } catch (_: Exception) {}
+            } else {
+                _exchangeRates.value = mapOf("ETB" to 1.0)
+                _exchangeRateStatus.value = ExchangeRateStatus.Unavailable(
+                    result.exceptionOrNull()?.message ?: "Unable to fetch authorized exchange rates."
+                )
+            }
         }
     }
     
@@ -167,16 +174,50 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
         _gatewayPaymentState.value = GatewayPaymentState.Idle
     }
 
+    sealed class RefreshState {
+        object Idle : RefreshState()
+        object Loading : RefreshState()
+        data class Success(val syncedCount: Int, val message: String) : RefreshState()
+        data class Error(val message: String, val isOffline: Boolean) : RefreshState()
+    }
+
+    private val _refreshState = MutableStateFlow<RefreshState>(RefreshState.Idle)
+    val refreshState: StateFlow<RefreshState> = _refreshState
+
     fun refreshData() {
         viewModelScope.launch {
             _isRefreshing.value = true
-            // Simulate network delay or trigger sync
-            kotlinx.coroutines.delay(1000) 
+            _refreshState.value = RefreshState.Loading
             try {
-                // In a real app, this would be repository.sync()
-                repository.checkInactiveMembers()
-            } catch (_: Exception) {}
-            _isRefreshing.value = false
+                val syncResult = repository.syncPendingQueue()
+                val reconcileResult = repository.reconcileFromServer()
+                fetchExchangeRates()
+                runCatching { repository.checkInactiveMembers() }
+
+                if (reconcileResult.isSuccess && syncResult.transientFailureCount == 0 && syncResult.permanentFailureCount == 0) {
+                    _refreshState.value = RefreshState.Success(
+                        syncedCount = syncResult.syncedCount,
+                        message = if (syncResult.syncedCount > 0)
+                            "Synced ${syncResult.syncedCount} item(s) and refreshed from server."
+                        else
+                            "Data refreshed from server."
+                    )
+                } else {
+                    val errMsg = reconcileResult.exceptionOrNull()?.message
+                        ?: syncResult.summaryMessage()
+                    _refreshState.value = RefreshState.Error(
+                        message = errMsg,
+                        isOffline = syncResult.transientFailureCount > 0 || reconcileResult.isFailure
+                    )
+                }
+            } catch (e: Exception) {
+                _refreshState.value = RefreshState.Error(
+                    message = com.example.orthodoxapp.util.ErrorHandler.toUserMessage(e),
+                    isOffline = e is java.io.IOException
+                )
+            } finally {
+                _isRefreshing.value = false
+            }
         }
     }
 
