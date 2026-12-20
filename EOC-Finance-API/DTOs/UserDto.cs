@@ -13,5 +13,7 @@ namespace EOC.Finance.API.DTOs
         public string? ChurchName { get; set; }
         public long? DioceseId { get; set; }
         public string? DioceseName { get; set; }
+        public long? IntermediateUnitId { get; set; }
+        public long? DepartmentId { get; set; }
     }
 }

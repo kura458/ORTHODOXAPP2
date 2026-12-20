@@ -2,6 +2,7 @@ package com.example.orthodoxapp.data.network
 
 import com.example.orthodoxapp.BuildConfig
 import com.example.orthodoxapp.security.SecurityManager
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
@@ -11,10 +12,65 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Network Client - The Central Connection Hub
+ * Supports seamless switching between the cloud API and a configured church LAN server.
  */
 object NetworkClient {
 
     private const val EXCHANGE_API_BASE_URL = "https://api.exchangerate-api.com/v4/"
+
+    internal fun normalizeApiBaseUrl(rawUrl: String?): String? {
+        val trimmed = rawUrl?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val withScheme = if (trimmed.startsWith("http://", true) || trimmed.startsWith("https://", true)) {
+            trimmed
+        } else {
+            "http://$trimmed"
+        }
+        val parsed = withScheme.toHttpUrlOrNull() ?: return null
+        val path = if (parsed.encodedPath.endsWith("/api/")) {
+            parsed.encodedPath
+        } else if (parsed.encodedPath.endsWith("/api")) {
+            "${parsed.encodedPath}/"
+        } else {
+            val base = parsed.encodedPath.trimEnd('/')
+            "$base/api/"
+        }
+        return parsed.newBuilder().encodedPath(path).build().toString()
+    }
+
+    fun getActiveBaseUrl(): String {
+        if (SecurityManager.isUseLocalServer()) {
+            normalizeApiBaseUrl(SecurityManager.getLocalServerUrl())?.let { return it }
+        }
+        return BuildConfig.API_BASE_URL
+    }
+
+    private val dynamicBaseUrlInterceptor = Interceptor { chain ->
+        val original = chain.request()
+        val activeBase = getActiveBaseUrl().toHttpUrlOrNull()
+        val defaultBase = BuildConfig.API_BASE_URL.toHttpUrlOrNull()
+
+        if (activeBase == null || defaultBase == null || activeBase == defaultBase) {
+            return@Interceptor chain.proceed(original)
+        }
+
+        val defaultPath = defaultBase.encodedPath.trimEnd('/')
+        val currentPath = original.url.encodedPath
+        val relativePath = if (currentPath.startsWith(defaultPath)) {
+            currentPath.removePrefix(defaultPath).trimStart('/')
+        } else {
+            currentPath.trimStart('/')
+        }
+
+        val newBasePath = activeBase.encodedPath.trimEnd('/')
+        val newUrl = original.url.newBuilder()
+            .scheme(activeBase.scheme)
+            .host(activeBase.host)
+            .port(activeBase.port)
+            .encodedPath("$newBasePath/$relativePath")
+            .build()
+
+        chain.proceed(original.newBuilder().url(newUrl).build())
+    }
 
     private val authInterceptor = Interceptor { chain ->
         val original = chain.request()
@@ -33,6 +89,7 @@ object NetworkClient {
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
+            .addInterceptor(dynamicBaseUrlInterceptor)
             .addInterceptor(authInterceptor)
 
         if (BuildConfig.DEBUG) {

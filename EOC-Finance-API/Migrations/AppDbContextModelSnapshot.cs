@@ -103,6 +103,9 @@ namespace EOCFinanceAPI.Migrations
                     b.Property<long>("DioceseId")
                         .HasColumnType("bigint");
 
+                    b.Property<long?>("IntermediateUnitId")
+                        .HasColumnType("bigint");
+
                     b.Property<double?>("Latitude")
                         .HasColumnType("float");
 
@@ -123,6 +126,8 @@ namespace EOCFinanceAPI.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("DioceseId");
+
+                    b.HasIndex("IntermediateUnitId");
 
                     b.ToTable("Churches");
                 });
@@ -168,6 +173,38 @@ namespace EOCFinanceAPI.Migrations
                     b.HasIndex("ChurchId");
 
                     b.ToTable("ChurchAssets");
+                });
+
+            modelBuilder.Entity("EOC.Finance.API.Models.ChurchDepartment", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("ChurchId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Description")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("ManagerName")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ChurchId");
+
+                    b.ToTable("ChurchDepartments");
                 });
 
             modelBuilder.Entity("EOC.Finance.API.Models.CurrencyRate", b =>
@@ -450,6 +487,38 @@ namespace EOCFinanceAPI.Migrations
                         .HasFilter("[ClientTransactionId] IS NOT NULL");
 
                     b.ToTable("IncomeRecords");
+                });
+
+            modelBuilder.Entity("EOC.Finance.API.Models.IntermediateUnit", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("AdministratorName")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Description")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<long>("DioceseId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DioceseId");
+
+                    b.ToTable("IntermediateUnits");
                 });
 
             modelBuilder.Entity("EOC.Finance.API.Models.LoginHistory", b =>
@@ -767,12 +836,18 @@ namespace EOCFinanceAPI.Migrations
                     b.Property<long?>("ChurchId")
                         .HasColumnType("bigint");
 
+                    b.Property<long?>("DepartmentId")
+                        .HasColumnType("bigint");
+
                     b.Property<long?>("DioceseId")
                         .HasColumnType("bigint");
 
                     b.Property<string>("Email")
                         .IsRequired()
                         .HasColumnType("nvarchar(450)");
+
+                    b.Property<long?>("IntermediateUnitId")
+                        .HasColumnType("bigint");
 
                     b.Property<bool>("IsActive")
                         .HasColumnType("bit");
@@ -807,10 +882,14 @@ namespace EOCFinanceAPI.Migrations
 
                     b.HasIndex("ChurchId");
 
+                    b.HasIndex("DepartmentId");
+
                     b.HasIndex("DioceseId");
 
                     b.HasIndex("Email")
                         .IsUnique();
+
+                    b.HasIndex("IntermediateUnitId");
 
                     b.ToTable("Users");
                 });
@@ -842,9 +921,27 @@ namespace EOCFinanceAPI.Migrations
                         .HasForeignKey("DioceseId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.HasOne("EOC.Finance.API.Models.IntermediateUnit", "IntermediateUnit")
+                        .WithMany()
+                        .HasForeignKey("IntermediateUnitId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("IntermediateUnit");
                 });
 
             modelBuilder.Entity("EOC.Finance.API.Models.ChurchAsset", b =>
+                {
+                    b.HasOne("EOC.Finance.API.Models.Church", "Church")
+                        .WithMany()
+                        .HasForeignKey("ChurchId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Church");
+                });
+
+            modelBuilder.Entity("EOC.Finance.API.Models.ChurchDepartment", b =>
                 {
                     b.HasOne("EOC.Finance.API.Models.Church", "Church")
                         .WithMany()
@@ -933,6 +1030,17 @@ namespace EOCFinanceAPI.Migrations
                     b.Navigation("Creator");
                 });
 
+            modelBuilder.Entity("EOC.Finance.API.Models.IntermediateUnit", b =>
+                {
+                    b.HasOne("EOC.Finance.API.Models.Diocese", "Diocese")
+                        .WithMany()
+                        .HasForeignKey("DioceseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Diocese");
+                });
+
             modelBuilder.Entity("EOC.Finance.API.Models.LoginHistory", b =>
                 {
                     b.HasOne("EOC.Finance.API.Models.User", "User")
@@ -1005,13 +1113,25 @@ namespace EOCFinanceAPI.Migrations
                         .WithMany()
                         .HasForeignKey("ChurchId");
 
+                    b.HasOne("EOC.Finance.API.Models.ChurchDepartment", "Department")
+                        .WithMany()
+                        .HasForeignKey("DepartmentId");
+
                     b.HasOne("EOC.Finance.API.Models.Diocese", "Diocese")
                         .WithMany()
                         .HasForeignKey("DioceseId");
 
+                    b.HasOne("EOC.Finance.API.Models.IntermediateUnit", "IntermediateUnit")
+                        .WithMany()
+                        .HasForeignKey("IntermediateUnitId");
+
                     b.Navigation("Church");
 
+                    b.Navigation("Department");
+
                     b.Navigation("Diocese");
+
+                    b.Navigation("IntermediateUnit");
                 });
 #pragma warning restore 612, 618
         }

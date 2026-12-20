@@ -71,5 +71,60 @@ namespace EOC.Finance.API.Controllers
                 .ToListAsync(ct);
             return Ok(assignedDiocese);
         }
+
+        [HttpGet("intermediate-units")]
+        public async Task<IActionResult> GetIntermediateUnits(CancellationToken ct = default)
+        {
+            var scope = _scopeService.GetUserScope(User);
+            if (scope == null) return Unauthorized();
+
+            var query = _context.IntermediateUnits.AsNoTracking();
+            if (scope.Role == AppRoles.SynodAdmin)
+            {
+                return Ok(await query.OrderBy(u => u.Name).ToListAsync(ct));
+            }
+            if (scope.Role == AppRoles.DioceseAdmin)
+            {
+                if (!scope.DioceseId.HasValue) return Ok(Array.Empty<object>());
+                return Ok(await query.Where(u => u.DioceseId == scope.DioceseId.Value).OrderBy(u => u.Name).ToListAsync(ct));
+            }
+            if (scope.Role == AppRoles.IntermediateUnitAdmin)
+            {
+                if (!scope.IntermediateUnitId.HasValue) return Ok(Array.Empty<object>());
+                return Ok(await query.Where(u => u.Id == scope.IntermediateUnitId.Value).ToListAsync(ct));
+            }
+
+            if (!scope.ChurchId.HasValue) return Ok(Array.Empty<object>());
+            var churchUnitId = await _context.Churches.AsNoTracking()
+                .Where(c => c.Id == scope.ChurchId.Value)
+                .Select(c => c.IntermediateUnitId)
+                .FirstOrDefaultAsync(ct);
+
+            if (!churchUnitId.HasValue) return Ok(Array.Empty<object>());
+            return Ok(await query.Where(u => u.Id == churchUnitId.Value).ToListAsync(ct));
+        }
+
+        [HttpGet("departments")]
+        public async Task<IActionResult> GetDepartments(CancellationToken ct = default)
+        {
+            var scope = _scopeService.GetUserScope(User);
+            if (scope == null) return Unauthorized();
+
+            var query = _context.ChurchDepartments.AsNoTracking();
+            if (scope.Role == AppRoles.DepartmentManager)
+            {
+                if (!scope.DepartmentId.HasValue) return Ok(Array.Empty<object>());
+                return Ok(await query.Where(d => d.Id == scope.DepartmentId.Value).OrderBy(d => d.Name).ToListAsync(ct));
+            }
+
+            var scopedChurchIds = await _scopeService.GetScopedChurchIdsAsync(User, ct);
+            if (scopedChurchIds != null)
+            {
+                if (scopedChurchIds.Count == 0) return Ok(Array.Empty<object>());
+                query = query.Where(d => scopedChurchIds.Contains(d.ChurchId));
+            }
+
+            return Ok(await query.OrderBy(d => d.Name).ToListAsync(ct));
+        }
     }
 }

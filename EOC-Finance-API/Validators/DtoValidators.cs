@@ -62,7 +62,7 @@ namespace EOC.Finance.API.Validators
                 .EmailAddress().WithMessage("Invalid email format.");
 
             RuleFor(x => x.RoleId)
-                .InclusiveBetween(1, 7).WithMessage("RoleId must be between 1 and 7.");
+                .InclusiveBetween(1, 9).WithMessage("RoleId must be between 1 and 9.");
         }
     }
 

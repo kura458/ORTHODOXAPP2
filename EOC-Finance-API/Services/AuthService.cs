@@ -149,7 +149,9 @@ namespace EOC.Finance.API.Services
                 ChurchId = user.ChurchId,
                 ChurchName = user.Church?.Name,
                 DioceseId = user.DioceseId,
-                DioceseName = user.Diocese?.Name
+                DioceseName = user.Diocese?.Name,
+                IntermediateUnitId = user.IntermediateUnitId,
+                DepartmentId = user.DepartmentId
             };
 
             return new AuthResponseDto
@@ -201,6 +203,16 @@ namespace EOC.Finance.API.Services
             if (user.DioceseId.HasValue)
             {
                 claimsList.Add(new Claim("DioceseId", user.DioceseId.Value.ToString()));
+            }
+
+            if (user.IntermediateUnitId.HasValue)
+            {
+                claimsList.Add(new Claim("IntermediateUnitId", user.IntermediateUnitId.Value.ToString()));
+            }
+
+            if (user.DepartmentId.HasValue)
+            {
+                claimsList.Add(new Claim("DepartmentId", user.DepartmentId.Value.ToString()));
             }
 
             var tokenDescriptor = new SecurityTokenDescriptor
@@ -299,7 +311,9 @@ namespace EOC.Finance.API.Services
                 PasswordSetupExpiresAtUtc = expiresAt,
                 RoleId = dto.RoleId,
                 ChurchId = effectiveChurchId,
-                DioceseId = effectiveDioceseId
+                DioceseId = effectiveDioceseId,
+                IntermediateUnitId = dto.IntermediateUnitId,
+                DepartmentId = dto.DepartmentId
             };
 
             _context.Users.Add(user);
@@ -330,7 +344,9 @@ namespace EOC.Finance.API.Services
                     RoleId = user.RoleId,
                     RoleName = targetRole,
                     ChurchId = user.ChurchId,
-                    DioceseId = user.DioceseId
+                    DioceseId = user.DioceseId,
+                    IntermediateUnitId = user.IntermediateUnitId,
+                    DepartmentId = user.DepartmentId
                 }
             });
         }
@@ -624,7 +640,9 @@ namespace EOC.Finance.API.Services
                 ChurchId = user.ChurchId,
                 ChurchName = user.Church?.Name,
                 DioceseId = user.DioceseId,
-                DioceseName = user.Diocese?.Name
+                DioceseName = user.Diocese?.Name,
+                IntermediateUnitId = user.IntermediateUnitId,
+                DepartmentId = user.DepartmentId
             };
         }
 
