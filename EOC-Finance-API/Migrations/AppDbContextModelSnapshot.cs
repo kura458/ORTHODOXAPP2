@@ -763,10 +763,12 @@ namespace EOCFinanceAPI.Migrations
                         .HasColumnType("nvarchar(max)");
 
                     b.Property<string>("ProviderEventId")
-                        .HasColumnType("nvarchar(max)");
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
 
                     b.Property<string>("ProviderTransactionId")
-                        .HasColumnType("nvarchar(max)");
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
 
                     b.Property<string>("ReceiptNumber")
                         .IsRequired()
@@ -787,6 +789,14 @@ namespace EOCFinanceAPI.Migrations
                     b.HasIndex("ChurchId", "ClientTransactionId")
                         .IsUnique()
                         .HasFilter("[ClientTransactionId] IS NOT NULL");
+
+                    b.HasIndex("ProviderEventId")
+                        .IsUnique()
+                        .HasFilter("[ProviderEventId] IS NOT NULL");
+
+                    b.HasIndex("ProviderTransactionId")
+                        .IsUnique()
+                        .HasFilter("[ProviderTransactionId] IS NOT NULL");
 
                     b.HasIndex("ChurchId", "ReferenceNumber")
                         .IsUnique()
