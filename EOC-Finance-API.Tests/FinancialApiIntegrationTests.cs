@@ -1233,4 +1233,80 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
         Assert.True(File.Exists(Path.Combine(offsiteDir, $"{f3}.sha256")));
         Assert.False(File.Exists(Path.Combine(offsiteDir, f1)));
     }
+
+    [Fact]
+    public async Task ExchangeRates_RequireSynodAdminToUpdate_FlagStaleRates_AndRejectStaleConversions()
+    {
+        await _factory.SeedAsync();
+        var synod = await CreateAuthenticatedClientAsync("synod@test.local");
+        var treasurerA = await CreateAuthenticatedClientAsync("treasurerA@test.local");
+
+        // 1. Non-SYNOD_ADMIN cannot update official exchange rates -> 403
+        var forbidden = await treasurerA.PutAsJsonAsync("/api/v1/financial/exchange-rates", new
+        {
+            currencyCode = "EUR",
+            rateToEtb = 135.50m,
+            source = "UNAUTHORIZED"
+        });
+        Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
+
+        // 2. SYNOD_ADMIN registers fresh EUR rate -> 200 OK with source & timestamp
+        var upsertResp = await synod.PutAsJsonAsync("/api/v1/financial/exchange-rates", new
+        {
+            currencyCode = "EUR",
+            rateToEtb = 135.50m,
+            source = "NBE_OFFICIAL"
+        });
+        Assert.Equal(HttpStatusCode.OK, upsertResp.StatusCode);
+
+        // 3. Payment in EUR uses the server-authoritative rate (100 EUR = 13550 ETB)
+        var eurPay = await treasurerA.PostAsJsonAsync("/api/v1/payment/process", new PaymentCreateDto
+        {
+            PaymentType = "Donation",
+            OriginalAmount = 100m,
+            CurrencyCode = "EUR",
+            ChurchId = 10,
+            PaymentMethod = "BankTransfer"
+        });
+        Assert.Equal(HttpStatusCode.OK, eurPay.StatusCode);
+        var eurReceipt = await eurPay.Content.ReadFromJsonAsync<PaymentReceiptDto>();
+        Assert.Equal(13550.00m, eurReceipt?.Amount);
+
+        // 4. Seed a stale (>24h) GBP rate and verify GET flags isStale=true & payment rejects it
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var gbp = await db.CurrencyRates.FirstOrDefaultAsync(r => r.CurrencyCode == "GBP");
+            if (gbp == null)
+            {
+                db.CurrencyRates.Add(new CurrencyRate
+                {
+                    CurrencyCode = "GBP",
+                    RateToEtb = 150.00m,
+                    Source = "NBE_OFFICIAL",
+                    IsActive = true,
+                    LastUpdated = DateTime.UtcNow.AddHours(-48)
+                });
+            }
+            else
+            {
+                gbp.LastUpdated = DateTime.UtcNow.AddHours(-48);
+            }
+            await db.SaveChangesAsync();
+        }
+
+        var ratesJson = await treasurerA.GetStringAsync("/api/v1/financial/exchange-rates");
+        Assert.Contains("NBE_OFFICIAL", ratesJson);
+        Assert.Contains("\"isStale\":true", ratesJson);
+
+        var stalePay = await treasurerA.PostAsJsonAsync("/api/v1/payment/process", new PaymentCreateDto
+        {
+            PaymentType = "Donation",
+            OriginalAmount = 50m,
+            CurrencyCode = "GBP",
+            ChurchId = 10,
+            PaymentMethod = "BankTransfer"
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, stalePay.StatusCode);
+    }
 }

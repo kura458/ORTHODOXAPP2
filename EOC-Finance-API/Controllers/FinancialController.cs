@@ -533,9 +533,94 @@ public class FinancialController : ControllerBase
 
     private static (int Page, int PageSize) NormalizePagination(int page, int pageSize) =>
         (Math.Max(1, page), Math.Clamp(pageSize, 1, 200));
+
+    // --- AUTHORIZED EXCHANGE RATES (Finding 22) ---
+
+    [HttpGet("exchange-rates")]
+    public async Task<IActionResult> GetAuthorizedExchangeRates(CancellationToken ct = default)
+    {
+        var now = DateTime.UtcNow;
+        var rates = await _context.CurrencyRates
+            .AsNoTracking()
+            .Where(r => r.IsActive)
+            .OrderBy(r => r.CurrencyCode)
+            .Select(r => new
+            {
+                currencyCode = r.CurrencyCode,
+                rateToEtb = r.RateToEtb,
+                source = r.Source,
+                lastUpdatedUtc = r.LastUpdated,
+                isStale = (now - r.LastUpdated) > TimeSpan.FromHours(24)
+            })
+            .ToListAsync(ct);
+
+        return Ok(rates);
+    }
+
+    [HttpPut("exchange-rates")]
+    [Authorize(Roles = AppRoles.SynodAdmin)]
+    public async Task<IActionResult> UpsertAuthorizedExchangeRate(
+        [FromBody] UpsertExchangeRateRequest request,
+        CancellationToken ct = default)
+    {
+        var scope = _scopeService.GetUserScope(User);
+        if (scope == null) return Unauthorized();
+
+        var code = SupportedCurrencies.Normalize(request.CurrencyCode);
+        if (!SupportedCurrencies.IsSupported(code) || code == SupportedCurrencies.Etb)
+        {
+            return BadRequest(new { code = "UNSUPPORTED_CURRENCY", message = "Specify a supported foreign currency (USD, EUR, GBP)." });
+        }
+        if (request.RateToEtb <= 0)
+        {
+            return BadRequest(new { code = "INVALID_RATE", message = "Exchange rate must be greater than zero." });
+        }
+
+        var source = string.IsNullOrWhiteSpace(request.Source) ? "SYNOD_TREASURY" : request.Source.Trim();
+        var existing = await _context.CurrencyRates.FirstOrDefaultAsync(r => r.CurrencyCode == code, ct);
+        if (existing == null)
+        {
+            existing = new CurrencyRate
+            {
+                CurrencyCode = code,
+                RateToEtb = request.RateToEtb,
+                Source = source,
+                IsActive = true,
+                LastUpdated = DateTime.UtcNow
+            };
+            _context.CurrencyRates.Add(existing);
+        }
+        else
+        {
+            existing.RateToEtb = request.RateToEtb;
+            existing.Source = source;
+            existing.IsActive = true;
+            existing.LastUpdated = DateTime.UtcNow;
+        }
+
+        AddAuditLog(scope.UserId, "EXCHANGE_RATE_UPDATED", "CurrencyRates", 0,
+            $"Currency={code}; RateToEtb={request.RateToEtb}; Source={source}");
+        await _context.SaveChangesAsync(ct);
+
+        return Ok(new
+        {
+            currencyCode = existing.CurrencyCode,
+            rateToEtb = existing.RateToEtb,
+            source = existing.Source,
+            lastUpdatedUtc = existing.LastUpdated,
+            isStale = false
+        });
+    }
 }
 
 public class RejectRequest
 {
     public string Reason { get; set; } = string.Empty;
+}
+
+public class UpsertExchangeRateRequest
+{
+    public string CurrencyCode { get; set; } = string.Empty;
+    public decimal RateToEtb { get; set; }
+    public string? Source { get; set; }
 }
