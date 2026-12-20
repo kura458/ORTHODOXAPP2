@@ -1714,4 +1714,96 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
         Assert.Equal(first!.PaymentId, second!.PaymentId);
         Assert.Equal(first.ReceiptNumber, second.ReceiptNumber);
     }
+
+    [Fact]
+    public async Task DecimalPrecisionAndValidation_RejectsExcessPrecisionAndNegativeAmounts()
+    {
+        await _factory.SeedAsync();
+        var treasurerA = await CreateAuthenticatedClientAsync("treasurerA@test.local");
+
+        var precisionResp = await treasurerA.PostAsJsonAsync("/api/v1/financial/income", new
+        {
+            churchId = 10L,
+            amount = 123.456m,
+            currency = "ETB",
+            source = "Tithe",
+            category = "Tithe"
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, precisionResp.StatusCode);
+
+        var negativeResp = await treasurerA.PostAsJsonAsync("/api/v1/financial/expenses", new
+        {
+            churchId = 10L,
+            amount = -50m,
+            currency = "ETB",
+            recipient = "Vendor",
+            category = "Maintenance"
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, negativeResp.StatusCode);
+    }
+
+    [Fact]
+    public async Task HierarchyReports_EnforceScopeAndApprovedOnlyMath()
+    {
+        using var isolatedFactory = new TestApiFactory();
+        await isolatedFactory.SeedAsync();
+
+        using (var scope = isolatedFactory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher<User>>();
+
+            db.IntermediateUnits.Add(new IntermediateUnit { Id = 101L, Name = "Bole Woreda", DioceseId = 1L });
+            var ch10 = await db.Churches.FindAsync(10L);
+            if (ch10 != null) ch10.IntermediateUnitId = 101L;
+
+            db.ChurchDepartments.Add(new ChurchDepartment { Id = 601L, Name = "Sunday School", ChurchId = 10L });
+            db.ChurchDepartments.Add(new ChurchDepartment { Id = 602L, Name = "Choir", ChurchId = 10L });
+
+            var deptMgr = new User
+            {
+                Id = 161L,
+                Name = "Sunday School Manager",
+                Email = "dept601@test.local",
+                RoleId = 9L,
+                DioceseId = 1L,
+                ChurchId = 10L,
+                DepartmentId = 601L,
+                IsActive = true
+            };
+            deptMgr.PasswordHash = hasher.HashPassword(deptMgr, "Pass@123!");
+            db.Users.Add(deptMgr);
+
+            db.IncomeRecords.AddRange(
+                new Income { ChurchId = 10L, Amount = 1000m, Source = "Tithe", Category = "Sunday School", Description = "[DEPT:601]", Status = "APPROVED", CreatedBy = 4L, Date = DateTime.UtcNow },
+                new Income { ChurchId = 10L, Amount = 5000m, Source = "Tithe", Category = "Sunday School", Description = "[DEPT:601]", Status = "SUBMITTED", CreatedBy = 4L, Date = DateTime.UtcNow },
+                new Income { ChurchId = 10L, Amount = 2500m, Source = "Tithe", Category = "Sunday School", Description = "[DEPT:601]", Status = "REJECTED", CreatedBy = 4L, Date = DateTime.UtcNow }
+            );
+            db.Expenses.AddRange(
+                new Expense { ChurchId = 10L, Amount = 500m, Recipient = "Books", Category = "Sunday School", Description = "[DEPT:601]", Status = "APPROVED", RequestedBy = 4L, Date = DateTime.UtcNow },
+                new Expense { ChurchId = 10L, Amount = 900m, Recipient = "Pending", Category = "Sunday School", Description = "[DEPT:601]", Status = "SUBMITTED", RequestedBy = 4L, Date = DateTime.UtcNow }
+            );
+            await db.SaveChangesAsync();
+        }
+
+        var deptClient = isolatedFactory.CreateClient();
+        var loginResp = await deptClient.PostAsJsonAsync("/api/auth/login", new { email = "dept601@test.local", password = "Pass@123!" });
+        loginResp.EnsureSuccessStatusCode();
+        var auth = await loginResp.Content.ReadFromJsonAsync<AuthResponseDto>();
+        deptClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", auth!.Token);
+
+        // Authorized department report: 1000 approved income - 500 approved expenses = 500
+        var deptReportResp = await deptClient.GetAsync("/api/v1/report/department/601/summary?period=monthly");
+        Assert.Equal(HttpStatusCode.OK, deptReportResp.StatusCode);
+        var deptReport = await deptReportResp.Content.ReadFromJsonAsync<DepartmentFinancialReportDto>();
+        Assert.NotNull(deptReport);
+        Assert.Equal(1000m, deptReport!.TotalIncome);
+        Assert.Equal(500m, deptReport.TotalExpenses);
+        Assert.Equal(500m, deptReport.NetBalance);
+        Assert.Equal("MONTHLY", deptReport.Period);
+
+        // Unauthorized department (602) -> 403 Forbidden
+        var otherDeptResp = await deptClient.GetAsync("/api/v1/report/department/602/summary?period=daily");
+        Assert.Equal(HttpStatusCode.Forbidden, otherDeptResp.StatusCode);
+    }
 }
