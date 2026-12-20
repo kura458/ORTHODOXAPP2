@@ -27,6 +27,7 @@ namespace EOC.Finance.API.Services
         Task RequestPasswordResetAsync(string email, CancellationToken ct = default);
         Task<VerifyOtpResult> VerifyPasswordResetOtpAsync(VerifyPasswordResetOtpDto dto, CancellationToken ct = default);
         Task<PasswordResetConfirmResult> ConfirmPasswordResetAsync(ConfirmPasswordResetDto dto, CancellationToken ct = default);
+        Task<UserDto?> UpdateOwnProfileAsync(long userId, UpdateProfileDto dto, CancellationToken ct = default);
     }
 
     public class AuthService : IAuthService
@@ -585,6 +586,46 @@ namespace EOC.Finance.API.Services
 
             await _context.SaveChangesAsync(ct);
             return new PasswordResetConfirmResult(true, null, null);
+        }
+
+        public async Task<UserDto?> UpdateOwnProfileAsync(long userId, UpdateProfileDto dto, CancellationToken ct = default)
+        {
+            var user = await _context.Users
+                .Include(u => u.Church)
+                .Include(u => u.Diocese)
+                .FirstOrDefaultAsync(u => u.Id == userId && u.IsActive, ct);
+
+            if (user == null) return null;
+
+            user.Name = dto.Name.Trim();
+            user.Phone = string.IsNullOrWhiteSpace(dto.Phone) ? null : dto.Phone.Trim();
+
+            _context.AuditLogs.Add(new AuditLog
+            {
+                UserId = user.Id,
+                Action = "PROFILE_UPDATED",
+                TableName = "Users",
+                RecordId = user.Id,
+                Details = $"Name={user.Name}",
+                Timestamp = DateTime.UtcNow
+            });
+
+            await _context.SaveChangesAsync(ct);
+
+            return new UserDto
+            {
+                Id = user.Id,
+                Name = user.Name,
+                Email = user.Email,
+                Phone = user.Phone,
+                IsActive = user.IsActive,
+                RoleId = user.RoleId,
+                RoleName = AppRoles.FromRoleId(user.RoleId),
+                ChurchId = user.ChurchId,
+                ChurchName = user.Church?.Name,
+                DioceseId = user.DioceseId,
+                DioceseName = user.Diocese?.Name
+            };
         }
 
         private static string HashChallengeOtp(string salt, string otp)

@@ -284,6 +284,41 @@ class FinanceRepository(
         dao.updateUser(user)
     }
 
+    suspend fun updateProfileOnServer(name: String, phone: String?): Result<User> {
+        return try {
+            val response = api.updateProfile(
+                com.example.orthodoxapp.data.network.UpdateProfileRequestDto(
+                    name = name.trim(),
+                    phone = phone?.trim()
+                )
+            )
+            val body = response.body()
+            if (response.isSuccessful && body != null) {
+                val updatedEntity = body.toUserEntity()
+                runCatching { dao.insertUser(updatedEntity) }
+                Result.success(updatedEntity)
+            } else {
+                Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(response.code())))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(e)))
+        }
+    }
+
+    suspend fun getServerApprovedTotals(currency: String = "ETB"): Result<com.example.orthodoxapp.data.network.ApprovedTotalsResponseDto> {
+        return try {
+            val response = api.getApprovedTotals(currency)
+            val body = response.body()
+            if (response.isSuccessful && body != null) {
+                Result.success(body)
+            } else {
+                Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(response.code())))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(e)))
+        }
+    }
+
     suspend fun getUserByEmail(email: String): User? {
         return dao.getUserByEmail(email)
     }
@@ -432,14 +467,37 @@ class FinanceRepository(
         ))
     }
 
-    suspend fun approveIncome(id: Long, userId: Long) {
-        dao.updateIncomeStatus(id, "APPROVED")
-        repositoryLogAction(userId, "APPROVE_INCOME", "Income record $id approved")
+    suspend fun approveIncome(id: Long, userId: Long): Result<Unit> {
+        return try {
+            val response = api.approveIncome(id)
+            if (response.isSuccessful) {
+                dao.updateIncomeStatus(id, "APPROVED")
+                repositoryLogAction(userId, "APPROVE_INCOME", "Income record $id approved via server")
+                Result.success(Unit)
+            } else {
+                Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(response.code())))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(e)))
+        }
     }
 
-    suspend fun rejectIncome(id: Long, userId: Long) {
-        dao.updateIncomeStatus(id, "REJECTED")
-        repositoryLogAction(userId, "REJECT_INCOME", "Income record $id rejected")
+    suspend fun rejectIncome(id: Long, userId: Long, reason: String = "Rejected by reviewer"): Result<Unit> {
+        return try {
+            val response = api.rejectIncome(
+                id,
+                com.example.orthodoxapp.data.network.RejectTransactionRequestDto(reason.ifBlank { "Rejected by reviewer" })
+            )
+            if (response.isSuccessful) {
+                dao.updateIncomeStatus(id, "REJECTED")
+                repositoryLogAction(userId, "REJECT_INCOME", "Income record $id rejected via server: $reason")
+                Result.success(Unit)
+            } else {
+                Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(response.code())))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(e)))
+        }
     }
 
     suspend fun pushNotificationToChurch(churchId: Long, title: String, message: String, type: String) {

@@ -31,6 +31,7 @@ class SharedPrefsHelper(context: Context) {
         private const val KEY_USER_ID = "USER_ID"
         private const val KEY_ROLE_ID = "ROLE_ID"
         private const val KEY_IS_DARK_MODE = "IS_DARK_MODE"
+        private const val KEY_LANGUAGE_CODE = "APP_LANGUAGE_CODE"
     }
 
     private fun createEncryptedPrefsWithRecovery(): SharedPreferences {
@@ -112,6 +113,12 @@ class SharedPrefsHelper(context: Context) {
     }
 
     fun isDarkMode(): Boolean = uiPrefs.getBoolean(KEY_IS_DARK_MODE, false)
+
+    fun saveLanguageCode(languageCode: String) {
+        uiPrefs.edit().putString(KEY_LANGUAGE_CODE, languageCode).apply()
+    }
+
+    fun getLanguageCode(): String = uiPrefs.getString(KEY_LANGUAGE_CODE, "EN") ?: "EN"
 
     fun clearAll() {
         securePrefs.edit()

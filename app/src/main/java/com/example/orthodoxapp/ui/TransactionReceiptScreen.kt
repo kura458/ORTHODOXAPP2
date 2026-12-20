@@ -132,15 +132,25 @@ fun TransactionReceiptScreen(
                         }
                         
                         Spacer(Modifier.height(16.dp))
+                        val isApproved = transactionData.status == "APPROVED"
+                        val isLocalDraft = transactionData.status == "LOCAL_DRAFT"
                         Text(
-                            if (transactionData.status == "APPROVED") "Verified Receipt" else "Pending Verification", 
-                            fontSize = 20.sp, 
-                            fontWeight = FontWeight.Bold, 
-                            color = if (transactionData.status == "APPROVED") greenColor else Color(0xFFF59E0B)
+                            when {
+                                isApproved -> "Server-Verified Receipt"
+                                isLocalDraft -> "Local Draft (Not Yet Synced)"
+                                else -> "Pending Verification"
+                            },
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isApproved) greenColor else Color(0xFFF59E0B)
                         )
                         Text(
-                            if (transactionData.status == "APPROVED") "This transaction is officially verified." else "Awaiting administrative review.", 
-                            fontSize = 14.sp, 
+                            when {
+                                isApproved -> "Officially verified and recorded by the backend."
+                                isLocalDraft -> "Saved locally on this device; awaiting server sync and approval."
+                                else -> "Awaiting administrative approval on the server."
+                            },
+                            fontSize = 14.sp,
                             color = textLight,
                             textAlign = TextAlign.Center
                         )

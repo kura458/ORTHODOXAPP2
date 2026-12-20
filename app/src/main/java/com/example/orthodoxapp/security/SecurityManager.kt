@@ -48,6 +48,12 @@ object SecurityManager {
 
     fun getStoredUserId(): Long = prefsHelper?.getUserId() ?: -1L
 
+    fun saveLanguageCode(code: String) {
+        prefsHelper?.saveLanguageCode(code)
+    }
+
+    fun getLanguageCode(): String = prefsHelper?.getLanguageCode() ?: "EN"
+
     enum class Action {
         CREATE, READ, UPDATE, DELETE, APPROVE, EXPORT, AUDIT
     }

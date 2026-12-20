@@ -39,7 +39,11 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
     val loginState: StateFlow<LoginState> = _loginState
     val currentRole = MutableStateFlow(UserRole.MEMBER)
     val isDarkMode = MutableStateFlow(false)
-    val currentLanguage = MutableStateFlow(com.example.orthodoxapp.util.Language.ENGLISH)
+    val currentLanguage = MutableStateFlow(
+        com.example.orthodoxapp.util.Language.entries.find {
+            it.code.equals(SecurityManager.getLanguageCode(), ignoreCase = true)
+        } ?: com.example.orthodoxapp.util.Language.ENGLISH
+    )
     
     sealed class ExchangeRateStatus {
         object Loading : ExchangeRateStatus()
@@ -226,14 +230,16 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
     }
 
     fun toggleLanguage() {
-        currentLanguage.value = if (currentLanguage.value == com.example.orthodoxapp.util.Language.ENGLISH) 
-            com.example.orthodoxapp.util.Language.AMHARIC 
-        else 
+        val next = if (currentLanguage.value == com.example.orthodoxapp.util.Language.ENGLISH)
+            com.example.orthodoxapp.util.Language.AMHARIC
+        else
             com.example.orthodoxapp.util.Language.ENGLISH
+        setLanguage(next)
     }
 
     fun setLanguage(language: com.example.orthodoxapp.util.Language) {
         currentLanguage.value = language
+        SecurityManager.saveLanguageCode(language.code)
     }
 
     // Server-issued single-use reset token returned after backend OTP verification
@@ -450,10 +456,16 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
 
     fun updateUser(user: User) {
         viewModelScope.launch {
-            try {
-                repository.updateUser(user)
-            } catch (e: Exception) {
-                _actionState.value = ActionState.Error(e.message ?: "Failed to update user")
+            _actionState.value = ActionState.Loading
+            val result = repository.updateProfileOnServer(user.name, user.phone)
+            if (result.isSuccess) {
+                val synced = result.getOrThrow()
+                currentUser.value = synced
+                _actionState.value = ActionState.Success
+            } else {
+                _actionState.value = ActionState.Error(
+                    result.exceptionOrNull()?.message ?: "Failed to update profile on server."
+                )
             }
         }
     }
@@ -806,8 +818,44 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
         }
     }
 
+    private val _serverTotals = MutableStateFlow<com.example.orthodoxapp.data.network.ApprovedTotalsResponseDto?>(null)
+    val serverTotals: StateFlow<com.example.orthodoxapp.data.network.ApprovedTotalsResponseDto?> = _serverTotals
+
+    fun fetchServerApprovedTotals(currency: String = "ETB") {
+        viewModelScope.launch {
+            val result = repository.getServerApprovedTotals(currency)
+            if (result.isSuccess) {
+                _serverTotals.value = result.getOrThrow()
+            }
+        }
+    }
+
     fun approveIncome(incomeId: Long) {
-        viewModelScope.launch { repository.approveIncome(incomeId, currentUser.value?.id ?: 1L) }
+        viewModelScope.launch {
+            _actionState.value = ActionState.Loading
+            val result = repository.approveIncome(incomeId, currentUser.value?.id ?: 1L)
+            if (result.isSuccess) {
+                _actionState.value = ActionState.Success
+            } else {
+                _actionState.value = ActionState.Error(
+                    result.exceptionOrNull()?.message ?: "Failed to approve income."
+                )
+            }
+        }
+    }
+
+    fun rejectIncome(incomeId: Long, reason: String = "Rejected by reviewer") {
+        viewModelScope.launch {
+            _actionState.value = ActionState.Loading
+            val result = repository.rejectIncome(incomeId, currentUser.value?.id ?: 1L, reason)
+            if (result.isSuccess) {
+                _actionState.value = ActionState.Success
+            } else {
+                _actionState.value = ActionState.Error(
+                    result.exceptionOrNull()?.message ?: "Failed to reject income."
+                )
+            }
+        }
     }
 
     fun addEmployee(fullName: String, role: String, churchId: Long, salary: Double, phone: String? = null) {
@@ -842,19 +890,7 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
         }
     }
 
-    fun approveIncome(income: Income) {
-        viewModelScope.launch { 
-            repository.approveIncome(income.id, currentUser.value?.id ?: 1L)
-            logAudit("APPROVE_INCOME", "Income ID: ${income.id} Approved", "income", income.id)
-        }
-    }
-
-    fun rejectIncome(id: Long) {
-        viewModelScope.launch { 
-            repository.rejectIncome(id, currentUser.value?.id ?: 1L)
-            logAudit("REJECT_INCOME", "Income ID: $id Rejected", "income", id)
-        }
-    }
+    fun approveIncome(income: Income) = approveIncome(income.id)
 
     fun approveExpense(expense: Expense) {
         viewModelScope.launch { 

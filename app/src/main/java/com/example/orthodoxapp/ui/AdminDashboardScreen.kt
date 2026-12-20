@@ -220,16 +220,24 @@ fun AdminDashboardScreen(
                             TextButton(onClick = { onNavigate("national_map") }) { Text("Explore Map") }
                         }
                         Spacer(Modifier.height(16.dp))
-                        // Schematic Map Placeholder
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(160.dp)
-                                .background(Color.White, RoundedCornerShape(16.dp)),
-                            contentAlignment = Alignment.Center
+                        val geoVerifiedCount = churches.count { it.latitude != null && it.longitude != null }
+                        Surface(
+                            onClick = { onNavigate("national_map") },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            color = Color.White
                         ) {
-                            Icon(Icons.Default.Map, contentDescription = null, modifier = Modifier.size(80.dp), tint = OrthodoxBlue.copy(alpha = 0.1f))
-                            Text("Interactive Map of 12 Dioceses", color = TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Row(
+                                modifier = Modifier.padding(16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(16.dp)
+                            ) {
+                                Icon(Icons.Default.Map, contentDescription = null, modifier = Modifier.size(40.dp), tint = OrthodoxBlue)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("$geoVerifiedCount of ${churches.size} Churches Geo-Verified", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                    Text("Across ${dioceses.size} dioceses • Tap to open live map", color = TextSecondary, fontSize = 12.sp)
+                                }
+                            }
                         }
                     }
                 }

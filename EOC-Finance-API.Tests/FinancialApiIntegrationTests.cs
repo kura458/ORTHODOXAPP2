@@ -1422,4 +1422,29 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
         Assert.NotNull(nationalReport);
         Assert.Contains(nationalReport!.TopPerformingChurches, c => c.ChurchId == 30L);
     }
+
+    [Fact]
+    public async Task UpdateOwnProfile_PersistsNameAndPhone_AndWritesAuditLog()
+    {
+        await _factory.SeedAsync();
+        var treasurerA = await CreateAuthenticatedClientAsync("treasurerA@test.local");
+        var synod = await CreateAuthenticatedClientAsync("synod@test.local");
+
+        var resp = await treasurerA.PutAsJsonAsync("/api/v1/auth/profile", new
+        {
+            name = "Abba Treasurer Updated",
+            phone = "+251911000111",
+            roleId = 1 // ignored by UpdateProfileDto
+        });
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+
+        var updated = await resp.Content.ReadFromJsonAsync<UserDto>();
+        Assert.NotNull(updated);
+        Assert.Equal("Abba Treasurer Updated", updated!.Name);
+        Assert.Equal("+251911000111", updated.Phone);
+        Assert.Equal(4L, updated.RoleId); // Role cannot be escalated via profile update
+
+        var logs = await synod.GetFromJsonAsync<List<AuditLog>>("/api/v1/financial/audit-logs");
+        Assert.Contains(logs!, l => l.Action == "PROFILE_UPDATED" && l.Details != null && l.Details.Contains("Abba Treasurer Updated"));
+    }
 }
