@@ -283,7 +283,7 @@ class FinanceRepository(
         accountId: Long,
         churchId: Long,
         category: String? = "Other",
-        status: String = "PENDING",
+        @Suppress("UNUSED_PARAMETER") status: String = "LOCAL_DRAFT",
         userId: Long = 1L,
         description: String? = null,
         paymentMethod: String? = "Cash",
@@ -291,27 +291,36 @@ class FinanceRepository(
         originalAmount: Double? = null,
         originalCurrency: String? = "ETB"
     ) {
-        val id = dao.insertIncome(
-            Income(
-                amount = amount,
-                date = System.currentTimeMillis(),
-                source = source,
-                accountId = accountId,
-                churchId = churchId,
-                category = category ?: "Other",
-                status = status,
-                createdBy = userId,
-                description = description,
-                paymentMethod = paymentMethod,
-                referenceNumber = referenceNumber,
-                originalAmount = originalAmount,
-                originalCurrency = originalCurrency
+        // 1. Atomic local insert + durable sync queue entry (never marked APPROVED locally)
+        var insertedId = 0L
+        db.withTransaction {
+            val id = dao.insertIncome(
+                Income(
+                    amount = amount,
+                    date = System.currentTimeMillis(),
+                    source = source,
+                    accountId = accountId,
+                    churchId = churchId,
+                    category = category ?: "Other",
+                    status = "LOCAL_DRAFT",
+                    createdBy = userId,
+                    description = description,
+                    paymentMethod = paymentMethod,
+                    referenceNumber = referenceNumber,
+                    originalAmount = originalAmount,
+                    originalCurrency = originalCurrency
+                )
             )
-        )
-        syncDao.addToQueue(SyncQueue(entityType = "INCOME", entityId = id, action = "INSERT"))
-        repositoryLogAction(userId, "RECORD_INCOME", "Income of $amount ETB recorded: ${description ?: source}", "income", id)
+            insertedId = id
+            syncDao.addToQueue(SyncQueue(entityType = "INCOME", entityId = id, action = "INSERT"))
+            repositoryLogAction(userId, "RECORD_INCOME_DRAFT", "Local income draft of $amount ETB queued: ${description ?: source}", "income", id)
+        }
 
-        
+        // 2. Attempt immediate server submission & reconciliation; if offline, durable queue remains for SyncWorker
+        runCatching {
+            SyncManager(syncDao, dao, api).syncPendingQueue()
+        }
+
         // Notification to Church Admin
         val admin = dao.getChurchAdminSync(churchId)
         if (admin != null && admin.id != userId) {
@@ -320,18 +329,16 @@ class FinanceRepository(
             val contributorName = contributor?.name ?: "Unknown Member"
             val churchName = church?.name ?: "Church"
 
-            // Insert admin notification
             dao.insertNotification(
                 Notification(
                     userId = admin.id,
-                    title = "New Contribution Approval",
-                    message = "Ref: ${referenceNumber ?: "N/A"} - $contributorName ($churchName) contributed $amount ETB. Awaiting your approval.",
+                    title = "New Contribution Submitted",
+                    message = "Ref: ${referenceNumber ?: "N/A"} - $contributorName ($churchName) contributed $amount ETB.",
                     type = "Approval",
-                    entityId = id
+                    entityId = insertedId
                 )
             )
 
-            // Send reference email to admin
             EmailUtility.sendReferenceEmail(
                 recipientEmail = admin.email,
                 referenceNumber = referenceNumber ?: "N/A",
@@ -340,19 +347,71 @@ class FinanceRepository(
                 paymentMethod = paymentMethod ?: "Cash"
             )
         }
+    }
 
-        // Auto-activate member if inactive
-        val user = dao.getUserByIdSync(userId)
-        if (user != null && user.status == "INACTIVE") {
-            dao.updateUser(user.copy(status = "ACTIVE"))
-            repositoryLogAction(1L, "ACTIVATE_MEMBER", "User ${user.name} was auto-activated due to new contribution.")
+    suspend fun addExpense(
+        amount: Double,
+        recipient: String,
+        accountId: Long,
+        churchId: Long,
+        category: String,
+        @Suppress("UNUSED_PARAMETER") status: String = "LOCAL_DRAFT",
+        userId: Long = 1L,
+        description: String? = null,
+        paymentMethod: String? = "Cash",
+        referenceNumber: String? = null
+    ) {
+        // 1. Atomic local insert + durable sync queue entry (never marked APPROVED locally)
+        db.withTransaction {
+            val id = dao.insertExpense(
+                Expense(
+                    amount = amount,
+                    date = System.currentTimeMillis(),
+                    recipient = recipient,
+                    accountId = accountId,
+                    churchId = churchId,
+                    category = category,
+                    status = "LOCAL_DRAFT",
+                    requestedBy = userId,
+                    description = description,
+                    paymentMethod = paymentMethod,
+                    referenceNumber = referenceNumber
+                )
+            )
+            syncDao.addToQueue(SyncQueue(entityType = "EXPENSE", entityId = id, action = "INSERT"))
+            repositoryLogAction(userId, "RECORD_EXPENSE_DRAFT", "Local expense draft of $amount ETB queued: ${description ?: recipient}", "expenses", id)
+        }
+
+        // 2. Attempt immediate server submission & reconciliation; if offline, durable queue remains for SyncWorker
+        runCatching {
+            SyncManager(syncDao, dao, api).syncPendingQueue()
         }
     }
 
-    suspend fun addExpense(amount: Double, recipient: String, accountId: Long, churchId: Long, category: String, status: String = "PENDING", userId: Long = 1L, description: String? = null, paymentMethod: String? = "Cash", referenceNumber: String? = null) {
-        val id = dao.insertExpense(Expense(amount = amount, date = System.currentTimeMillis(), recipient = recipient, accountId = accountId, churchId = churchId, category = category, status = status, requestedBy = userId, description = description, paymentMethod = paymentMethod, referenceNumber = referenceNumber))
-        syncDao.addToQueue(SyncQueue(entityType = "EXPENSE", entityId = id, action = "INSERT"))
-        repositoryLogAction(userId, "RECORD_EXPENSE", "Expense of $amount ETB recorded: ${description ?: recipient}", "expenses", id)
+    /**
+     * Reconciles local Room cache with server-authoritative income and expense records.
+     */
+    suspend fun reconcileFromServer(): Result<Unit> {
+        return try {
+            val incomeResp = api.getIncome()
+            val expenseResp = api.getExpenses()
+            if (incomeResp.isSuccessful && expenseResp.isSuccessful) {
+                db.withTransaction {
+                    incomeResp.body()?.forEach { serverIncome ->
+                        dao.insertIncome(serverIncome)
+                    }
+                    expenseResp.body()?.forEach { serverExpense ->
+                        dao.insertExpense(serverExpense)
+                    }
+                }
+                Result.success(Unit)
+            } else {
+                val code = if (!incomeResp.isSuccessful) incomeResp.code() else expenseResp.code()
+                Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(code)))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(e)))
+        }
     }
 
     suspend fun addChureGroup(name: String, contributionAmount: Double, frequency: String, churchId: Long) {
