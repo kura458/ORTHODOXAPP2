@@ -325,7 +325,8 @@ namespace EOC.Finance.API.Services
             }
 
             // Duplicate callback protection (idempotent by EventId or already-verified status)
-            if (string.Equals(payment.ProviderEventId, dto.EventId.Trim(), StringComparison.Ordinal) ||
+            var trimmedEventId = dto.EventId.Trim();
+            if (string.Equals(payment.ProviderEventId, trimmedEventId, StringComparison.Ordinal) ||
                 string.Equals(payment.Status, "Completed", StringComparison.OrdinalIgnoreCase))
             {
                 return new PaymentWebhookResult(true, 200, null, null, true);
@@ -338,6 +339,23 @@ namespace EOC.Finance.API.Services
             }
 
             var normalizedStatus = (dto.Status ?? string.Empty).Trim().ToUpperInvariant();
+            var isTerminalFailure = string.Equals(payment.Status, "Failed", StringComparison.OrdinalIgnoreCase) ||
+                                    string.Equals(payment.Status, "Cancelled", StringComparison.OrdinalIgnoreCase);
+
+            if (isTerminalFailure)
+            {
+                if (normalizedStatus is "FAILED" or "CANCELLED")
+                {
+                    return new PaymentWebhookResult(true, 200, null, null, true);
+                }
+
+                if (normalizedStatus is "SUCCEEDED" or "COMPLETED")
+                {
+                    return new PaymentWebhookResult(false, StatusCodes.Status409Conflict, "PAYMENT_ALREADY_FINALIZED",
+                        $"Payment '{payment.ReceiptNumber}' was already finalized as {payment.Status}.", false);
+                }
+            }
+
             if (normalizedStatus is "SUCCEEDED" or "COMPLETED")
             {
                 await using var tx = _context.Database.IsRelational()
@@ -346,8 +364,14 @@ namespace EOC.Finance.API.Services
 
                 payment.Status = "Completed";
                 payment.ProviderTransactionId = dto.ProviderTransactionId.Trim();
-                payment.ProviderEventId = dto.EventId.Trim();
+                payment.ProviderEventId = trimmedEventId;
                 payment.VerifiedAtUtc = DateTime.UtcNow;
+
+                var clientTxId = $"GW-{trimmedEventId}";
+                if (clientTxId.Length > 64)
+                {
+                    clientTxId = clientTxId[..64];
+                }
 
                 _context.IncomeRecords.Add(new Income
                 {
@@ -358,7 +382,7 @@ namespace EOC.Finance.API.Services
                     Description = $"Gateway verified payment {payment.ReceiptNumber} ({payment.ProviderTransactionId})",
                     Status = "APPROVED",
                     CreatedBy = payment.CreatedBy,
-                    ClientTransactionId = $"GW-{dto.EventId.Trim()}",
+                    ClientTransactionId = clientTxId,
                     Date = DateTime.UtcNow
                 });
 
