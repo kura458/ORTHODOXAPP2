@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
 using EOC.Finance.API.Models;
 using EOC.Finance.API.Services;
 
@@ -23,6 +25,8 @@ public class LoggingMiddleware
     public async Task InvokeAsync(HttpContext context)
     {
         var sw = Stopwatch.StartNew();
+        var sanitizedPath = SanitizePath(context.Request.Path.Value);
+        var maskedIp = MaskIpAddress(context.Connection.RemoteIpAddress);
 
         try
         {
@@ -32,7 +36,7 @@ public class LoggingMiddleware
             _logger.LogInformation(
                 "HTTP {Method} {Path} responded {StatusCode} in {ElapsedMs}ms (TraceId={TraceId})",
                 context.Request.Method,
-                context.Request.Path,
+                sanitizedPath,
                 context.Response.StatusCode,
                 sw.ElapsedMilliseconds,
                 context.TraceIdentifier);
@@ -42,8 +46,8 @@ public class LoggingMiddleware
                 Timestamp = DateTime.UtcNow,
                 Level = "INFO",
                 Category = "API",
-                RequestPath = context.Request.Path,
-                IpAddress = context.Connection.RemoteIpAddress?.ToString(),
+                RequestPath = sanitizedPath,
+                IpAddress = maskedIp,
                 ElapsedMilliseconds = sw.ElapsedMilliseconds,
                 Message = $"HTTP {context.Request.Method} {context.Response.StatusCode} in {sw.ElapsedMilliseconds}ms"
             });
@@ -52,10 +56,10 @@ public class LoggingMiddleware
         {
             sw.Stop();
             _logger.LogError(
-                ex,
-                "Unhandled exception on {Method} {Path} after {ElapsedMs}ms (TraceId={TraceId})",
+                "Unhandled {ExceptionType} on {Method} {Path} after {ElapsedMs}ms (TraceId={TraceId})",
+                ex.GetType().Name,
                 context.Request.Method,
-                context.Request.Path,
+                sanitizedPath,
                 sw.ElapsedMilliseconds,
                 context.TraceIdentifier);
 
@@ -64,8 +68,8 @@ public class LoggingMiddleware
                 Timestamp = DateTime.UtcNow,
                 Level = "ERROR",
                 Category = "API_EXCEPTION",
-                RequestPath = context.Request.Path,
-                IpAddress = context.Connection.RemoteIpAddress?.ToString(),
+                RequestPath = sanitizedPath,
+                IpAddress = maskedIp,
                 ElapsedMilliseconds = sw.ElapsedMilliseconds,
                 Message = ex.GetType().Name,
                 Exception = context.TraceIdentifier
@@ -73,5 +77,34 @@ public class LoggingMiddleware
 
             throw;
         }
+    }
+
+    public static string? MaskIpAddress(IPAddress? address)
+    {
+        if (address == null) return null;
+        if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
+
+        if (address.AddressFamily == AddressFamily.InterNetwork)
+        {
+            var bytes = address.GetAddressBytes();
+            return $"{bytes[0]}.{bytes[1]}.{bytes[2]}.xxx";
+        }
+
+        if (address.AddressFamily == AddressFamily.InterNetworkV6)
+        {
+            var parts = address.ToString().Split(':');
+            return parts.Length >= 3
+                ? $"{parts[0]}:{parts[1]}:{parts[2]}::xxxx"
+                : "::xxxx";
+        }
+
+        return "masked";
+    }
+
+    public static string SanitizePath(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return "/";
+        var qIdx = path.IndexOf('?', StringComparison.Ordinal);
+        return qIdx >= 0 ? path[..qIdx] : path;
     }
 }
