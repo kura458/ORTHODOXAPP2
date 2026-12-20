@@ -933,4 +933,180 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
         var firstId = matchingIncomes[0].Id;
         Assert.True(await db.AuditLogs.AnyAsync(a => a.TableName == "IncomeRecords" && a.RecordId == firstId));
     }
+
+    [Fact]
+    public async Task ApprovalWorkflowService_EnforcesScope_PreventsSelfApproval_AndRejectsLegacyStatuses()
+    {
+        await _factory.SeedAsync();
+
+        long churchAExpenseId;
+        long legacyPendingExpenseId;
+        using (var seedScope = _factory.Services.CreateScope())
+        {
+            var db = seedScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var e1 = new Expense
+            {
+                ChurchId = 10,
+                Amount = 150m,
+                Currency = "ETB",
+                Category = "Utilities",
+                Status = EOC.Finance.API.Constants.TransactionStatuses.Submitted,
+                RequestedBy = 4, // treasurerA@test.local
+                Date = DateTime.UtcNow
+            };
+            var e2 = new Expense
+            {
+                ChurchId = 10,
+                Amount = 200m,
+                Currency = "ETB",
+                Category = "Maintenance",
+                Status = "PENDING", // legacy status must be rejected
+                RequestedBy = 4,
+                Date = DateTime.UtcNow
+            };
+            db.Expenses.AddRange(e1, e2);
+            await db.SaveChangesAsync();
+            churchAExpenseId = e1.Id;
+            legacyPendingExpenseId = e2.Id;
+        }
+
+        using var scope = _factory.Services.CreateScope();
+        var workflow = scope.ServiceProvider.GetRequiredService<IApprovalWorkflowService>();
+
+        static System.Security.Claims.ClaimsPrincipal BuildPrincipal(long userId, string role, long? churchId, long? dioceseId)
+        {
+            var claims = new List<System.Security.Claims.Claim>
+            {
+                new(System.Security.Claims.ClaimTypes.NameIdentifier, userId.ToString()),
+                new(System.Security.Claims.ClaimTypes.Role, role)
+            };
+            if (churchId.HasValue) claims.Add(new("ChurchId", churchId.Value.ToString()));
+            if (dioceseId.HasValue) claims.Add(new("DioceseId", dioceseId.Value.ToString()));
+            return new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(claims, "Test"));
+        }
+
+        var treasurerAPrincipal = BuildPrincipal(4, EOC.Finance.API.Constants.AppRoles.Treasurer, 10, 1);
+        var approverAPrincipal = BuildPrincipal(5, EOC.Finance.API.Constants.AppRoles.Approver, 10, 1);
+        var approverBPrincipal = BuildPrincipal(7, EOC.Finance.API.Constants.AppRoles.Approver, 20, 1);
+
+        // 1. Cross-church approver cannot approve Church A expense -> 403 CHURCH_SCOPE_FORBIDDEN
+        var crossChurch = await workflow.ApproveExpenseAsync(churchAExpenseId, approverBPrincipal);
+        Assert.False(crossChurch.Succeeded);
+        Assert.Equal(403, crossChurch.StatusCode);
+        Assert.Equal("CHURCH_SCOPE_FORBIDDEN", crossChurch.ErrorCode);
+
+        // 2. Non-approver (Treasurer) cannot approve -> 403 ROLE_FORBIDDEN
+        var nonApprover = await workflow.ApproveExpenseAsync(churchAExpenseId, treasurerAPrincipal);
+        Assert.False(nonApprover.Succeeded);
+        Assert.Equal(403, nonApprover.StatusCode);
+
+        // 3. Creator with approver role cannot self-approve -> 403 SELF_APPROVAL_NOT_ALLOWED
+        var selfCreatorApprover = BuildPrincipal(4, EOC.Finance.API.Constants.AppRoles.Approver, 10, 1);
+        var selfApproval = await workflow.ApproveExpenseAsync(churchAExpenseId, selfCreatorApprover);
+        Assert.False(selfApproval.Succeeded);
+        Assert.Equal(403, selfApproval.StatusCode);
+        Assert.Equal("SELF_APPROVAL_NOT_ALLOWED", selfApproval.ErrorCode);
+
+        // 4. Legacy "PENDING" status is rejected -> 409 INVALID_TRANSACTION_STATE
+        var legacyResult = await workflow.ApproveExpenseAsync(legacyPendingExpenseId, approverAPrincipal);
+        Assert.False(legacyResult.Succeeded);
+        Assert.Equal(409, legacyResult.StatusCode);
+        Assert.Equal("INVALID_TRANSACTION_STATE", legacyResult.ErrorCode);
+
+        // 5. Missing rejection reason is rejected -> 400 REJECTION_REASON_REQUIRED
+        var emptyReject = await workflow.RejectExpenseAsync(churchAExpenseId, approverAPrincipal, "   ");
+        Assert.False(emptyReject.Succeeded);
+        Assert.Equal(400, emptyReject.StatusCode);
+
+        // 6. Authorized Church A approver approves SUBMITTED expense -> 200 APPROVED + AuditLog
+        var approved = await workflow.ApproveExpenseAsync(churchAExpenseId, approverAPrincipal);
+        Assert.True(approved.Succeeded);
+        Assert.Equal(EOC.Finance.API.Constants.TransactionStatuses.Approved, approved.Entity?.Status);
+    }
+
+    [Fact]
+    public async Task MemberRole_CannotReadChurchIncomeExpensesOrTotals_AndOnlySeesOwnContributions()
+    {
+        await _factory.SeedAsync();
+        var synod = await CreateAuthenticatedClientAsync("synod@test.local");
+        var treasurerA = await CreateAuthenticatedClientAsync("treasurerA@test.local");
+        var approverA = await CreateAuthenticatedClientAsync("approverA@test.local");
+        var auditorA = await CreateAuthenticatedClientAsync("auditorA@test.local");
+
+        long member1Id;
+        long member2Id;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher<User>>();
+
+            var m1 = await db.Users.FirstOrDefaultAsync(u => u.Email == "member1@test.local");
+            if (m1 == null)
+            {
+                m1 = new User { Name = "Member One", Email = "member1@test.local", RoleId = 7, ChurchId = 10, DioceseId = 1, IsActive = true };
+                m1.PasswordHash = hasher.HashPassword(m1, "Pass@123!");
+                db.Users.Add(m1);
+            }
+            var m2 = await db.Users.FirstOrDefaultAsync(u => u.Email == "member2@test.local");
+            if (m2 == null)
+            {
+                m2 = new User { Name = "Member Two", Email = "member2@test.local", RoleId = 7, ChurchId = 10, DioceseId = 1, IsActive = true };
+                m2.PasswordHash = hasher.HashPassword(m2, "Pass@123!");
+                db.Users.Add(m2);
+            }
+            await db.SaveChangesAsync();
+            member1Id = m1.Id;
+            member2Id = m2.Id;
+        }
+
+        // Record & approve one contribution for each member in Church 10
+        var c1Resp = await treasurerA.PostAsJsonAsync("/api/v1/financial/contributions", new
+        {
+            churchId = 10,
+            memberId = member1Id,
+            amount = 300m,
+            currency = "ETB",
+            category = "Tithe",
+            status = "SUBMITTED"
+        });
+        c1Resp.EnsureSuccessStatusCode();
+        var c1 = await c1Resp.Content.ReadFromJsonAsync<MemberContribution>();
+        (await approverA.PostAsync($"/api/v1/financial/contributions/{c1!.Id}/approve", null)).EnsureSuccessStatusCode();
+
+        var c2Resp = await treasurerA.PostAsJsonAsync("/api/v1/financial/contributions", new
+        {
+            churchId = 10,
+            memberId = member2Id,
+            amount = 900m,
+            currency = "ETB",
+            category = "Tithe",
+            status = "SUBMITTED"
+        });
+        c2Resp.EnsureSuccessStatusCode();
+        var c2 = await c2Resp.Content.ReadFromJsonAsync<MemberContribution>();
+        (await approverA.PostAsync($"/api/v1/financial/contributions/{c2!.Id}/approve", null)).EnsureSuccessStatusCode();
+
+        var member1Client = await CreateAuthenticatedClientAsync("member1@test.local");
+
+        // 1. MEMBER cannot read church-wide income, expenses, or totals -> 403 Forbidden
+        Assert.Equal(HttpStatusCode.Forbidden, (await member1Client.GetAsync("/api/v1/financial/income")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await member1Client.GetAsync("/api/v1/financial/expenses")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await member1Client.GetAsync("/api/v1/financial/totals")).StatusCode);
+
+        // 2. MEMBER can read only their own contributions and own contribution summary
+        var ownList = await member1Client.GetFromJsonAsync<List<MemberContribution>>($"/api/v1/financial/contributions?memberId={member2Id}");
+        Assert.NotNull(ownList);
+        Assert.All(ownList!, c => Assert.Equal(member1Id, c.MemberId));
+        Assert.DoesNotContain(ownList!, c => c.MemberId == member2Id);
+
+        var summaryResp = await member1Client.GetAsync("/api/v1/financial/contributions/summary?currency=ETB");
+        Assert.Equal(HttpStatusCode.OK, summaryResp.StatusCode);
+        using var summaryDoc = JsonDocument.Parse(await summaryResp.Content.ReadAsStringAsync());
+        Assert.Equal(300m, summaryDoc.RootElement.GetProperty("approvedContributions").GetDecimal());
+
+        // 3. Financial staff (Treasurer & Auditor) still have scoped read access
+        Assert.Equal(HttpStatusCode.OK, (await treasurerA.GetAsync("/api/v1/financial/income")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await auditorA.GetAsync("/api/v1/financial/expenses")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await synod.GetAsync("/api/v1/financial/totals")).StatusCode);
+    }
 }
