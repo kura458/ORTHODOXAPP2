@@ -6,8 +6,9 @@ import com.example.orthodoxapp.data.model.Income
 import com.example.orthodoxapp.data.model.SyncQueue
 import com.example.orthodoxapp.data.model.User
 import com.example.orthodoxapp.data.network.ApiService
-import com.example.orthodoxapp.data.network.PaymentInitResponse
-import com.example.orthodoxapp.data.network.PaymentRequest
+import com.example.orthodoxapp.data.network.CreateIncomeRequestDto
+import com.example.orthodoxapp.data.network.GatewayPaymentInitiateRequest
+import com.example.orthodoxapp.data.network.GatewayPaymentInitiateResponse
 import com.example.orthodoxapp.data.repository.SyncItemOutcome
 import com.example.orthodoxapp.data.repository.SyncManager
 import com.example.orthodoxapp.security.SecurityManager
@@ -68,8 +69,8 @@ class SyncExtendedUnitTest {
         ) { _, method, args ->
             when (method.name) {
                 "recordIncome" -> {
-                    val body = args?.get(0) as Income
-                    if (body.id == 10L) Response.success(body)
+                    val body = args?.get(0) as CreateIncomeRequestDto
+                    if (body.clientTransactionId == "INC-10") Response.success(inc10)
                     else Response.error<Income>(503, "Service Unavailable".toResponseBody("text/plain".toMediaType()))
                 }
                 else -> Response.success(Unit)
@@ -105,15 +106,24 @@ class SyncExtendedUnitTest {
             if (method.name == "getIncomeById") paymentRecord else null
         } as FinanceDao
 
-        var capturedEmail: String? = null
+        var capturedMemberId: Long? = null
         val apiService = Proxy.newProxyInstance(
             ApiService::class.java.classLoader,
             arrayOf(ApiService::class.java)
         ) { _, method, args ->
-            if (method.name == "initializePayment") {
-                val req = args?.get(0) as PaymentRequest
-                capturedEmail = req.email
-                Response.success(PaymentInitResponse("https://checkout.local", "TX-55"))
+            if (method.name == "initiateGatewayPayment") {
+                val req = args?.get(0) as GatewayPaymentInitiateRequest
+                capturedMemberId = req.memberId
+                Response.success(
+                    GatewayPaymentInitiateResponse(
+                        paymentId = "pay-55",
+                        receiptNumber = "RCPT-55",
+                        status = "Pending",
+                        provider = req.paymentMethod,
+                        checkoutUrl = "https://checkout.local",
+                        amountEtb = req.originalAmount
+                    )
+                )
             } else Response.success(Unit)
         } as ApiService
 
@@ -131,7 +141,7 @@ class SyncExtendedUnitTest {
         )
         val auth = manager.processSyncItem(SyncQueue(id = 10L, entityType = "PAYMENT", entityId = 55L, action = "CREATE"))
         assertTrue(auth is SyncItemOutcome.Synced)
-        assertEquals("tesfaye@church.org", capturedEmail)
+        assertEquals(4L, capturedMemberId)
     }
 
     @Test
@@ -180,9 +190,9 @@ class SyncExtendedUnitTest {
             arrayOf(ApiService::class.java)
         ) { _, method, args ->
             if (method.name == "recordIncome") {
-                val body = args?.get(0) as Income
-                if (body.id == 71L) {
-                    Response.success(body.copy(status = "SUBMITTED"))
+                val body = args?.get(0) as CreateIncomeRequestDto
+                if (body.clientTransactionId == "INC-71") {
+                    Response.success(inc71.copy(status = "SUBMITTED"))
                 } else {
                     Response.error<Income>(409, "Conflict".toResponseBody("text/plain".toMediaType()))
                 }

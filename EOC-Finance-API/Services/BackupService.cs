@@ -94,6 +94,7 @@ namespace EOC.Finance.API.Services
                     new object[] { bakPath },
                     ct);
 
+                await ReplicateAndApplyRetentionAsync(bakPath, bakFileName, ct);
                 return bakFileName;
             }
 
@@ -105,6 +106,8 @@ namespace EOC.Finance.API.Services
             var fileName = $"EOC_Backup_{timestamp}.eocbak";
             var filePath = Path.Combine(_backupFolder, fileName);
             await File.WriteAllTextAsync(filePath, encryptedEnvelope, ct);
+            RestrictBackupFilePermissions(filePath);
+            await ReplicateAndApplyRetentionAsync(filePath, fileName, ct);
 
             _context.AuditLogs.Add(new AuditLog
             {
@@ -116,6 +119,61 @@ namespace EOC.Finance.API.Services
             await _context.SaveChangesAsync(ct);
 
             return fileName;
+        }
+
+        private async Task ReplicateAndApplyRetentionAsync(string localFilePath, string fileName, CancellationToken ct)
+        {
+            var offsiteDir = _config["Backup:OffsiteDirectory"];
+            if (!string.IsNullOrWhiteSpace(offsiteDir))
+            {
+                Directory.CreateDirectory(offsiteDir);
+                var offsitePath = Path.Combine(offsiteDir, fileName);
+                File.Copy(localFilePath, offsitePath, overwrite: true);
+                RestrictBackupFilePermissions(offsitePath);
+
+                var bytes = await File.ReadAllBytesAsync(localFilePath, ct);
+                var sha256 = Convert.ToHexString(SHA256.HashData(bytes));
+                await File.WriteAllTextAsync($"{offsitePath}.sha256", $"{sha256}  {fileName}", ct);
+                EnforceRetentionOnDirectory(offsiteDir);
+            }
+
+            EnforceRetentionOnDirectory(_backupFolder);
+        }
+
+        private void EnforceRetentionOnDirectory(string directoryPath)
+        {
+            if (!Directory.Exists(directoryPath)) return;
+
+            var maxBackups = Math.Max(1, _config.GetValue<int?>("Backup:MaxBackupsToKeep") ?? 30);
+            var retentionDays = Math.Max(1, _config.GetValue<int?>("Backup:RetentionDays") ?? 30);
+            var cutoffUtc = DateTime.UtcNow.AddDays(-retentionDays);
+
+            var backupFiles = Directory.GetFiles(directoryPath, "*.*")
+                .Where(f => f.EndsWith(".eocbak", StringComparison.OrdinalIgnoreCase) ||
+                            f.EndsWith(".bak", StringComparison.OrdinalIgnoreCase))
+                .Select(f => new FileInfo(f))
+                .OrderByDescending(fi => fi.CreationTimeUtc)
+                .ThenByDescending(fi => fi.Name)
+                .ToList();
+
+            for (int i = 0; i < backupFiles.Count; i++)
+            {
+                var fi = backupFiles[i];
+                if (i >= maxBackups || fi.CreationTimeUtc < cutoffUtc)
+                {
+                    fi.Delete();
+                    var sidecar = $"{fi.FullName}.sha256";
+                    if (File.Exists(sidecar)) File.Delete(sidecar);
+                }
+            }
+        }
+
+        private static void RestrictBackupFilePermissions(string path)
+        {
+            if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+            {
+                File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            }
         }
 
         public async Task<bool> VerifyBackupIntegrityAsync(string backupFileName, CancellationToken ct = default)

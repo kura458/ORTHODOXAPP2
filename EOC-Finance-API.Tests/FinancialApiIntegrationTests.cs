@@ -63,7 +63,9 @@ public class TestApiFactory : WebApplicationFactory<Program>
                 ["RateLimiting:LoginPermitLimit"] = "200",
                 ["PaymentGateway:WebhookSecret"] = "TEST_GATEWAY_WEBHOOK_SECRET_AT_LEAST_32_BYTES!",
                 ["Backup:EncryptionKey"] = "TEST_BACKUP_AES256_KEY_AT_LEAST_32_BYTES_LONG!",
-                ["Backup:Directory"] = Path.Combine(Path.GetTempPath(), $"eoc_test_backups_{_dbName}")
+                ["Backup:Directory"] = Path.Combine(Path.GetTempPath(), $"eoc_test_backups_{_dbName}"),
+                ["Backup:OffsiteDirectory"] = Path.Combine(Path.GetTempPath(), $"eoc_test_offsite_{_dbName}"),
+                ["Backup:MaxBackupsToKeep"] = "2"
             });
         });
 
@@ -1204,5 +1206,31 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
         Assert.Equal(HttpStatusCode.OK, (await treasurerA.GetAsync("/api/v1/financial/income")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await auditorA.GetAsync("/api/v1/financial/expenses")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await synod.GetAsync("/api/v1/financial/totals")).StatusCode);
+    }
+
+    [Fact]
+    public async Task BackupService_EnforcesRetentionPolicy_AndReplicatesOffsiteWithChecksum()
+    {
+        await _factory.SeedAsync();
+        using var scope = _factory.Services.CreateScope();
+        var backupService = scope.ServiceProvider.GetRequiredService<IBackupService>();
+        var config = scope.ServiceProvider.GetRequiredService<IConfiguration>();
+        var offsiteDir = config["Backup:OffsiteDirectory"]!;
+
+        var f1 = await backupService.CreateBackupAsync();
+        var f2 = await backupService.CreateBackupAsync();
+        var f3 = await backupService.CreateBackupAsync();
+
+        // Retention policy (MaxBackupsToKeep=2) keeps only the 2 newest backups locally and off-site
+        var localList = backupService.GetAvailableBackups();
+        Assert.Equal(2, localList.Count);
+        Assert.DoesNotContain(f1, localList);
+        Assert.Contains(f2, localList);
+        Assert.Contains(f3, localList);
+
+        // Off-site replication + .sha256 sidecar checksum exist for retained backups
+        Assert.True(File.Exists(Path.Combine(offsiteDir, f3)));
+        Assert.True(File.Exists(Path.Combine(offsiteDir, $"{f3}.sha256")));
+        Assert.False(File.Exists(Path.Combine(offsiteDir, f1)));
     }
 }

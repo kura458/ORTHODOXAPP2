@@ -8,8 +8,6 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import com.example.orthodoxapp.security.SignalRManager
 import com.example.orthodoxapp.security.SecurityManager
-import com.example.orthodoxapp.data.network.PaymentInitResponse
-import com.example.orthodoxapp.data.network.PaymentVerificationResponse
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 
 @OptIn(ExperimentalCoroutinesApi::class)
