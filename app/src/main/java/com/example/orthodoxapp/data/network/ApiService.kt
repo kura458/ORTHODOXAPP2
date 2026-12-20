@@ -82,6 +82,9 @@ interface ApiService {
     @GET("v1/financial/contributions/summary")
     suspend fun getContributionSummary(@Query("currency") currency: String = "ETB"): Response<ContributionSummaryResponseDto>
 
+    @GET("v1/financial/exchange-rates")
+    suspend fun getAuthorizedExchangeRates(): Response<List<ServerExchangeRateDto>>
+
     // --- ORGANIZATION MODULE (/api/v1/organization) ---
     @GET("v1/organization/churches")
     suspend fun getChurches(): Response<List<Church>>
@@ -232,4 +235,12 @@ data class GatewayPaymentStatusResponse(
     val paymentMethod: String,
     val amountEtb: Double,
     val verifiedAtUtc: String? = null
+)
+
+data class ServerExchangeRateDto(
+    val currencyCode: String,
+    val rateToEtb: Double,
+    val source: String,
+    val lastUpdatedUtc: String,
+    val isStale: Boolean
 )

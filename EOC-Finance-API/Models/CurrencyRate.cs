@@ -11,6 +11,11 @@ namespace EOC.Finance.API.Models
         [Column(TypeName = "decimal(18,4)")]
         public decimal RateToEtb { get; set; } // 1 Unit of Currency = X ETB
 
+        [Required]
+        public string Source { get; set; } = "SERVER_AUTHORIZED";
+
+        public bool IsActive { get; set; } = true;
+
         public DateTime LastUpdated { get; set; } = DateTime.UtcNow;
     }
 }
