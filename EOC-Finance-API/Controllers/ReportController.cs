@@ -30,7 +30,16 @@ namespace EOC.Finance.API.Controllers
         [HttpGet("church/{churchId}")]
         public async Task<IActionResult> GetByChurch(long churchId, CancellationToken ct = default)
         {
-            if (!await _scopeService.CanAccessChurchAsync(User, churchId, ct))
+            if (_permissionService != null && !await _permissionService.HasPermissionAsync(User, AppPermissions.ViewFinancialReports, ct))
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new
+                {
+                    code = "PERMISSION_DENIED",
+                    message = "VIEW_FINANCIAL_REPORTS permission is required."
+                });
+            }
+
+            if (!await _scopeService.CanReadChurchFinancialsAsync(User, churchId, ct))
             {
                 return StatusCode(StatusCodes.Status403Forbidden, new
                 {
@@ -52,7 +61,16 @@ namespace EOC.Finance.API.Controllers
                 return Unauthorized(new { message = "Invalid token claims." });
             }
 
-            if (!await _scopeService.CanAccessChurchAsync(User, request.ChurchId, ct))
+            if (_permissionService != null && !await _permissionService.HasPermissionAsync(User, AppPermissions.ViewFinancialReports, ct))
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new
+                {
+                    code = "PERMISSION_DENIED",
+                    message = "VIEW_FINANCIAL_REPORTS permission is required."
+                });
+            }
+
+            if (!await _scopeService.CanReadChurchFinancialsAsync(User, request.ChurchId, ct))
             {
                 return StatusCode(StatusCodes.Status403Forbidden, new
                 {

@@ -111,6 +111,7 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
         paymentMethod: String,
         referenceNumber: String?
     ) {
+        if (_gatewayPaymentState.value is GatewayPaymentState.Initiating) return
         viewModelScope.launch {
             _gatewayPaymentState.value = GatewayPaymentState.Initiating
             val result = repository.initiateGatewayPayment(
@@ -556,6 +557,7 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
     }
 
     private fun seedInitialData() {
+        if (!com.example.orthodoxapp.BuildConfig.DEBUG) return
         viewModelScope.launch {
             try {
                 val existingUsers = repository.allUsers.first()

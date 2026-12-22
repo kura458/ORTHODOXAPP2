@@ -12,22 +12,30 @@ namespace EOC.Finance.API.Controllers
     public class BackupController : ControllerBase
     {
         private readonly IBackupService _backupService;
+        private readonly IPermissionService? _permissionService;
 
-        public BackupController(IBackupService backupService)
+        public BackupController(IBackupService backupService, IPermissionService? permissionService = null)
         {
             _backupService = backupService;
+            _permissionService = permissionService;
         }
 
         [HttpPost("create")]
         public async Task<IActionResult> TriggerManualBackup(CancellationToken ct = default)
         {
+            if (_permissionService != null && !await _permissionService.HasPermissionAsync(User, AppPermissions.ManageOrganization, ct))
+                return StatusCode(StatusCodes.Status403Forbidden, new { code = "PERMISSION_DENIED", message = "MANAGE_ORGANIZATION permission is required." });
+
             var fileName = await _backupService.CreateBackupAsync(ct);
             return Ok(new { message = "Encrypted backup created and verified successfully.", fileName });
         }
 
         [HttpGet("list")]
-        public IActionResult ListBackups()
+        public async Task<IActionResult> ListBackups(CancellationToken ct = default)
         {
+            if (_permissionService != null && !await _permissionService.HasPermissionAsync(User, AppPermissions.ManageOrganization, ct))
+                return StatusCode(StatusCodes.Status403Forbidden, new { code = "PERMISSION_DENIED", message = "MANAGE_ORGANIZATION permission is required." });
+
             return Ok(_backupService.GetAvailableBackups());
         }
 

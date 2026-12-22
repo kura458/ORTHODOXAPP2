@@ -2194,6 +2194,139 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
         Assert.NotNull(deptIncomeList);
         Assert.All(deptIncomeList!, i => Assert.Equal(701L, i.DepartmentId));
     }
+
+    [Fact]
+    public async Task ReportController_RejectsMemberRole_OnGetByChurchAndGenerate()
+    {
+        using var isolatedFactory = new TestApiFactory();
+        await isolatedFactory.SeedAsync();
+
+        using (var scope = isolatedFactory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher<User>>();
+            var member = new User
+            {
+                Id = 801L,
+                Name = "Ordinary Member",
+                Email = "member801@test.local",
+                RoleId = 7L,
+                ChurchId = 10L,
+                DioceseId = 1L,
+                IsActive = true
+            };
+            member.PasswordHash = hasher.HashPassword(member, "Pass@123!");
+            db.Users.Add(member);
+            await db.SaveChangesAsync();
+        }
+
+        var memberClient = await isolatedFactory.CreateClient().LetLoginAsync("member801@test.local");
+        var getResp = await memberClient.GetAsync("/api/v1/report/church/10");
+        Assert.Equal(HttpStatusCode.Forbidden, getResp.StatusCode);
+
+        var genResp = await memberClient.PostAsJsonAsync("/api/v1/report/generate", new { churchId = 10L, type = "ANNUAL" });
+        Assert.Equal(HttpStatusCode.Forbidden, genResp.StatusCode);
+    }
+
+    [Fact]
+    public async Task PaymentWorkflow_PersistedUuidIdempotency_PreventsDuplicatePayments()
+    {
+        var treasurerA = await CreateAuthenticatedClientAsync("treasurerA@test.local");
+        var uuid = Guid.NewGuid().ToString();
+
+        var firstResp = await treasurerA.PostAsJsonAsync("/api/v1/payment/initiate", new
+        {
+            paymentType = "Tithe",
+            originalAmount = 250m,
+            currencyCode = "ETB",
+            churchId = 10L,
+            paymentMethod = "Telebirr",
+            clientTransactionId = uuid
+        });
+        firstResp.EnsureSuccessStatusCode();
+        var first = await firstResp.Content.ReadFromJsonAsync<PaymentInitiateResponseDto>();
+
+        var retryResp = await treasurerA.PostAsJsonAsync("/api/v1/payment/initiate", new
+        {
+            paymentType = "Tithe",
+            originalAmount = 250m,
+            currencyCode = "ETB",
+            churchId = 10L,
+            paymentMethod = "Telebirr",
+            clientTransactionId = uuid
+        });
+        retryResp.EnsureSuccessStatusCode();
+        var retry = await retryResp.Content.ReadFromJsonAsync<PaymentInitiateResponseDto>();
+
+        Assert.NotNull(first);
+        Assert.NotNull(retry);
+        Assert.Equal(first!.ReceiptNumber, retry!.ReceiptNumber);
+        Assert.Equal(first.PaymentId, retry.PaymentId);
+    }
+
+    [Fact]
+    public async Task LiveDashboardHub_EnforcesAuthenticationAndOrganizationalScope()
+    {
+        await _factory.SeedAsync();
+
+        // 1. Unauthenticated negotiate must be rejected -> 401
+        var unauthClient = _factory.CreateClient();
+        var unauthNegotiate = await unauthClient.PostAsync("/liveDashboardHub/negotiate?negotiateVersion=1", null);
+        Assert.Equal(HttpStatusCode.Unauthorized, unauthNegotiate.StatusCode);
+
+        // 2. Authenticated negotiate succeeds -> 200
+        var treasurerA = await CreateAuthenticatedClientAsync("treasurerA@test.local");
+        var authNegotiate = await treasurerA.PostAsync("/liveDashboardHub/negotiate?negotiateVersion=1", null);
+        Assert.Equal(HttpStatusCode.OK, authNegotiate.StatusCode);
+
+        // 3. Hub group-joining enforces church/diocese/national scope
+        using var scope = _factory.Services.CreateScope();
+        var scopeService = scope.ServiceProvider.GetRequiredService<IChurchScopeService>();
+        var hub = new EOC.Finance.API.Hubs.LiveDashboardHub(scopeService);
+
+        var treasurerPrincipal = new System.Security.Claims.ClaimsPrincipal(
+            new System.Security.Claims.ClaimsIdentity(new[]
+            {
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.NameIdentifier, "4"),
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, EOC.Finance.API.Constants.AppRoles.Treasurer),
+                new System.Security.Claims.Claim("ChurchId", "10"),
+                new System.Security.Claims.Claim("DioceseId", "1")
+            }, "Test"));
+
+        var mockContext = new TestHubCallerContext(treasurerPrincipal);
+        var mockGroups = new TestGroupManager();
+        hub.Context = mockContext;
+        hub.Groups = mockGroups;
+
+        await hub.JoinChurchGroup("10");
+        Assert.Contains("Church_10", mockGroups.AddedGroups);
+
+        await Assert.ThrowsAsync<Microsoft.AspNetCore.SignalR.HubException>(() => hub.JoinChurchGroup("20"));
+        await Assert.ThrowsAsync<Microsoft.AspNetCore.SignalR.HubException>(() => hub.JoinNationalGroup());
+    }
+}
+
+internal sealed class TestGroupManager : Microsoft.AspNetCore.SignalR.IGroupManager
+{
+    public List<string> AddedGroups { get; } = new();
+    public Task AddToGroupAsync(string connectionId, string groupName, CancellationToken cancellationToken = default)
+    {
+        AddedGroups.Add(groupName);
+        return Task.CompletedTask;
+    }
+    public Task RemoveFromGroupAsync(string connectionId, string groupName, CancellationToken cancellationToken = default) => Task.CompletedTask;
+}
+
+internal sealed class TestHubCallerContext : Microsoft.AspNetCore.SignalR.HubCallerContext
+{
+    public TestHubCallerContext(System.Security.Claims.ClaimsPrincipal user) => User = user;
+    public override string ConnectionId => "test-conn-1";
+    public override string? UserIdentifier => User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+    public override System.Security.Claims.ClaimsPrincipal User { get; }
+    public override IDictionary<object, object?> Items { get; } = new Dictionary<object, object?>();
+    public override Microsoft.AspNetCore.Http.Features.IFeatureCollection Features { get; } = new Microsoft.AspNetCore.Http.Features.FeatureCollection();
+    public override CancellationToken ConnectionAborted => CancellationToken.None;
+    public override void Abort() { }
 }
 
 internal static class TestHttpClientAuthExtensions

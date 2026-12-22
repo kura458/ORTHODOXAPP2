@@ -98,12 +98,47 @@ class FinanceRepository(
     suspend fun initiateGatewayPayment(
         request: com.example.orthodoxapp.data.network.GatewayPaymentInitiateRequest
     ): Result<com.example.orthodoxapp.data.network.GatewayPaymentInitiateResponse> {
+        val persistedClientTxId = request.clientTransactionId?.takeIf { it.isNotBlank() }
+            ?: java.util.UUID.randomUUID().toString()
+        val requestWithId = request.copy(clientTransactionId = persistedClientTxId)
+
+        var localPaymentId = 0L
+        db.withTransaction {
+            localPaymentId = dao.insertPayment(
+                Payment(
+                    paymentType = requestWithId.paymentType,
+                    amount = requestWithId.originalAmount,
+                    originalAmount = requestWithId.originalAmount,
+                    currencyCode = requestWithId.currencyCode,
+                    churchId = requestWithId.churchId,
+                    memberId = requestWithId.memberId,
+                    paymentMethod = requestWithId.paymentMethod,
+                    referenceNumber = requestWithId.referenceNumber,
+                    status = "PENDING_SYNC",
+                    receiptNumber = "",
+                    clientTransactionId = persistedClientTxId,
+                    isSynced = false
+                )
+            )
+            syncDao.addToQueue(SyncQueue(entityType = "PAYMENT", entityId = localPaymentId, action = "INSERT"))
+        }
+
         return try {
-            val response = api.initiateGatewayPayment(request)
+            val response = api.initiateGatewayPayment(requestWithId)
             val body = response.body()
             if (response.isSuccessful && body != null) {
+                dao.updatePaymentSyncState(localPaymentId, body.status, body.receiptNumber, isSynced = true)
+                syncDao.getNextInQueue()?.let { item ->
+                    if (item.entityType == "PAYMENT" && item.entityId == localPaymentId) {
+                        syncDao.markAsSynced(item.id)
+                        syncDao.removeFromQueue(item)
+                    }
+                }
                 Result.success(body)
             } else {
+                if (response.code() in 400..499 && response.code() != 408 && response.code() != 429) {
+                    dao.updatePaymentSyncState(localPaymentId, "FAILED", "", isSynced = false)
+                }
                 Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(response.code())))
             }
         } catch (e: Exception) {
