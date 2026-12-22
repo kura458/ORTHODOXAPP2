@@ -92,17 +92,26 @@ graph LR
 
 ## ✨ Key Features & Scope Status
 
-### Implemented & Verified (Graduation MVP)
-- **Focused Improvement of Existing Code**: Incrementally hardened existing Room DAOs, Retrofit services, Compose screens, and ASP.NET Core controllers without synthetic bloat.
-- **6-Role Ecclesiastical Authorization & Isolation**: Server-enforced `SYNOD_ADMIN`, `DIOCESE_ADMIN`, `CHURCH_ADMIN`, `TREASURER`, `APPROVER`, and `AUDITOR` policies with `ChurchId`/`DioceseId` ownership checks.
-- **Financial Ledger & Approval Integrity**: Income, Expense, and `MemberContribution` workflows (`DRAFT` → `SUBMITTED` → `APPROVED` / `REJECTED`) with creator/approver separation of duties, mandatory rejection reasons, `RowVersion` concurrency, and `ClientTransactionId` idempotency.
-- **Audit Trail & Non-Blocking Logging**: Append-oriented `AuditLogs` for login and financial actions (viewable by `AUDITOR` and admins) plus bounded `Channel<SystemLog>` background operational logging.
-- **Secure Android Client & Durable Sync**: Keystore-backed `EncryptedSharedPreferences`, HTTPS-only release transport, R8 minification, Room `MIGRATION_25_26`, and `WorkManager` (`SyncWorker`) offline queue processing.
-- **Automated Verification**: 12 xUnit API integration tests, Android JVM unit tests (`AuthViewModel`, `SyncManager`, `SecurityManager`, `AppDatabase`), and Room instrumented tests.
+### Implemented (Verified in Current Codebase)
+- **7-Role RBAC & Centralized Permissions**: Server-enforced `SYNOD_ADMIN`, `DIOCESE_ADMIN`, `INTERMEDIATE_UNIT_ADMIN`, `CHURCH_ADMIN`, `TREASURER`, `FINANCIAL_CONTROLLER`, and `MEMBER` roles (`AppRoles.cs`) with 13 centralized permissions (`AppPermissions.cs`), DB-backed `UserPermissions` grant/revocation evaluated per request, and fail-closed unknown role ID handling.
+- **5-Level Organizational Hierarchy**: `Holy Synod` → `Diocese` → `IntermediateUnit` → `Church` → `ChurchDepartment` modeled in EF Core (`Hierarchy.cs`) and Android Room v29 (`Entities.kt`), with structured `DepartmentId` foreign keys on `Income`, `Expense`, and `Budget`.
+- **Financial Ledger, Exact Decimal & Separation of Duties**: Backend `decimal(18,2)` and Android `BigDecimal` Room/DTO representation for `Income`, `Expense`, and `Payment` (`MoneyTypeConverters`, `MoneyUtils`), `DRAFT` → `SUBMITTED` → `APPROVED` / `REJECTED` workflow, creator/approver/auditor separation of duties, and `DRAFT`/`REJECTED`-only editing.
+- **Payment Idempotency & Durable Offline Sync**: Persisted UUID `ClientTransactionId` queuing in `FinanceRepository` + `SyncManager` + `SyncWorker` (`WorkManager`), with server-side `(ChurchId, ClientTransactionId)` uniqueness.
+- **Backup, Reporting & SignalR**: Encrypted 20-table JSON backup/restore (`BackupService.cs`), scoped daily/monthly/yearly/department/hierarchy reports + CSV export (`/api/v1/report/church/{churchId}/export`), and scope-checked SignalR `/liveDashboardHub`.
+- **Automated Verification**: **52/52** xUnit backend integration tests (`EOC-Finance-API.Tests`) and **17/17** Android JVM unit tests (`testDebugUnitTest`).
 
-### Planned / Future Production Scope
+### Partially Implemented
+- **Android Monetary Representation**: Core synced tables (`Income`, `Expense`, `Payment`) and API DTOs use `BigDecimal`, while secondary local-only Room tables (`Account`, `Budget`, `Employee`, `Salary`, `ChureGroup`, `ChurchAsset`) still use `Double`.
+- **Android Hierarchy UI**: Room entities, DAOs, and API models support `IntermediateUnit` and `ChurchDepartment`, while dedicated UI management/dropdowns for Intermediate Units and Departments remain minimal.
+- **Android Database Encryption**: `DatabaseKeyManager` exists, while `AppDatabase` currently uses standard SQLite without active SQLCipher linkage.
+
+### Not Implemented
+- **Downloadable PDF Report Files**: `/api/v1/report/church/{churchId}/export` outputs CSV; server-side PDF file generation is not implemented.
+- **Live Emulator Instrumentation Run in Current Session**: `connectedDebugAndroidTest` and a signed release APK build were not executed in this environment (no attached emulator/`adb`).
+
+### Planned Improvements
 - **Traditional *Chure* Mutual Aid & National Analytics**: Deferred pending church stakeholder policy validation.
-- **Full Two-Way Multi-Device Sync, Biometric/2FA & 15+ Language Expansion**: Planned for post-MVP phases (English + Amharic `values-am` foundation included).
+- **Full SQLCipher Integration, Multi-Device Conflict UI & 15+ Language Expansion**: Planned for post-MVP production phases (English + Amharic `values-am` included).
 
 ---
 

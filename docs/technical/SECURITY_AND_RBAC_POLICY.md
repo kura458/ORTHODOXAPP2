@@ -14,6 +14,19 @@
 
 Unknown role IDs fail closed (`null`) and never silently become `MEMBER`. Permission grants and revocations are stored in `UserPermissions` and evaluated per request so revocations take effect immediately.
 
+## Migration from Legacy 9-Role Model to 7-Role Model
+- **Preserved**: `SYNOD_ADMIN` (`1`), `DIOCESE_ADMIN` (`2`), `CHURCH_ADMIN` (`3`), `TREASURER` (`4`), `MEMBER` (`7`), `INTERMEDIATE_UNIT_ADMIN` (`8`).
+- **Migrated (`20261222073621_AddUserPermissionsAndSevenCoreRoles` & Room `MIGRATION_27_28`)**:
+  - Legacy `APPROVER` (`5`) → `FINANCIAL_CONTROLLER` (`5`) + `APPROVE_TRANSACTIONS`, `REJECT_TRANSACTIONS`.
+  - Legacy `AUDITOR` (`6`) → `FINANCIAL_CONTROLLER` (`5`) + `AUDIT_FINANCES`, `VIEW_AUDIT_LOGS`.
+  - Legacy `DEPARTMENT_MANAGER` (`9`) → `CHURCH_ADMIN` (`3`) + `MANAGE_DEPARTMENTS` (preserving `DepartmentId` scope).
+
+## Implementation Status
+- **Implemented**: 7 core roles, 13 centralized permissions (`AppPermissions`), DB-checked permission revocation (`PermissionService`), fail-closed unknown role IDs, creator/approver/auditor separation of duties, and SignalR hub group authorization.
+- **Partially implemented**: Android `SecurityManager` stores session permissions on login, while mid-session permission revocation is enforced authoritatively by the backend on the next API request.
+- **Not implemented**: Automated token refresh endpoint.
+- **Planned improvement**: Short-lived refresh token rotation and per-controller authorization filters replacing remaining role-attribute checks.
+
 ## Backend Security Controls (`EOC-Finance-API`)
 - **Default Authentication**: `FallbackPolicy` requires authenticated JWT Bearer tokens on all endpoints unless explicitly marked `[AllowAnonymous]`.
 - **Resource Ownership (`ChurchScopeService`)**: Every financial read, write, approval, rejection, report, payment, and audit-log query verifies `ChurchId` / `DioceseId` server-side from JWT claims and database relationships (never client-supplied scope IDs).
