@@ -22,28 +22,28 @@ import java.lang.reflect.Proxy
 class SecurityAndSyncUnitTest {
 
     @Test
-    fun roleMapping_coversAllSixBackendRoles_andFailsClosedForUnknown() {
+    fun roleMapping_coversAllSevenBackendRoles_andFailsClosedForUnknown() {
         assertEquals(UserRole.SYNOD_ADMIN, SecurityManager.getRoleFromId(1L))
         assertEquals(UserRole.DIOCESE_ADMIN, SecurityManager.getRoleFromId(2L))
+        assertEquals(UserRole.INTERMEDIATE_UNIT_ADMIN, SecurityManager.getRoleFromId(8L))
         assertEquals(UserRole.CHURCH_ADMIN, SecurityManager.getRoleFromId(3L))
         assertEquals(UserRole.TREASURER, SecurityManager.getRoleFromId(4L))
-        assertEquals(UserRole.APPROVER, SecurityManager.getRoleFromId(5L))
-        assertEquals(UserRole.AUDITOR, SecurityManager.getRoleFromId(6L))
+        assertEquals(UserRole.FINANCIAL_CONTROLLER, SecurityManager.getRoleFromId(5L))
         assertEquals(UserRole.MEMBER, SecurityManager.getRoleFromId(7L))
+        assertNull(SecurityManager.getRoleFromId(6L))
+        assertNull(SecurityManager.getRoleFromId(9L))
         assertNull(SecurityManager.getRoleFromId(999L))
     }
 
     @Test
-    fun rolePermissions_auditorReadOnly_treasurerCannotApprove_approverCannotCreate() {
-        assertTrue(SecurityManager.canPerform(UserRole.AUDITOR, SecurityManager.Action.READ, SecurityManager.Resource.FINANCIALS))
-        assertFalse(SecurityManager.canPerform(UserRole.AUDITOR, SecurityManager.Action.CREATE, SecurityManager.Resource.FINANCIALS))
-        assertFalse(SecurityManager.canPerform(UserRole.AUDITOR, SecurityManager.Action.APPROVE, SecurityManager.Resource.FINANCIALS))
+    fun rolePermissions_financialControllerRequiresExplicitPermissions_treasurerCannotApprove() {
+        assertTrue(SecurityManager.canPerform(UserRole.FINANCIAL_CONTROLLER, SecurityManager.Action.READ, SecurityManager.Resource.FINANCIALS))
+        assertFalse(SecurityManager.canPerform(UserRole.FINANCIAL_CONTROLLER, SecurityManager.Action.CREATE, SecurityManager.Resource.FINANCIALS))
+        assertFalse(SecurityManager.canPerform(UserRole.FINANCIAL_CONTROLLER, SecurityManager.Action.APPROVE, SecurityManager.Resource.FINANCIALS))
+        assertFalse(SecurityManager.canPerform(UserRole.FINANCIAL_CONTROLLER, SecurityManager.Action.AUDIT, SecurityManager.Resource.FINANCIALS))
 
         assertTrue(SecurityManager.canPerform(UserRole.TREASURER, SecurityManager.Action.CREATE, SecurityManager.Resource.FINANCIALS))
         assertFalse(SecurityManager.canPerform(UserRole.TREASURER, SecurityManager.Action.APPROVE, SecurityManager.Resource.FINANCIALS))
-
-        assertTrue(SecurityManager.canPerform(UserRole.APPROVER, SecurityManager.Action.APPROVE, SecurityManager.Resource.FINANCIALS))
-        assertFalse(SecurityManager.canPerform(UserRole.APPROVER, SecurityManager.Action.CREATE, SecurityManager.Resource.FINANCIALS))
     }
 
     @Test
@@ -61,7 +61,7 @@ class SecurityAndSyncUnitTest {
             override suspend fun clearQueue() {}
         }
 
-        val sampleExpense = Expense(id = 42L, churchId = 10L, accountId = 1L, amount = 250.0, category = "Maintenance", requestedBy = 4L, recipient = "Vendor")
+        val sampleExpense = Expense(id = 42L, churchId = 10L, accountId = 1L, amount = java.math.BigDecimal("250.00"), category = "Maintenance", requestedBy = 4L, recipient = "Vendor")
         val financeDao = Proxy.newProxyInstance(
             FinanceDao::class.java.classLoader,
             arrayOf(FinanceDao::class.java)

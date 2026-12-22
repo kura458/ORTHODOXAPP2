@@ -15,6 +15,9 @@ namespace EOC.Finance.API.Services
         Task<List<Notification>> GetUserUnreadNotificationsAsync(long userId);
         Task MarkAsReadAsync(Guid notificationId);
         Task CheckForLowFundsWarningAsync(long churchId); // Advanced proactive trigger
+        Task NotifyPaymentConfirmedAsync(long userId, string receiptNumber, decimal amount, string currency, long churchId);
+        Task NotifyTransactionDecisionAsync(long userId, string entityType, long recordId, bool approved, string? reason, long churchId);
+        Task NotifyPermissionChangedAsync(long userId, string permission, bool isGranted, long? churchId = null);
     }
 
     public class NotificationService : INotificationService
@@ -66,11 +69,11 @@ namespace EOC.Finance.API.Services
         {
             // Calculate current net balance
             var totalIncome = await _context.IncomeRecords
-                .Where(i => i.ChurchId == churchId && i.Status == "APPROVED")
+                .Where(i => i.ChurchId == churchId && i.Status == TransactionStatuses.Approved)
                 .SumAsync(i => (decimal)i.Amount);
 
             var totalExpenses = await _context.Expenses
-                .Where(e => e.ChurchId == churchId && e.Status == "FINAL_APPROVED")
+                .Where(e => e.ChurchId == churchId && e.Status == TransactionStatuses.Approved)
                 .SumAsync(e => (decimal)e.Amount);
 
             var netBalance = totalIncome - totalExpenses;
@@ -93,5 +96,30 @@ namespace EOC.Finance.API.Services
                 }
             }
         }
+
+        public Task NotifyPaymentConfirmedAsync(long userId, string receiptNumber, decimal amount, string currency, long churchId)
+            => CreateNotificationAsync(
+                userId,
+                "Payment Confirmed",
+                $"Receipt {receiptNumber} confirmed for {amount:N2} {currency}.",
+                "PAYMENT_CONFIRMED",
+                churchId);
+
+        public Task NotifyTransactionDecisionAsync(long userId, string entityType, long recordId, bool approved, string? reason, long churchId)
+        {
+            var title = approved ? $"{entityType} Approved" : $"{entityType} Rejected";
+            var msg = approved
+                ? $"Your {entityType.ToLowerInvariant()} record #{recordId} has been approved."
+                : $"Your {entityType.ToLowerInvariant()} record #{recordId} was rejected: {reason ?? "No reason provided."}";
+            return CreateNotificationAsync(userId, title, msg, approved ? "TX_APPROVED" : "TX_REJECTED", churchId);
+        }
+
+        public Task NotifyPermissionChangedAsync(long userId, string permission, bool isGranted, long? churchId = null)
+            => CreateNotificationAsync(
+                userId,
+                isGranted ? "Permission Granted" : "Permission Revoked",
+                $"Permission {permission} was {(isGranted ? "granted to" : "revoked from")} your account.",
+                "PERMISSION_CHANGE",
+                churchId);
     }
 }

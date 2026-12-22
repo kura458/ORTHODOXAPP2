@@ -93,8 +93,8 @@ class SyncManager(
                     syncDao.markAsSynced(item.id)
                     syncDao.removeFromQueue(item)
                 }
-                is SyncItemOutcome.TransientFailure -> recordFailure(item, outcome.reason)
-                is SyncItemOutcome.PermanentFailure -> recordFailure(item, outcome.reason)
+                is SyncItemOutcome.TransientFailure -> recordFailure(item, outcome.reason, isPermanent = false)
+                is SyncItemOutcome.PermanentFailure -> recordFailure(item, outcome.reason, isPermanent = true)
             }
 
             outcome
@@ -212,12 +212,26 @@ class SyncManager(
         }
     }
 
-    private suspend fun recordFailure(item: SyncQueue, error: String) {
+    private suspend fun recordFailure(item: SyncQueue, error: String, isPermanent: Boolean = false) {
         val updated = item.copy(
             retryCount = item.retryCount + 1,
             lastError = error
         )
         syncDao.updateQueueItem(updated)
+        if (isPermanent) {
+            val currentUserId = SecurityManager.getStoredUserId().takeIf { it > 0 } ?: 1L
+            runCatching {
+                financeDao.insertNotification(
+                    com.example.orthodoxapp.data.model.Notification(
+                        userId = currentUserId,
+                        title = "Sync Failed",
+                        message = "${item.entityType} #${item.entityId} failed to sync: $error",
+                        type = "SYNC_FAILURE",
+                        entityId = item.entityId
+                    )
+                )
+            }
+        }
         runCatching {
             Log.w("SyncManager", "Sync failed for ${item.entityType}#${item.entityId} (attempt ${updated.retryCount}): $error")
         }

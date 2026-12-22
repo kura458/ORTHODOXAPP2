@@ -53,8 +53,8 @@ class SyncExtendedUnitTest {
             override suspend fun clearQueue() { queue.clear() }
         }
 
-        val inc10 = Income(id = 10L, churchId = 1L, accountId = 1L, amount = 100.0, source = "Tithe", createdBy = 4L)
-        val inc11 = Income(id = 11L, churchId = 1L, accountId = 1L, amount = 200.0, source = "Tithe", createdBy = 4L)
+        val inc10 = Income(id = 10L, churchId = 1L, accountId = 1L, amount = java.math.BigDecimal("100.00"), source = "Tithe", createdBy = 4L)
+        val inc11 = Income(id = 11L, churchId = 1L, accountId = 1L, amount = java.math.BigDecimal("200.00"), source = "Tithe", createdBy = 4L)
         val financeDao = Proxy.newProxyInstance(
             FinanceDao::class.java.classLoader,
             arrayOf(FinanceDao::class.java)
@@ -72,7 +72,7 @@ class SyncExtendedUnitTest {
             when (method.name) {
                 "recordIncome" -> {
                     val body = args?.get(0) as CreateIncomeRequestDto
-                    if (body.clientTransactionId == "INC-10") Response.success(inc10)
+                    if (body.clientTransactionId == inc10.clientTransactionId) Response.success(inc10)
                     else Response.error<Income>(503, "Service Unavailable".toResponseBody("text/plain".toMediaType()))
                 }
                 else -> Response.success(Unit)
@@ -103,8 +103,8 @@ class SyncExtendedUnitTest {
         val paymentRecord = Payment(
             id = 55L,
             paymentType = "Tithe",
-            amount = 500.0,
-            originalAmount = 500.0,
+            amount = java.math.BigDecimal("500.00"),
+            originalAmount = java.math.BigDecimal("500.00"),
             currencyCode = "ETB",
             churchId = 1L,
             memberId = null,
@@ -195,8 +195,8 @@ class SyncExtendedUnitTest {
             override suspend fun clearQueue() { queue.clear() }
         }
 
-        val inc71 = Income(id = 71L, churchId = 1L, accountId = 1L, amount = 100.0, source = "Tithe", createdBy = 4L, status = "LOCAL_DRAFT")
-        val inc72 = Income(id = 72L, churchId = 1L, accountId = 1L, amount = 200.0, source = "Donation", createdBy = 4L, status = "LOCAL_DRAFT")
+        val inc71 = Income(id = 71L, churchId = 1L, accountId = 1L, amount = java.math.BigDecimal("100.00"), source = "Tithe", createdBy = 4L, status = "LOCAL_DRAFT")
+        val inc72 = Income(id = 72L, churchId = 1L, accountId = 1L, amount = java.math.BigDecimal("200.00"), source = "Donation", createdBy = 4L, status = "LOCAL_DRAFT")
         val updatedStatuses = mutableMapOf<Long, String>()
 
         val financeDao = Proxy.newProxyInstance(
@@ -223,7 +223,7 @@ class SyncExtendedUnitTest {
         ) { _, method, args ->
             if (method.name == "recordIncome") {
                 val body = args?.get(0) as CreateIncomeRequestDto
-                if (body.clientTransactionId == "INC-71") {
+                if (body.clientTransactionId == inc71.clientTransactionId) {
                     Response.success(inc71.copy(status = "SUBMITTED"))
                 } else {
                     Response.error<Income>(409, "Conflict".toResponseBody("text/plain".toMediaType()))
