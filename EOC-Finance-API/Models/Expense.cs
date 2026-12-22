@@ -35,6 +35,11 @@ namespace EOC.Finance.API.Models
         [ForeignKey("ChurchId")]
         public Church? Church { get; set; }
 
+        public long? DepartmentId { get; set; }
+
+        [ForeignKey("DepartmentId")]
+        public ChurchDepartment? Department { get; set; }
+
         public long RequestedBy { get; set; }
 
         [ForeignKey("RequestedBy")]

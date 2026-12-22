@@ -32,6 +32,19 @@
                                       | (WorkManager Sync + Idempotency)
 +-----------------------------------------------------------------------------+
 |                      LAYER 4: LOCAL ANDROID STORAGE                         |
-|        Android Room SQLite v26 (MIGRATION_25_26, Local Drafts & Queue)      |
+|        Android Room SQLite v29 (MIGRATION_25_26..28_29, BigDecimal, Sync)   |
 +-----------------------------------------------------------------------------+
 ```
+
+## Five-Level Ecclesiastical Hierarchy
+1. **Holy Synod** (`SYNOD_ADMIN`)
+2. **Diocese** (`Dioceses`, `DIOCESE_ADMIN`)
+3. **Intermediate Administrative Unit** (`IntermediateUnits`, `INTERMEDIATE_UNIT_ADMIN`)
+4. **Local Church** (`Churches`, `CHURCH_ADMIN`, `TREASURER`, `FINANCIAL_CONTROLLER`, `MEMBER`)
+5. **Church Department** (`ChurchDepartments`, structured `DepartmentId` FK on `Users`, `IncomeRecords`, `Expenses`, `Budgets`)
+
+## Implementation Status
+- **Implemented**: 5-level backend & Room schema, `BigDecimal` Room/DTO representation for synced financial transactions, `WorkManager` offline sync with UUID `ClientTransactionId`, 20-table encrypted backup/restore, and SignalR `/liveDashboardHub`.
+- **Partially implemented**: Secondary local-only Room tables (`Account`, `Budget`, `Employee`, `Salary`, `ChureGroup`, `ChurchAsset`) still use `Double`; `DatabaseKeyManager` is not yet wired to SQLCipher in `AppDatabase`.
+- **Not implemented**: Server-side PDF report rendering (CSV export is implemented).
+- **Planned improvement**: Full SQLCipher integration and two-way delta sync for multi-device conflict resolution UI.

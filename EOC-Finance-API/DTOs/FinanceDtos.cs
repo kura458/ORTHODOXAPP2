@@ -7,6 +7,8 @@ namespace EOC.Finance.API.DTOs
         [Required]
         public long ChurchId { get; set; }
 
+        public long? DepartmentId { get; set; }
+
         [Required]
         [Range(0.01, double.MaxValue, ErrorMessage = "Amount must be a positive number.")]
         public decimal Amount { get; set; }
@@ -37,6 +39,8 @@ namespace EOC.Finance.API.DTOs
         [Required]
         public long ChurchId { get; set; }
 
+        public long? DepartmentId { get; set; }
+
         [Required]
         [Range(0.01, double.MaxValue, ErrorMessage = "Amount must be a positive number.")]
         public decimal Amount { get; set; }
@@ -57,6 +61,44 @@ namespace EOC.Finance.API.DTOs
 
         [MaxLength(64)]
         public string? ClientTransactionId { get; set; }
+    }
+
+    public class AuditTransactionRequest
+    {
+        [MaxLength(500)]
+        public string? Notes { get; set; }
+    }
+
+    public class UpdateIncomeRequest
+    {
+        [Range(0.01, double.MaxValue, ErrorMessage = "Amount must be a positive number.")]
+        public decimal Amount { get; set; }
+
+        [Required]
+        public string Source { get; set; } = string.Empty;
+
+        [Required]
+        public string Category { get; set; } = string.Empty;
+
+        public string? Description { get; set; }
+
+        public long? DepartmentId { get; set; }
+    }
+
+    public class UpdateExpenseRequest
+    {
+        [Range(0.01, double.MaxValue, ErrorMessage = "Amount must be a positive number.")]
+        public decimal Amount { get; set; }
+
+        [Required]
+        public string Recipient { get; set; } = string.Empty;
+
+        [Required]
+        public string Category { get; set; } = string.Empty;
+
+        public string? Description { get; set; }
+
+        public long? DepartmentId { get; set; }
     }
 
     public class CreateContributionRequest

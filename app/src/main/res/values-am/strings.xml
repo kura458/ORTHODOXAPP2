@@ -12,8 +12,11 @@
     <!-- Church Hierarchy -->
     <string name="synod">ቅዱስ ሲኖዶስ</string>
     <string name="diocese">ሀገረ ስብከት</string>
+    <string name="intermediate_unit">ወረዳ ቤተ ክህነት</string>
     <string name="church">ቤተ ክርስቲያን</string>
+    <string name="department">ክፍል</string>
     <string name="member">ምዕመን</string>
+    <string name="role_financial_controller">የፋይናንስ ተቆጣጣሪ</string>
 
     <!-- Financial Terms -->
     <string name="tithe">አስራት</string>

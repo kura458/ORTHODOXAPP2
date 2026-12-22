@@ -82,7 +82,9 @@ fun AssetsScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
         AddAssetDialog(
             onDismiss = { showAddDialog = false },
             onConfirm = { name, type, value, desc ->
-                viewModel.addAsset(name, type, value, currentUser?.churchId ?: 1L, desc)
+                currentUser?.churchId?.let { assignedChurchId ->
+                    viewModel.addAsset(name, type, value, assignedChurchId, desc)
+                }
                 showAddDialog = false
             }
         )

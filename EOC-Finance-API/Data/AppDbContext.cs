@@ -8,6 +8,7 @@ namespace EOC.Finance.API.Data
         public AppDbContext(DbContextOptions<AppDbContext> options) : base(options) { }
 
         public DbSet<User> Users { get; set; }
+        public DbSet<UserPermission> UserPermissions { get; set; }
         public DbSet<PasswordResetChallenge> PasswordResetChallenges { get; set; }
         public DbSet<Diocese> Dioceses { get; set; }
         public DbSet<IntermediateUnit> IntermediateUnits { get; set; }
@@ -36,6 +37,16 @@ namespace EOC.Finance.API.Data
                 .HasIndex(u => u.Email)
                 .IsUnique();
 
+            modelBuilder.Entity<UserPermission>()
+                .HasIndex(p => new { p.UserId, p.Permission })
+                .IsUnique();
+
+            modelBuilder.Entity<UserPermission>()
+                .HasOne(p => p.User)
+                .WithMany()
+                .HasForeignKey(p => p.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+
             // Set up 5-level hierarchy relationships (Synod -> Diocese -> IntermediateUnit -> Church -> ChurchDepartment)
             modelBuilder.Entity<IntermediateUnit>()
                 .HasOne(u => u.Diocese)
@@ -59,6 +70,24 @@ namespace EOC.Finance.API.Data
                 .WithMany()
                 .HasForeignKey(d => d.ChurchId)
                 .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<Income>()
+                .HasOne(i => i.Department)
+                .WithMany()
+                .HasForeignKey(i => i.DepartmentId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            modelBuilder.Entity<Expense>()
+                .HasOne(e => e.Department)
+                .WithMany()
+                .HasForeignKey(e => e.DepartmentId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            modelBuilder.Entity<Budget>()
+                .HasOne(b => b.Department)
+                .WithMany()
+                .HasForeignKey(b => b.DepartmentId)
+                .OnDelete(DeleteBehavior.SetNull);
 
             // Enforce idempotency key uniqueness per church when ClientTransactionId is provided
             modelBuilder.Entity<Income>()

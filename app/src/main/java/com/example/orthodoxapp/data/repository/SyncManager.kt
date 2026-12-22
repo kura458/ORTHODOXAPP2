@@ -17,17 +17,20 @@ sealed class SyncItemOutcome {
     object Synced : SyncItemOutcome()
     data class TransientFailure(val reason: String) : SyncItemOutcome()
     data class PermanentFailure(val reason: String) : SyncItemOutcome()
+    data class AuthRequired(val reason: String) : SyncItemOutcome()
 }
 
 data class SyncBatchResult(
     val syncedCount: Int,
     val transientFailureCount: Int,
-    val permanentFailureCount: Int
+    val permanentFailureCount: Int,
+    val authRequired: Boolean = false
 ) {
     val hasFailures: Boolean
-        get() = transientFailureCount > 0 || permanentFailureCount > 0
+        get() = transientFailureCount > 0 || permanentFailureCount > 0 || authRequired
 
     fun summaryMessage(): String = when {
+        authRequired -> "Session expired. Please sign in to resume synchronization."
         syncedCount == 0 && !hasFailures -> "All local records are up to date."
         !hasFailures -> "Synced $syncedCount record(s) to server."
         else -> "Synced $syncedCount; $transientFailureCount pending retry, $permanentFailureCount failed."
@@ -52,6 +55,7 @@ class SyncManager(
         var synced = 0
         var transientFailures = 0
         var permanentFailures = 0
+        var authRequired = false
         val attemptedIds = mutableSetOf<Long>()
 
         while (true) {
@@ -68,6 +72,11 @@ class SyncManager(
                     // Stop batch on transient connectivity/server outage; WorkManager will retry with backoff
                     break
                 }
+                is SyncItemOutcome.AuthRequired -> {
+                    authRequired = true
+                    // Pause sync without marking permanent failure until the user re-authenticates
+                    break
+                }
                 is SyncItemOutcome.PermanentFailure -> permanentFailures++
             }
         }
@@ -75,7 +84,8 @@ class SyncManager(
         SyncBatchResult(
             syncedCount = synced,
             transientFailureCount = transientFailures,
-            permanentFailureCount = permanentFailures
+            permanentFailureCount = permanentFailures,
+            authRequired = authRequired
         )
     }
 
@@ -93,8 +103,9 @@ class SyncManager(
                     syncDao.markAsSynced(item.id)
                     syncDao.removeFromQueue(item)
                 }
-                is SyncItemOutcome.TransientFailure -> recordFailure(item, outcome.reason)
-                is SyncItemOutcome.PermanentFailure -> recordFailure(item, outcome.reason)
+                is SyncItemOutcome.TransientFailure -> recordFailure(item, outcome.reason, isPermanent = false)
+                is SyncItemOutcome.AuthRequired -> recordFailure(item, outcome.reason, isPermanent = false)
+                is SyncItemOutcome.PermanentFailure -> recordFailure(item, outcome.reason, isPermanent = true)
             }
 
             outcome
@@ -118,8 +129,12 @@ class SyncManager(
         val income = financeDao.getIncomeById(id)
             ?: return SyncItemOutcome.PermanentFailure("Local income record #$id not found")
 
+        val stableClientTxId = income.clientTransactionId?.takeIf { it.isNotBlank() }
+            ?: "INC-${income.churchId}-${income.id}-${income.date}"
+
         val request = CreateIncomeRequestDto(
             churchId = income.churchId,
+            departmentId = income.departmentId,
             amount = income.amount,
             currency = income.originalCurrency ?: "ETB",
             originalAmount = income.originalAmount,
@@ -130,7 +145,7 @@ class SyncManager(
             description = income.description,
             paymentMethod = income.paymentMethod,
             referenceNumber = income.referenceNumber,
-            clientTransactionId = "INC-${income.id}"
+            clientTransactionId = stableClientTxId
         )
 
         val response = api.recordIncome(request)
@@ -145,8 +160,12 @@ class SyncManager(
         val expense = financeDao.getExpenseById(id)
             ?: return SyncItemOutcome.PermanentFailure("Local expense record #$id not found")
 
+        val stableClientTxId = expense.clientTransactionId?.takeIf { it.isNotBlank() }
+            ?: "EXP-${expense.churchId}-${expense.id}-${expense.date}"
+
         val request = CreateExpenseRequestDto(
             churchId = expense.churchId,
+            departmentId = expense.departmentId,
             amount = expense.amount,
             currency = "ETB",
             recipient = expense.recipient?.takeIf { it.isNotBlank() } ?: "Parish Expense",
@@ -155,7 +174,7 @@ class SyncManager(
             description = expense.description,
             paymentMethod = expense.paymentMethod,
             referenceNumber = expense.referenceNumber,
-            clientTransactionId = "EXP-${expense.id}"
+            clientTransactionId = stableClientTxId
         )
 
         val response = api.recordExpense(request)
@@ -182,7 +201,8 @@ class SyncManager(
             memberId = memberId,
             paymentMethod = payment.paymentMethod.ifBlank { "Offline" },
             referenceNumber = payment.referenceNumber,
-            clientTransactionId = payment.clientTransactionId ?: "PAY-${payment.id}"
+            clientTransactionId = payment.clientTransactionId?.takeIf { it.isNotBlank() }
+                ?: "PAY-${payment.churchId}-${payment.id}-${payment.receiptNumber}"
         )
 
         val response = api.initiateGatewayPayment(request)
@@ -198,6 +218,8 @@ class SyncManager(
     private fun classifyHttpResponse(isSuccessful: Boolean, code: Int, message: String): SyncItemOutcome {
         if (isSuccessful) return SyncItemOutcome.Synced
         return when {
+            code == 401 -> SyncItemOutcome.AuthRequired("Session expired (HTTP 401). Sign in to resume sync.")
+            code == 403 -> SyncItemOutcome.PermanentFailure("Forbidden HTTP 403: $message")
             code == 409 -> SyncItemOutcome.PermanentFailure("Conflict HTTP 409: $message")
             code in 500..599 || code == 408 || code == 429 ->
                 SyncItemOutcome.TransientFailure("Server error HTTP $code: $message")
@@ -205,12 +227,27 @@ class SyncManager(
         }
     }
 
-    private suspend fun recordFailure(item: SyncQueue, error: String) {
+    private suspend fun recordFailure(item: SyncQueue, error: String, isPermanent: Boolean = false) {
         val updated = item.copy(
             retryCount = item.retryCount + 1,
-            lastError = error
+            lastError = error,
+            isSynced = if (isPermanent) 2 else 0
         )
         syncDao.updateQueueItem(updated)
+        if (isPermanent) {
+            val currentUserId = SecurityManager.getStoredUserId().takeIf { it > 0 } ?: 1L
+            runCatching {
+                financeDao.insertNotification(
+                    com.example.orthodoxapp.data.model.Notification(
+                        userId = currentUserId,
+                        title = "Sync Failed",
+                        message = "${item.entityType} #${item.entityId} failed to sync: $error",
+                        type = "SYNC_FAILURE",
+                        entityId = item.entityId
+                    )
+                )
+            }
+        }
         runCatching {
             Log.w("SyncManager", "Sync failed for ${item.entityType}#${item.entityId} (attempt ${updated.retryCount}): $error")
         }

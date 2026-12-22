@@ -9,7 +9,8 @@ import com.example.orthodoxapp.util.ErrorHandler
 
 class AuthRepository(
     private val userDao: UserDao,
-    private val api: ApiService
+    private val api: ApiService,
+    private val onAuthenticated: () -> Unit = {}
 ) {
     suspend fun login(email: String, passwordRaw: String): Result<AuthResponse> {
         return try {
@@ -20,8 +21,9 @@ class AuthRepository(
                     Result.failure(Exception("Authentication response was missing a valid token."))
                 } else {
                     val userEntity = body.user.toUserEntity()
-                    SecurityManager.authenticate(userEntity, body.token)
+                    SecurityManager.authenticate(userEntity, body.token, body.user.permissions)
                     runCatching { userDao.insertUser(userEntity) }
+                    onAuthenticated()
                     Result.success(body)
                 }
             } else {

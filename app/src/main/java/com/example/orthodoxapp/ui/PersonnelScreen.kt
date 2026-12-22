@@ -82,7 +82,9 @@ fun PersonnelScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
         AddEmployeeDialog(
             onDismiss = { showAddDialog = false },
             onConfirm = { name, role, salary, phone ->
-                viewModel.addEmployee(name, role, currentUser?.churchId ?: 1L, salary, phone)
+                currentUser?.churchId?.let { assignedChurchId ->
+                    viewModel.addEmployee(name, role, assignedChurchId, salary, phone)
+                }
                 showAddDialog = false
             }
         )

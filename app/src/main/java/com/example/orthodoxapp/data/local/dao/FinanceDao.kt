@@ -55,7 +55,7 @@ interface FinanceDao {
     @Query("""
         UPDATE users 
         SET status = 'INACTIVE' 
-        WHERE roleId = 6 
+        WHERE roleId = 7 
         AND status = 'ACTIVE' 
         AND id NOT IN (
             SELECT createdBy FROM income WHERE date > :sixMonthsAgo

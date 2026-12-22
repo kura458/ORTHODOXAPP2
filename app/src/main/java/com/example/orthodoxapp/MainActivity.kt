@@ -66,7 +66,9 @@ class MainActivity : ComponentActivity() {
             com.example.orthodoxapp.util.ErrorHandler.initialize(database.financeDao())
             
             val repository = FinanceRepository(database, database.financeDao(), database.syncDao(), NetworkClient.apiService, NetworkClient.exchangeRateApiService)
-            val viewModel = FinancialViewModel(repository)
+            val viewModel = FinancialViewModel(repository) {
+                com.example.orthodoxapp.sync.SyncWorker.enqueue(applicationContext)
+            }
             
             enableEdgeToEdge()
             setContent {

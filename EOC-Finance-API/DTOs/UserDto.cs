@@ -15,5 +15,6 @@ namespace EOC.Finance.API.DTOs
         public string? DioceseName { get; set; }
         public long? IntermediateUnitId { get; set; }
         public long? DepartmentId { get; set; }
+        public List<string> Permissions { get; set; } = new();
     }
 }

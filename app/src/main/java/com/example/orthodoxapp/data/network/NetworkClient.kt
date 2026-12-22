@@ -44,6 +44,16 @@ object NetworkClient {
         return BuildConfig.API_BASE_URL
     }
 
+    fun getSignalRHubUrl(): String {
+        val active = getActiveBaseUrl().trimEnd('/')
+        val root = if (active.endsWith("/api", ignoreCase = true)) {
+            active.dropLast(4)
+        } else {
+            active
+        }
+        return "$root/liveDashboardHub"
+    }
+
     private val dynamicBaseUrlInterceptor = Interceptor { chain ->
         val original = chain.request()
         val activeBase = getActiveBaseUrl().toHttpUrlOrNull()

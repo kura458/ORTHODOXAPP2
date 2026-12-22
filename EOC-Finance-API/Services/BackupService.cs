@@ -18,8 +18,11 @@ namespace EOC.Finance.API.Services
     {
         public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
         public List<Diocese> Dioceses { get; set; } = new();
+        public List<IntermediateUnit> IntermediateUnits { get; set; } = new();
         public List<Church> Churches { get; set; } = new();
+        public List<ChurchDepartment> ChurchDepartments { get; set; } = new();
         public List<User> Users { get; set; } = new();
+        public List<UserPermission> UserPermissions { get; set; } = new();
         public List<PasswordResetChallenge> PasswordResetChallenges { get; set; } = new();
         public List<Income> IncomeRecords { get; set; } = new();
         public List<Expense> Expenses { get; set; } = new();
@@ -36,7 +39,8 @@ namespace EOC.Finance.API.Services
         public List<LoginHistory> LoginHistory { get; set; } = new();
 
         public int TotalRecordCount() =>
-            Dioceses.Count + Churches.Count + Users.Count + PasswordResetChallenges.Count +
+            Dioceses.Count + IntermediateUnits.Count + Churches.Count + ChurchDepartments.Count +
+            Users.Count + UserPermissions.Count + PasswordResetChallenges.Count +
             IncomeRecords.Count + Expenses.Count + MemberContributions.Count + Payments.Count +
             CurrencyRates.Count + Budgets.Count + Documents.Count + ChurchAssets.Count + Notifications.Count +
             Donors.Count + AuditLogs.Count + SystemLogs.Count + LoginHistory.Count;
@@ -288,8 +292,11 @@ namespace EOC.Finance.API.Services
             // Post-restore verification: confirm row counts match the snapshot
             var verifiedCount =
                 await targetContext.Dioceses.CountAsync(ct) +
+                await targetContext.IntermediateUnits.CountAsync(ct) +
                 await targetContext.Churches.CountAsync(ct) +
+                await targetContext.ChurchDepartments.CountAsync(ct) +
                 await targetContext.Users.CountAsync(ct) +
+                await targetContext.UserPermissions.CountAsync(ct) +
                 await targetContext.PasswordResetChallenges.CountAsync(ct) +
                 await targetContext.IncomeRecords.CountAsync(ct) +
                 await targetContext.Expenses.CountAsync(ct) +
@@ -319,7 +326,7 @@ namespace EOC.Finance.API.Services
             }
 
             if (tx != null) await tx.CommitAsync(ct);
-            return new BackupRestoreResult(true, 200, null, null, 17, verifiedCount);
+            return new BackupRestoreResult(true, 200, null, null, 20, verifiedCount);
         }
 
         public List<string> GetAvailableBackups()
@@ -338,8 +345,11 @@ namespace EOC.Finance.API.Services
             {
                 CreatedAtUtc = DateTime.UtcNow,
                 Dioceses = await db.Dioceses.AsNoTracking().ToListAsync(ct),
+                IntermediateUnits = await db.IntermediateUnits.AsNoTracking().ToListAsync(ct),
                 Churches = await db.Churches.AsNoTracking().ToListAsync(ct),
+                ChurchDepartments = await db.ChurchDepartments.AsNoTracking().ToListAsync(ct),
                 Users = await db.Users.AsNoTracking().ToListAsync(ct),
+                UserPermissions = await db.UserPermissions.AsNoTracking().ToListAsync(ct),
                 PasswordResetChallenges = await db.PasswordResetChallenges.AsNoTracking().ToListAsync(ct),
                 IncomeRecords = await db.IncomeRecords.AsNoTracking().ToListAsync(ct),
                 Expenses = await db.Expenses.AsNoTracking().ToListAsync(ct),
@@ -373,8 +383,11 @@ namespace EOC.Finance.API.Services
             db.Expenses.RemoveRange(await db.Expenses.ToListAsync(ct));
             db.IncomeRecords.RemoveRange(await db.IncomeRecords.ToListAsync(ct));
             db.PasswordResetChallenges.RemoveRange(await db.PasswordResetChallenges.ToListAsync(ct));
+            db.UserPermissions.RemoveRange(await db.UserPermissions.ToListAsync(ct));
             db.Users.RemoveRange(await db.Users.ToListAsync(ct));
+            db.ChurchDepartments.RemoveRange(await db.ChurchDepartments.ToListAsync(ct));
             db.Churches.RemoveRange(await db.Churches.ToListAsync(ct));
+            db.IntermediateUnits.RemoveRange(await db.IntermediateUnits.ToListAsync(ct));
             db.Dioceses.RemoveRange(await db.Dioceses.ToListAsync(ct));
             await db.SaveChangesAsync(ct);
         }
@@ -382,15 +395,23 @@ namespace EOC.Finance.API.Services
         private static async Task InsertSnapshotAsync(AppDbContext db, FullDatabaseBackupSnapshot s, CancellationToken ct)
         {
             // Detach navigation properties so EF inserts cleanly in FK dependency order
-            foreach (var u in s.Users) { u.Church = null; u.Diocese = null; }
+            foreach (var u in s.IntermediateUnits) { u.Diocese = null; }
+            foreach (var c in s.Churches) { c.IntermediateUnit = null; }
+            foreach (var d in s.ChurchDepartments) { d.Church = null; }
+            foreach (var u in s.Users) { u.Church = null; u.Diocese = null; u.IntermediateUnit = null; u.Department = null; }
+            foreach (var p in s.UserPermissions) { p.User = null; }
             foreach (var c in s.PasswordResetChallenges) { c.User = null; }
-            foreach (var i in s.IncomeRecords) { i.Church = null; }
-            foreach (var e in s.Expenses) { e.Church = null; }
+            foreach (var i in s.IncomeRecords) { i.Church = null; i.Department = null; i.Creator = null; i.Approver = null; }
+            foreach (var e in s.Expenses) { e.Church = null; e.Department = null; e.Requester = null; e.Approver = null; }
+            foreach (var b in s.Budgets) { b.Church = null; b.Department = null; }
             foreach (var m in s.MemberContributions) { m.Church = null; }
 
             await db.Dioceses.AddRangeAsync(s.Dioceses, ct);
+            await db.IntermediateUnits.AddRangeAsync(s.IntermediateUnits, ct);
             await db.Churches.AddRangeAsync(s.Churches, ct);
+            await db.ChurchDepartments.AddRangeAsync(s.ChurchDepartments, ct);
             await db.Users.AddRangeAsync(s.Users, ct);
+            await db.UserPermissions.AddRangeAsync(s.UserPermissions, ct);
             await db.PasswordResetChallenges.AddRangeAsync(s.PasswordResetChallenges, ct);
             await db.IncomeRecords.AddRangeAsync(s.IncomeRecords, ct);
             await db.Expenses.AddRangeAsync(s.Expenses, ct);

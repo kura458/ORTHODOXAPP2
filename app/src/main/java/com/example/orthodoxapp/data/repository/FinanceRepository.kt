@@ -97,13 +97,49 @@ class FinanceRepository(
 
     suspend fun initiateGatewayPayment(
         request: com.example.orthodoxapp.data.network.GatewayPaymentInitiateRequest
+    ): Result<com.example.orthodoxapp.data.network.GatewayPaymentInitiateResponse> =
+        initiateGatewayPaymentWithRunner(request) { block -> db.withTransaction { block() } }
+
+    internal suspend fun initiateGatewayPaymentWithRunner(
+        request: com.example.orthodoxapp.data.network.GatewayPaymentInitiateRequest,
+        runInTx: suspend (suspend () -> Unit) -> Unit
     ): Result<com.example.orthodoxapp.data.network.GatewayPaymentInitiateResponse> {
+        val persistedClientTxId = request.clientTransactionId?.takeIf { it.isNotBlank() }
+            ?: java.util.UUID.randomUUID().toString()
+        val requestWithId = request.copy(clientTransactionId = persistedClientTxId)
+
+        var localPaymentId = 0L
+        runInTx {
+            localPaymentId = dao.insertPayment(
+                Payment(
+                    paymentType = requestWithId.paymentType,
+                    amount = requestWithId.originalAmount,
+                    originalAmount = requestWithId.originalAmount,
+                    currencyCode = requestWithId.currencyCode,
+                    churchId = requestWithId.churchId,
+                    memberId = requestWithId.memberId,
+                    paymentMethod = requestWithId.paymentMethod,
+                    referenceNumber = requestWithId.referenceNumber,
+                    status = "PENDING_SYNC",
+                    receiptNumber = "",
+                    clientTransactionId = persistedClientTxId,
+                    isSynced = false
+                )
+            )
+            syncDao.addToQueue(SyncQueue(entityType = "PAYMENT", entityId = localPaymentId, action = "INSERT"))
+        }
+
         return try {
-            val response = api.initiateGatewayPayment(request)
+            val response = api.initiateGatewayPayment(requestWithId)
             val body = response.body()
             if (response.isSuccessful && body != null) {
+                dao.updatePaymentSyncState(localPaymentId, body.status, body.receiptNumber, isSynced = true)
+                syncDao.removeByEntity("PAYMENT", localPaymentId)
                 Result.success(body)
             } else {
+                if (response.code() in 400..499 && response.code() != 408 && response.code() != 429) {
+                    dao.updatePaymentSyncState(localPaymentId, "FAILED", "", isSynced = false)
+                }
                 Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(response.code())))
             }
         } catch (e: Exception) {
@@ -330,7 +366,7 @@ class FinanceRepository(
     }
 
     suspend fun addIncome(
-        amount: Double,
+        amount: java.math.BigDecimal,
         source: String,
         accountId: Long,
         churchId: Long,
@@ -340,8 +376,9 @@ class FinanceRepository(
         description: String? = null,
         paymentMethod: String? = "Cash",
         referenceNumber: String? = null,
-        originalAmount: Double? = null,
-        originalCurrency: String? = "ETB"
+        originalAmount: java.math.BigDecimal? = null,
+        originalCurrency: String? = "ETB",
+        departmentId: Long? = null
     ) {
         // 1. Atomic local insert + durable sync queue entry (never marked APPROVED locally)
         var insertedId = 0L
@@ -353,6 +390,7 @@ class FinanceRepository(
                     source = source,
                     accountId = accountId,
                     churchId = churchId,
+                    departmentId = departmentId,
                     category = category ?: "Other",
                     status = "LOCAL_DRAFT",
                     createdBy = userId,
@@ -394,7 +432,7 @@ class FinanceRepository(
     }
 
     suspend fun addExpense(
-        amount: Double,
+        amount: java.math.BigDecimal,
         recipient: String,
         accountId: Long,
         churchId: Long,
@@ -403,7 +441,8 @@ class FinanceRepository(
         userId: Long = 1L,
         description: String? = null,
         paymentMethod: String? = "Cash",
-        referenceNumber: String? = null
+        referenceNumber: String? = null,
+        departmentId: Long? = null
     ) {
         // 1. Atomic local insert + durable sync queue entry (never marked APPROVED locally)
         db.withTransaction {
@@ -414,6 +453,7 @@ class FinanceRepository(
                     recipient = recipient,
                     accountId = accountId,
                     churchId = churchId,
+                    departmentId = departmentId,
                     category = category,
                     status = "LOCAL_DRAFT",
                     requestedBy = userId,

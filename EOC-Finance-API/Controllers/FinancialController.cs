@@ -18,15 +18,18 @@ public class FinancialController : ControllerBase
     private readonly AppDbContext _context;
     private readonly IChurchScopeService _scopeService;
     private readonly IApprovalWorkflowService _workflowService;
+    private readonly IPermissionService? _permissionService;
 
     public FinancialController(
         AppDbContext context,
         IChurchScopeService scopeService,
-        IApprovalWorkflowService workflowService)
+        IApprovalWorkflowService workflowService,
+        IPermissionService? permissionService = null)
     {
         _context = context;
         _scopeService = scopeService;
         _workflowService = workflowService;
+        _permissionService = permissionService;
     }
 
     // --- INCOME ENDPOINTS ---
@@ -36,10 +39,21 @@ public class FinancialController : ControllerBase
     public async Task<IActionResult> GetIncome(
         [FromQuery] string? status = null,
         [FromQuery] string? category = null,
+        [FromQuery] long? departmentId = null,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 50,
         CancellationToken ct = default)
     {
+        if (_permissionService != null && !await _permissionService.HasPermissionAsync(User, AppPermissions.ViewFinancialRecords, ct))
+            return ForbiddenPermission(AppPermissions.ViewFinancialRecords);
+
+        var scope = _scopeService.GetUserScope(User);
+        if (scope == null) return Unauthorized();
+        if (scope.DepartmentId.HasValue && departmentId.HasValue && departmentId.Value != scope.DepartmentId.Value)
+            return ForbiddenDepartment("You are not authorized to access records for this department.");
+        if (departmentId.HasValue && !await _scopeService.CanAccessDepartmentAsync(User, departmentId.Value, ct))
+            return ForbiddenDepartment("You are not authorized to access records for this department.");
+
         var scopedChurchIds = await _scopeService.GetScopedChurchIdsAsync(User, ct);
         IQueryable<Income> query = _context.IncomeRecords.AsNoTracking();
 
@@ -48,6 +62,10 @@ public class FinancialController : ControllerBase
             if (scopedChurchIds.Count == 0) return Ok(Array.Empty<Income>());
             query = query.Where(i => scopedChurchIds.Contains(i.ChurchId));
         }
+
+        var effectiveDepartmentId = scope.DepartmentId ?? departmentId;
+        if (effectiveDepartmentId.HasValue)
+            query = query.Where(i => i.DepartmentId == effectiveDepartmentId.Value);
 
         if (!string.IsNullOrWhiteSpace(status))
             query = query.Where(i => i.Status == status.Trim().ToUpperInvariant());
@@ -70,8 +88,14 @@ public class FinancialController : ControllerBase
     [Authorize(Roles = $"{AppRoles.Treasurer},{AppRoles.ChurchAdmin},{AppRoles.SynodAdmin}")]
     public async Task<IActionResult> RecordIncome([FromBody] CreateIncomeRequest request, CancellationToken ct = default)
     {
+        if (_permissionService != null && !await _permissionService.HasPermissionAsync(User, AppPermissions.RecordIncome, ct))
+            return ForbiddenPermission(AppPermissions.RecordIncome);
+
         var (scope, error) = await ValidateCreateScopeAsync(request.ChurchId, request.Amount, "record income", ct);
         if (error != null) return error;
+
+        var (effectiveDepartmentId, deptError) = await ResolveAndValidateDepartmentAsync(scope!, request.ChurchId, request.DepartmentId, ct);
+        if (deptError != null) return deptError;
 
         var normalizedKey = NormalizeKey(request.ClientTransactionId);
         if (normalizedKey != null)
@@ -85,6 +109,7 @@ public class FinancialController : ControllerBase
         var income = new Income
         {
             ChurchId = request.ChurchId,
+            DepartmentId = effectiveDepartmentId,
             Amount = request.Amount,
             Currency = NormalizeCurrency(request.Currency),
             OriginalAmount = request.OriginalAmount,
@@ -146,10 +171,21 @@ public class FinancialController : ControllerBase
     public async Task<IActionResult> GetExpenses(
         [FromQuery] string? status = null,
         [FromQuery] string? category = null,
+        [FromQuery] long? departmentId = null,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 50,
         CancellationToken ct = default)
     {
+        if (_permissionService != null && !await _permissionService.HasPermissionAsync(User, AppPermissions.ViewFinancialRecords, ct))
+            return ForbiddenPermission(AppPermissions.ViewFinancialRecords);
+
+        var scope = _scopeService.GetUserScope(User);
+        if (scope == null) return Unauthorized();
+        if (scope.DepartmentId.HasValue && departmentId.HasValue && departmentId.Value != scope.DepartmentId.Value)
+            return ForbiddenDepartment("You are not authorized to access expenses for this department.");
+        if (departmentId.HasValue && !await _scopeService.CanAccessDepartmentAsync(User, departmentId.Value, ct))
+            return ForbiddenDepartment("You are not authorized to access expenses for this department.");
+
         var scopedChurchIds = await _scopeService.GetScopedChurchIdsAsync(User, ct);
         IQueryable<Expense> query = _context.Expenses.AsNoTracking();
 
@@ -158,6 +194,10 @@ public class FinancialController : ControllerBase
             if (scopedChurchIds.Count == 0) return Ok(Array.Empty<Expense>());
             query = query.Where(e => scopedChurchIds.Contains(e.ChurchId));
         }
+
+        var effectiveDepartmentId = scope.DepartmentId ?? departmentId;
+        if (effectiveDepartmentId.HasValue)
+            query = query.Where(e => e.DepartmentId == effectiveDepartmentId.Value);
 
         if (!string.IsNullOrWhiteSpace(status))
             query = query.Where(e => e.Status == status.Trim().ToUpperInvariant());
@@ -180,8 +220,14 @@ public class FinancialController : ControllerBase
     [Authorize(Roles = $"{AppRoles.Treasurer},{AppRoles.ChurchAdmin},{AppRoles.SynodAdmin}")]
     public async Task<IActionResult> RecordExpense([FromBody] CreateExpenseRequest request, CancellationToken ct = default)
     {
+        if (_permissionService != null && !await _permissionService.HasPermissionAsync(User, AppPermissions.RecordExpense, ct))
+            return ForbiddenPermission(AppPermissions.RecordExpense);
+
         var (scope, error) = await ValidateCreateScopeAsync(request.ChurchId, request.Amount, "record expenses", ct);
         if (error != null) return error;
+
+        var (effectiveDepartmentId, deptError) = await ResolveAndValidateDepartmentAsync(scope!, request.ChurchId, request.DepartmentId, ct);
+        if (deptError != null) return deptError;
 
         var normalizedKey = NormalizeKey(request.ClientTransactionId);
         if (normalizedKey != null)
@@ -195,6 +241,7 @@ public class FinancialController : ControllerBase
         var expense = new Expense
         {
             ChurchId = request.ChurchId,
+            DepartmentId = effectiveDepartmentId,
             Amount = request.Amount,
             Currency = NormalizeCurrency(request.Currency),
             Recipient = request.Recipient.Trim(),
@@ -254,6 +301,12 @@ public class FinancialController : ControllerBase
     [Authorize(Roles = AppRoles.FinancialReadRoles)]
     public async Task<IActionResult> GetApprovedTotals([FromQuery] string currency = "ETB", CancellationToken ct = default)
     {
+        if (_permissionService != null && !await _permissionService.HasPermissionAsync(User, AppPermissions.ViewFinancialRecords, ct))
+            return ForbiddenPermission(AppPermissions.ViewFinancialRecords);
+
+        var scope = _scopeService.GetUserScope(User);
+        if (scope == null) return Unauthorized();
+
         var scopedChurchIds = await _scopeService.GetScopedChurchIdsAsync(User, ct);
         var normalizedCurrency = NormalizeCurrency(currency);
 
@@ -270,6 +323,12 @@ public class FinancialController : ControllerBase
             }
             incomeQuery = incomeQuery.Where(i => scopedChurchIds.Contains(i.ChurchId));
             expenseQuery = expenseQuery.Where(e => scopedChurchIds.Contains(e.ChurchId));
+        }
+
+        if (scope.DepartmentId.HasValue)
+        {
+            incomeQuery = incomeQuery.Where(i => i.DepartmentId == scope.DepartmentId.Value);
+            expenseQuery = expenseQuery.Where(e => e.DepartmentId == scope.DepartmentId.Value);
         }
 
         var approvedIncome = await incomeQuery.SumAsync(i => (decimal?)i.Amount, ct) ?? 0m;
@@ -297,6 +356,8 @@ public class FinancialController : ControllerBase
     {
         var scope = _scopeService.GetUserScope(User);
         if (scope == null) return Unauthorized();
+        if (scope.Role != AppRoles.Member && _permissionService != null && !await _permissionService.HasPermissionAsync(User, AppPermissions.ViewFinancialRecords, ct))
+            return ForbiddenPermission(AppPermissions.ViewFinancialRecords);
 
         var scopedChurchIds = await _scopeService.GetScopedChurchIdsAsync(User, ct);
         IQueryable<MemberContribution> query = _context.MemberContributions.AsNoTracking();
@@ -332,6 +393,8 @@ public class FinancialController : ControllerBase
     {
         var scope = _scopeService.GetUserScope(User);
         if (scope == null) return Unauthorized();
+        if (scope.Role != AppRoles.Member && _permissionService != null && !await _permissionService.HasPermissionAsync(User, AppPermissions.ViewFinancialRecords, ct))
+            return ForbiddenPermission(AppPermissions.ViewFinancialRecords);
 
         var scopedChurchIds = await _scopeService.GetScopedChurchIdsAsync(User, ct);
         var normalizedCurrency = NormalizeCurrency(currency);
@@ -363,6 +426,9 @@ public class FinancialController : ControllerBase
     [Authorize(Roles = $"{AppRoles.Treasurer},{AppRoles.ChurchAdmin},{AppRoles.SynodAdmin}")]
     public async Task<IActionResult> RecordContribution([FromBody] CreateContributionRequest request, CancellationToken ct = default)
     {
+        if (_permissionService != null && !await _permissionService.HasPermissionAsync(User, AppPermissions.RecordIncome, ct))
+            return ForbiddenPermission(AppPermissions.RecordIncome);
+
         var (scope, error) = await ValidateCreateScopeAsync(request.ChurchId, request.Amount, "record contributions", ct);
         if (error != null) return error;
 
@@ -433,15 +499,174 @@ public class FinancialController : ControllerBase
         => FromWorkflowResult(await _workflowService.RejectContributionAsync(id, User, request?.Reason, ct),
             _ => Ok(new { message = "Contribution rejected.", reason = request?.Reason?.Trim() }));
 
+    // --- AUTHORIZED EDITING (DRAFT / REJECTED ONLY) ---
+
+    [HttpPut("income/{id:long}")]
+    [Authorize(Roles = AppRoles.CreatorRoles)]
+    public async Task<IActionResult> UpdateIncome(long id, [FromBody] UpdateIncomeRequest request, CancellationToken ct = default)
+    {
+        if (_permissionService != null && !await _permissionService.HasPermissionAsync(User, AppPermissions.EditFinancialRecords, ct))
+            return ForbiddenPermission(AppPermissions.EditFinancialRecords);
+
+        var scope = _scopeService.GetUserScope(User);
+        if (scope == null) return Unauthorized();
+
+        var income = await _context.IncomeRecords.FindAsync(new object[] { id }, ct);
+        if (income == null) return NotFound(new { message = "Income record not found." });
+        if (!await _scopeService.CanAccessChurchAsync(User, income.ChurchId, ct))
+            return ForbiddenChurch("You are not authorized to edit income for this church.");
+        if (scope.DepartmentId.HasValue && income.DepartmentId != scope.DepartmentId.Value)
+            return ForbiddenDepartment("You are not authorized to edit income for another department.");
+        if (income.Status is not (TransactionStatuses.Draft or TransactionStatuses.Rejected))
+            return InvalidState($"Approved or submitted income records cannot be edited. Current status: {income.Status}.");
+        if (request.Amount <= 0)
+            return BadRequest(new { code = "INVALID_AMOUNT", message = "Amount must be greater than zero." });
+
+        var (effectiveDepartmentId, deptError) = await ResolveAndValidateDepartmentAsync(scope, income.ChurchId, request.DepartmentId ?? income.DepartmentId, ct);
+        if (deptError != null) return deptError;
+
+        var previousAmount = income.Amount;
+        income.Amount = request.Amount;
+        income.DepartmentId = effectiveDepartmentId;
+        income.Source = request.Source.Trim();
+        income.Category = request.Category.Trim();
+        income.Description = request.Description;
+
+        AddAuditLog(scope.UserId, "INCOME_MODIFIED", "IncomeRecords", income.Id,
+            $"Role={scope.Role}; ChurchId={income.ChurchId}; OldAmount={previousAmount}; NewAmount={income.Amount} {income.Currency}");
+        await _context.SaveChangesAsync(ct);
+        return Ok(income);
+    }
+
+    [HttpPut("expenses/{id:long}")]
+    [Authorize(Roles = AppRoles.CreatorRoles)]
+    public async Task<IActionResult> UpdateExpense(long id, [FromBody] UpdateExpenseRequest request, CancellationToken ct = default)
+    {
+        if (_permissionService != null && !await _permissionService.HasPermissionAsync(User, AppPermissions.EditFinancialRecords, ct))
+            return ForbiddenPermission(AppPermissions.EditFinancialRecords);
+
+        var scope = _scopeService.GetUserScope(User);
+        if (scope == null) return Unauthorized();
+
+        var expense = await _context.Expenses.FindAsync(new object[] { id }, ct);
+        if (expense == null) return NotFound(new { message = "Expense record not found." });
+        if (!await _scopeService.CanAccessChurchAsync(User, expense.ChurchId, ct))
+            return ForbiddenChurch("You are not authorized to edit expenses for this church.");
+        if (scope.DepartmentId.HasValue && expense.DepartmentId != scope.DepartmentId.Value)
+            return ForbiddenDepartment("You are not authorized to edit expenses for another department.");
+        if (expense.Status is not (TransactionStatuses.Draft or TransactionStatuses.Rejected))
+            return InvalidState($"Approved or submitted expense records cannot be edited. Current status: {expense.Status}.");
+        if (request.Amount <= 0)
+            return BadRequest(new { code = "INVALID_AMOUNT", message = "Amount must be greater than zero." });
+
+        var (effectiveDepartmentId, deptError) = await ResolveAndValidateDepartmentAsync(scope, expense.ChurchId, request.DepartmentId ?? expense.DepartmentId, ct);
+        if (deptError != null) return deptError;
+
+        var previousAmount = expense.Amount;
+        expense.Amount = request.Amount;
+        expense.DepartmentId = effectiveDepartmentId;
+        expense.Recipient = request.Recipient.Trim();
+        expense.Category = request.Category.Trim();
+        expense.Description = request.Description;
+
+        AddAuditLog(scope.UserId, "EXPENSE_MODIFIED", "Expenses", expense.Id,
+            $"Role={scope.Role}; ChurchId={expense.ChurchId}; OldAmount={previousAmount}; NewAmount={expense.Amount} {expense.Currency}");
+        await _context.SaveChangesAsync(ct);
+        return Ok(expense);
+    }
+
+    // --- FINANCIAL AUDIT WITH SEPARATION OF DUTIES ---
+
+    [HttpPost("audit/{recordType}/{id:long}")]
+    [Authorize(Roles = AppRoles.AuditReadRoles)]
+    public async Task<IActionResult> AuditTransaction(
+        string recordType,
+        long id,
+        [FromBody] AuditTransactionRequest? request = null,
+        CancellationToken ct = default)
+    {
+        if (_permissionService != null && !await _permissionService.HasPermissionAsync(User, AppPermissions.AuditFinances, ct))
+            return ForbiddenPermission(AppPermissions.AuditFinances);
+
+        var scope = _scopeService.GetUserScope(User);
+        if (scope == null) return Unauthorized();
+
+        var normalizedType = recordType.Trim().ToLowerInvariant();
+        long churchId;
+        long actorCreatorId;
+        long? actorApproverId;
+        string tableName;
+        string actionName;
+
+        switch (normalizedType)
+        {
+            case "income":
+                var inc = await _context.IncomeRecords.AsNoTracking().FirstOrDefaultAsync(i => i.Id == id, ct);
+                if (inc == null) return NotFound(new { message = "Income record not found." });
+                churchId = inc.ChurchId;
+                actorCreatorId = inc.CreatedBy;
+                actorApproverId = inc.ApprovedBy;
+                tableName = "IncomeRecords";
+                actionName = "INCOME_AUDITED";
+                break;
+            case "expense":
+            case "expenses":
+                var exp = await _context.Expenses.AsNoTracking().FirstOrDefaultAsync(e => e.Id == id, ct);
+                if (exp == null) return NotFound(new { message = "Expense record not found." });
+                churchId = exp.ChurchId;
+                actorCreatorId = exp.RequestedBy;
+                actorApproverId = exp.ApprovedBy;
+                tableName = "Expenses";
+                actionName = "EXPENSE_AUDITED";
+                break;
+            case "contribution":
+            case "contributions":
+                var contrib = await _context.MemberContributions.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id, ct);
+                if (contrib == null) return NotFound(new { message = "Contribution record not found." });
+                churchId = contrib.ChurchId;
+                actorCreatorId = contrib.CreatedBy;
+                actorApproverId = contrib.ApprovedBy;
+                tableName = "MemberContributions";
+                actionName = "CONTRIBUTION_AUDITED";
+                break;
+            default:
+                return BadRequest(new { code = "INVALID_RECORD_TYPE", message = "Supported record types: income, expense, contribution." });
+        }
+
+        if (!await _scopeService.CanAccessChurchAsync(User, churchId, ct))
+            return ForbiddenChurch("You are not authorized to audit transactions for this church.");
+
+        if (actorApproverId == scope.UserId || actorCreatorId == scope.UserId)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new
+            {
+                code = "SELF_AUDIT_NOT_ALLOWED",
+                message = "Separation of duties violation: An auditor cannot audit a transaction they created or approved."
+            });
+        }
+
+        AddAuditLog(scope.UserId, actionName, tableName, id,
+            $"Role={scope.Role}; ChurchId={churchId}; Notes={request?.Notes?.Trim()}");
+        await _context.SaveChangesAsync(ct);
+
+        return Ok(new { message = "Transaction audited successfully.", recordType = normalizedType, id });
+    }
+
     // --- AUDIT LOG VIEWING (FR-019) ---
 
     [HttpGet("audit-logs")]
-    [Authorize(Roles = $"{AppRoles.Auditor},{AppRoles.ChurchAdmin},{AppRoles.DioceseAdmin},{AppRoles.SynodAdmin}")]
+    [Authorize(Roles = AppRoles.AuditReadRoles)]
     public async Task<IActionResult> GetAuditLogs(
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 50,
         CancellationToken ct = default)
     {
+        if (_permissionService != null && !await _permissionService.HasPermissionAsync(User, AppPermissions.ViewAuditLogs, ct))
+            return ForbiddenPermission(AppPermissions.ViewAuditLogs);
+
+        var scope = _scopeService.GetUserScope(User);
+        if (scope == null) return Unauthorized();
+
         var scopedChurchIds = await _scopeService.GetScopedChurchIdsAsync(User, ct);
         IQueryable<AuditLog> query = _context.AuditLogs.AsNoTracking();
 
@@ -449,8 +674,14 @@ public class FinancialController : ControllerBase
         {
             if (scopedChurchIds.Count == 0) return Ok(Array.Empty<AuditLog>());
 
-            var scopedUserIds = await _context.Users.AsNoTracking()
-                .Where(u => u.ChurchId.HasValue && scopedChurchIds.Contains(u.ChurchId.Value))
+            var userQuery = _context.Users.AsNoTracking()
+                .Where(u => u.ChurchId.HasValue && scopedChurchIds.Contains(u.ChurchId.Value));
+            if (scope.DepartmentId.HasValue)
+            {
+                userQuery = userQuery.Where(u => u.DepartmentId == scope.DepartmentId.Value);
+            }
+
+            var scopedUserIds = await userQuery
                 .Select(u => u.Id)
                 .ToListAsync(ct);
 
@@ -514,8 +745,45 @@ public class FinancialController : ControllerBase
         });
     }
 
+    private async Task<(long? DepartmentId, IActionResult? Error)> ResolveAndValidateDepartmentAsync(
+        UserScope scope, long churchId, long? requestedDepartmentId, CancellationToken ct)
+    {
+        if (scope.DepartmentId.HasValue && requestedDepartmentId.HasValue && requestedDepartmentId.Value != scope.DepartmentId.Value)
+        {
+            return (null, ForbiddenDepartment("You are not authorized to attribute transactions to another department."));
+        }
+
+        var effectiveDepartmentId = scope.DepartmentId ?? requestedDepartmentId;
+        if (!effectiveDepartmentId.HasValue)
+        {
+            return (null, null);
+        }
+
+        var deptExistsInChurch = await _context.ChurchDepartments
+            .AsNoTracking()
+            .AnyAsync(d => d.Id == effectiveDepartmentId.Value && d.ChurchId == churchId, ct);
+
+        if (!deptExistsInChurch)
+        {
+            return (null, BadRequest(new { code = "INVALID_DEPARTMENT_ID", message = "Department does not exist or does not belong to the specified church." }));
+        }
+
+        if (!await _scopeService.CanAccessDepartmentAsync(User, effectiveDepartmentId.Value, ct))
+        {
+            return (null, ForbiddenDepartment("You are not authorized to access this department."));
+        }
+
+        return (effectiveDepartmentId, null);
+    }
+
     private IActionResult ForbiddenChurch(string message) =>
         StatusCode(StatusCodes.Status403Forbidden, new { code = "CHURCH_SCOPE_FORBIDDEN", message });
+
+    private IActionResult ForbiddenDepartment(string message) =>
+        StatusCode(StatusCodes.Status403Forbidden, new { code = "DEPARTMENT_SCOPE_FORBIDDEN", message });
+
+    private IActionResult ForbiddenPermission(string permission) =>
+        StatusCode(StatusCodes.Status403Forbidden, new { code = "PERMISSION_DENIED", message = $"{permission} permission is required." });
 
     private IActionResult InvalidState(string message) =>
         Conflict(new { code = "INVALID_TRANSACTION_STATE", message });

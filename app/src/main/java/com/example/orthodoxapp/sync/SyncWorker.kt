@@ -33,6 +33,7 @@ class SyncWorker(
 
         val result = syncManager.syncPendingQueue()
         return when {
+            result.authRequired -> Result.failure()
             result.transientFailureCount > 0 -> Result.retry()
             result.permanentFailureCount > 0 && result.syncedCount == 0 -> Result.failure()
             else -> Result.success()

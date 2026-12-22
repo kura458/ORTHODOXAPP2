@@ -27,4 +27,13 @@ class ValidationUnitTest {
         assertTrue(ValidationUtils.isValidName("Abba Gebre"))
         assertFalse(ValidationUtils.isValidName("Ab"))
     }
+
+    @Test
+    fun moneyUtils_parseExactOrNull_handlesPrecisionAndInvalidInputs() {
+        assertEquals(java.math.BigDecimal("1250.75"), com.example.orthodoxapp.util.MoneyUtils.parseExactOrNull("1250.75"))
+        assertEquals(java.math.BigDecimal("999999999.99"), com.example.orthodoxapp.util.MoneyUtils.parseExactOrNull("999,999,999.99"))
+        assertNull(com.example.orthodoxapp.util.MoneyUtils.parseExactOrNull("10.123"))
+        assertNull(com.example.orthodoxapp.util.MoneyUtils.parseExactOrNull(""))
+        assertNull(com.example.orthodoxapp.util.MoneyUtils.parseExactOrNull("abc"))
+    }
 }

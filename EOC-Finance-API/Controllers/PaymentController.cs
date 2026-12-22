@@ -260,10 +260,10 @@ namespace EOC.Finance.API.Controllers
             User.IsInRole(Constants.AppRoles.Member) &&
             !User.IsInRole(Constants.AppRoles.Treasurer) &&
             !User.IsInRole(Constants.AppRoles.ChurchAdmin) &&
+            !User.IsInRole(Constants.AppRoles.IntermediateUnitAdmin) &&
             !User.IsInRole(Constants.AppRoles.DioceseAdmin) &&
             !User.IsInRole(Constants.AppRoles.SynodAdmin) &&
-            !User.IsInRole(Constants.AppRoles.Auditor) &&
-            !User.IsInRole(Constants.AppRoles.Approver);
+            !User.IsInRole(Constants.AppRoles.FinancialController);
 
         private async Task<bool> CanAccessPaymentAsync(long churchId, long createdBy, long? memberId, CancellationToken ct)
         {

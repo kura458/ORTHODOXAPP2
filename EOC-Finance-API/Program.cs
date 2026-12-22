@@ -74,6 +74,7 @@ builder.Services.AddScoped<ISmartAnalyticsService, SmartAnalyticsService>();
 builder.Services.AddScoped<ISyncConflictService, SyncConflictService>();
 
 builder.Services.AddScoped<IChurchScopeService, ChurchScopeService>();
+builder.Services.AddScoped<IPermissionService, PermissionService>();
 builder.Services.AddSingleton<BackgroundLogService>();
 builder.Services.AddSingleton<IBackgroundLogQueue>(sp => sp.GetRequiredService<BackgroundLogService>());
 builder.Services.AddHostedService(sp => sp.GetRequiredService<BackgroundLogService>());
@@ -183,8 +184,8 @@ builder.Services.AddAuthorization(options =>
 {
     options.AddPolicy("ChurchAdminPolicy", policy => policy.RequireRole(AppRoles.ChurchAdmin, AppRoles.SynodAdmin));
     options.AddPolicy("TreasurerPolicy", policy => policy.RequireRole(AppRoles.Treasurer, AppRoles.ChurchAdmin, AppRoles.SynodAdmin));
-    options.AddPolicy("ApproverPolicy", policy => policy.RequireRole(AppRoles.Approver, AppRoles.DioceseAdmin, AppRoles.SynodAdmin));
-    options.AddPolicy("AuditorPolicy", policy => policy.RequireRole(AppRoles.Auditor, AppRoles.ChurchAdmin, AppRoles.DioceseAdmin, AppRoles.SynodAdmin));
+    options.AddPolicy("ApproverPolicy", policy => policy.RequireRole(AppRoles.FinancialController, AppRoles.ChurchAdmin, AppRoles.IntermediateUnitAdmin, AppRoles.DioceseAdmin, AppRoles.SynodAdmin));
+    options.AddPolicy("AuditorPolicy", policy => policy.RequireRole(AppRoles.FinancialController, AppRoles.ChurchAdmin, AppRoles.IntermediateUnitAdmin, AppRoles.DioceseAdmin, AppRoles.SynodAdmin));
     options.AddPolicy("SynodCrossScopePolicy", policy => policy.RequireRole(AppRoles.SynodAdmin));
 
     // Fallback policy: Require authentication for all endpoints by default

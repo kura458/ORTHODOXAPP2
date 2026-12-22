@@ -1,3 +1,5 @@
+using EOC.Finance.API.Constants;
+using EOC.Finance.API.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 using System.Security.Claims;
@@ -8,15 +10,31 @@ namespace EOC.Finance.API.Hubs
     [Authorize]
     public class LiveDashboardHub : Hub
     {
-        // Clients connect to this Hub to receive live national financial updates.
-        
+        private readonly IChurchScopeService _scopeService;
+
+        public LiveDashboardHub(IChurchScopeService scopeService)
+        {
+            _scopeService = scopeService;
+        }
+
+        public async Task JoinChurchGroup(string churchId)
+        {
+            if (Context.User == null || !long.TryParse(churchId, out var parsedChurchId) ||
+                !await _scopeService.CanReadChurchFinancialsAsync(Context.User, parsedChurchId))
+            {
+                throw new HubException("Unauthorized to join this church real-time stream.");
+            }
+
+            await Groups.AddToGroupAsync(Context.ConnectionId, $"Church_{parsedChurchId}");
+        }
+
         public async Task JoinDioceseGroup(string dioceseId)
         {
             var userRole = Context.User?.FindFirst(ClaimTypes.Role)?.Value;
             var userDiocese = Context.User?.FindFirst("DioceseId")?.Value;
 
-            // Synod Admin can view any diocese, Diocese Admin can view their own diocese
-            if (userRole == "SYNOD_ADMIN" || (userRole == "DIOCESE_ADMIN" && userDiocese == dioceseId))
+            if (userRole == AppRoles.SynodAdmin ||
+                ((userRole is AppRoles.DioceseAdmin or AppRoles.FinancialController) && userDiocese == dioceseId))
             {
                 await Groups.AddToGroupAsync(Context.ConnectionId, $"Diocese_{dioceseId}");
             }
@@ -29,7 +47,7 @@ namespace EOC.Finance.API.Hubs
         public async Task JoinNationalGroup()
         {
             var userRole = Context.User?.FindFirst(ClaimTypes.Role)?.Value;
-            if (userRole == "SYNOD_ADMIN")
+            if (userRole == AppRoles.SynodAdmin)
             {
                 await Groups.AddToGroupAsync(Context.ConnectionId, "National_Synod");
             }
