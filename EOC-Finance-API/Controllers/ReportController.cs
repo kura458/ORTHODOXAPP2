@@ -107,6 +107,34 @@ namespace EOC.Finance.API.Controllers
             return Ok(await _reportService.GenerateChurchReportAsync(churchId, period, ct));
         }
 
+        [HttpGet("church/{churchId}/export")]
+        public async Task<IActionResult> ExportChurchSummaryCsv(long churchId, [FromQuery] string period = "ALL", CancellationToken ct = default)
+        {
+            if (_permissionService != null && !await _permissionService.HasPermissionAsync(User, AppPermissions.ViewFinancialReports, ct))
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new
+                {
+                    code = "PERMISSION_DENIED",
+                    message = "VIEW_FINANCIAL_REPORTS permission is required."
+                });
+            }
+
+            if (!await _scopeService.CanReadChurchFinancialsAsync(User, churchId, ct))
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new
+                {
+                    code = "CHURCH_SCOPE_FORBIDDEN",
+                    message = "You are not authorized to export financial reports for this church."
+                });
+            }
+
+            var report = await _reportService.GenerateChurchReportAsync(churchId, period, ct);
+            var csv = $"ChurchId,ChurchName,Period,TotalIncome,TotalExpenses,NetBalance,GeneratedAtUtc\n" +
+                      $"{report.ChurchId},\"{report.ChurchName.Replace("\"", "\"\"")}\",{report.Period},{report.TotalIncome},{report.TotalExpenses},{report.NetBalance},{report.GeneratedAt:O}\n";
+            var bytes = System.Text.Encoding.UTF8.GetBytes(csv);
+            return File(bytes, "text/csv; charset=utf-8", $"church-{churchId}-{report.Period.ToLowerInvariant()}-report.csv");
+        }
+
         [HttpGet("intermediate-unit/{unitId}/summary")]
         public async Task<IActionResult> GetIntermediateUnitSummary(long unitId, [FromQuery] string period = "ALL", CancellationToken ct = default)
         {

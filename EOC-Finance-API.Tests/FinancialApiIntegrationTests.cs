@@ -2304,6 +2304,98 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
         await Assert.ThrowsAsync<Microsoft.AspNetCore.SignalR.HubException>(() => hub.JoinChurchGroup("20"));
         await Assert.ThrowsAsync<Microsoft.AspNetCore.SignalR.HubException>(() => hub.JoinNationalGroup());
     }
+
+    [Fact]
+    public async Task BackupAndRestore_PreservesFiveLevelHierarchyAndPermissions_OnSeparateTestDb()
+    {
+        var tempBackupDir = Path.Combine(Path.GetTempPath(), $"eoc_bak_test_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempBackupDir);
+
+        try
+        {
+            var config = new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["Backup:Directory"] = tempBackupDir,
+                    ["Backup:EncryptionKey"] = "TestBackupEncryptionKey_AtLeast32CharsLong!"
+                })
+                .Build();
+
+            await using var sourceConn = new Microsoft.Data.Sqlite.SqliteConnection("DataSource=:memory:");
+            await sourceConn.OpenAsync();
+            var sourceDb = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(sourceConn).Options);
+            await sourceDb.Database.EnsureCreatedAsync();
+
+            sourceDb.Dioceses.Add(new Diocese { Id = 1, Name = "Addis Diocese" });
+            sourceDb.IntermediateUnits.Add(new IntermediateUnit { Id = 10, Name = "Bole Woreda", DioceseId = 1 });
+            sourceDb.Churches.Add(new Church { Id = 20, Name = "St. George", DioceseId = 1, IntermediateUnitId = 10 });
+            sourceDb.ChurchDepartments.Add(new ChurchDepartment { Id = 30, Name = "Sunday School", ChurchId = 20 });
+            sourceDb.Users.Add(new User { Id = 40, Name = "Controller", Email = "ctrl@t.local", PasswordHash = "h", RoleId = 5, DioceseId = 1, IntermediateUnitId = 10, ChurchId = 20, DepartmentId = 30 });
+            sourceDb.UserPermissions.Add(new UserPermission { Id = 50, UserId = 40, Permission = EOC.Finance.API.Constants.AppPermissions.AuditFinances, IsGranted = true });
+            sourceDb.IncomeRecords.Add(new Income { Id = 60, ChurchId = 20, DepartmentId = 30, Amount = 500m, Source = "Tithe", Category = "Tithe", Status = "APPROVED", CreatedBy = 40, Date = DateTime.UtcNow });
+            await sourceDb.SaveChangesAsync();
+
+            var backupService = new BackupService(sourceDb, config);
+            var fileName = await backupService.CreateBackupAsync();
+            Assert.True(await backupService.VerifyBackupIntegrityAsync(fileName));
+
+            await using var targetConn = new Microsoft.Data.Sqlite.SqliteConnection("DataSource=:memory:");
+            await targetConn.OpenAsync();
+            var targetDb = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(targetConn).Options);
+            await targetDb.Database.EnsureCreatedAsync();
+
+            var restore = await backupService.RestoreToContextAsync(fileName, targetDb);
+            Assert.True(restore.Succeeded, restore.ErrorMessage);
+            Assert.Equal(1, await targetDb.IntermediateUnits.CountAsync());
+            Assert.Equal(1, await targetDb.ChurchDepartments.CountAsync());
+            Assert.Equal(1, await targetDb.UserPermissions.CountAsync());
+            var restoredIncome = await targetDb.IncomeRecords.SingleAsync();
+            Assert.Equal(30L, restoredIncome.DepartmentId);
+        }
+        finally
+        {
+            if (Directory.Exists(tempBackupDir)) Directory.Delete(tempBackupDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task MultiDeviceSync_DistinctClientTransactionIds_DoNotCollideOrOverwrite()
+    {
+        var treasurerA = await CreateAuthenticatedClientAsync("treasurerA@test.local");
+        var devATx = $"DEV-A-{Guid.NewGuid():N}";
+        var devBTx = $"DEV-B-{Guid.NewGuid():N}";
+
+        var respA1 = await treasurerA.PostAsJsonAsync("/api/v1/financial/income", new { churchId = 10L, amount = 100m, currency = "ETB", source = "Device A", category = "Tithe", clientTransactionId = devATx });
+        var respB1 = await treasurerA.PostAsJsonAsync("/api/v1/financial/income", new { churchId = 10L, amount = 200m, currency = "ETB", source = "Device B", category = "Tithe", clientTransactionId = devBTx });
+        var respA2 = await treasurerA.PostAsJsonAsync("/api/v1/financial/income", new { churchId = 10L, amount = 100m, currency = "ETB", source = "Device A", category = "Tithe", clientTransactionId = devATx });
+
+        respA1.EnsureSuccessStatusCode();
+        respB1.EnsureSuccessStatusCode();
+        respA2.EnsureSuccessStatusCode();
+
+        var incA1 = await respA1.Content.ReadFromJsonAsync<Income>();
+        var incB1 = await respB1.Content.ReadFromJsonAsync<Income>();
+        var incA2 = await respA2.Content.ReadFromJsonAsync<Income>();
+
+        Assert.NotEqual(incA1!.Id, incB1!.Id);
+        Assert.Equal(incA1.Id, incA2!.Id);
+        Assert.Equal(200m, incB1.Amount);
+    }
+
+    [Fact]
+    public async Task ReportExport_ReturnsCsvForAuthorizedStaff_AndForbidsCrossScope()
+    {
+        var treasurerA = await CreateAuthenticatedClientAsync("treasurerA@test.local");
+
+        var okResp = await treasurerA.GetAsync("/api/v1/report/church/10/export?period=monthly");
+        Assert.Equal(HttpStatusCode.OK, okResp.StatusCode);
+        Assert.Equal("text/csv", okResp.Content.Headers.ContentType?.MediaType);
+        var csv = await okResp.Content.ReadAsStringAsync();
+        Assert.Contains("ChurchId,ChurchName,Period,TotalIncome,TotalExpenses,NetBalance,GeneratedAtUtc", csv);
+
+        var forbiddenResp = await treasurerA.GetAsync("/api/v1/report/church/20/export?period=monthly");
+        Assert.Equal(HttpStatusCode.Forbidden, forbiddenResp.StatusCode);
+    }
 }
 
 internal sealed class TestGroupManager : Microsoft.AspNetCore.SignalR.IGroupManager
