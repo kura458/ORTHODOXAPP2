@@ -27,7 +27,10 @@ sealed class ActionState {
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @Suppress("SpellCheckingInspection")
-class FinancialViewModel(private val repository: FinanceRepository) : ViewModel() {
+class FinancialViewModel(
+    private val repository: FinanceRepository,
+    private val onAuthenticated: () -> Unit = {}
+) : ViewModel() {
 
     private val _actionState = MutableStateFlow<ActionState>(ActionState.Idle)
     val actionState: StateFlow<ActionState> = _actionState
@@ -363,8 +366,12 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
         if (role != null) {
             currentRole.value = role
         }
-        val userId = SecurityManager.getStoredUserId()
+        val userId = SecurityManager.getAuthenticatedUser()?.id ?: SecurityManager.getStoredUserId()
+        val hasToken = !SecurityManager.getAuthToken().isNullOrBlank()
         if (userId != -1L) {
+            if (hasToken) {
+                onAuthenticated()
+            }
             viewModelScope.launch {
                 try {
                     repository.allUsers.first().find { it.id == userId }?.let {
@@ -425,7 +432,7 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
                 churchId = churchId,
                 customChurchName = customChurchName,
                 role = roleName.uppercase(),
-                roleId = 6L
+                roleId = com.example.orthodoxapp.utils.Constants.ROLE_MEMBER
             )
             
             try {
@@ -477,15 +484,10 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
         currentUser.value = user
         currentRole.value = user.roleId?.let { SecurityManager.getRoleFromId(it) } ?: UserRole.MEMBER
         SecurityManager.authenticate(user, token)
-        val roleString = when (user.roleId) {
-            1L -> "synod_admin"
-            2L -> "diocese_admin"
-            3L -> "church_admin"
-            4L -> "treasurer"
-            5L -> "approver"
-            6L -> "auditor"
-            else -> "member"
+        if (token.isNotBlank()) {
+            onAuthenticated()
         }
+        val roleString = user.roleId?.let { SecurityManager.getRoleFromId(it)?.name?.lowercase() } ?: "member"
         setRole(roleString)
         _loginState.value = LoginState.Success(roleString)
     }
@@ -656,6 +658,11 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
         originalAmount: java.math.BigDecimal? = null,
         originalCurrency: String? = "ETB"
     ) {
+        val actorUserId = currentUser.value?.id
+        if (actorUserId == null) {
+            _actionState.value = ActionState.Error("Authenticated session required to record income.")
+            return
+        }
         val ref = referenceNumber ?: "INC-${System.currentTimeMillis().toString().takeLast(8)}"
         viewModelScope.launch { 
             val targetAccountId = if (accountId == 1L) {
@@ -668,7 +675,7 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
                 churchId, 
                 category ?: "Other", 
                 "PENDING", 
-                currentUser.value?.id ?: 1L, 
+                actorUserId, 
                 description, 
                 paymentMethod, 
                 ref,
@@ -679,12 +686,17 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
     }
 
     fun addExpense(amount: java.math.BigDecimal, recipient: String, accountId: Long, churchId: Long, category: String? = "Other", description: String? = null, paymentMethod: String? = "Cash", referenceNumber: String? = null) {
+        val actorUserId = currentUser.value?.id
+        if (actorUserId == null) {
+            _actionState.value = ActionState.Error("Authenticated session required to record expenses.")
+            return
+        }
         val ref = referenceNumber ?: "EXP-${System.currentTimeMillis().toString().takeLast(8)}"
         viewModelScope.launch { 
             val targetAccountId = if (accountId == 1L) {
                 repository.getAccountsByChurch(churchId).first().firstOrNull()?.id ?: 1L
             } else accountId
-            repository.addExpense(amount, recipient, targetAccountId, churchId, category ?: "Other", "PENDING", currentUser.value?.id ?: 1L, description, paymentMethod, ref) 
+            repository.addExpense(amount, recipient, targetAccountId, churchId, category ?: "Other", "PENDING", actorUserId, description, paymentMethod, ref) 
         }
     }
 

@@ -49,7 +49,7 @@ fun AdminDashboardScreen(
     val formatCurrency = { amount: Double -> "ETB ${String.format(java.util.Locale.getDefault(), "%,.2f", amount)}" }
 
     val users by viewModel.users.collectAsState(initial = emptyList())
-    val membersCount = users.filter { it.roleId == 6L }.size
+    val membersCount = users.filter { it.roleId == com.example.orthodoxapp.utils.Constants.ROLE_MEMBER }.size
     val pendingRecords = incomes.filter { it.status == "PENDING" }
 
     Scaffold(

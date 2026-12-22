@@ -206,7 +206,7 @@ fun NavGraph(
         composable(Screen.Language.route) { LanguageScreen(viewModel, onBack = { navController.popBackStack() }) }
         composable(Screen.Profile.route) { ProfileScreen(viewModel, onBack = { navController.popBackStack() }) }
         composable(Screen.Hierarchy.route) { 
-            ProtectedRoute(navController, viewModel, listOf(UserRole.SYNOD_ADMIN, UserRole.DIOCESE_ADMIN)) {
+            ProtectedRoute(navController, viewModel, allowedRolesForHierarchyRoute()) {
                 HierarchyTreeViewScreen(viewModel, onBack = { navController.popBackStack() }, onNavigate = { navController.navigate(it) })
             }
         }
@@ -276,11 +276,14 @@ fun NavGraph(
     }
 }
 
-private fun getDashboardRouteForRoleString(role: String): String = when (role.lowercase()) {
+internal fun allowedRolesForHierarchyRoute(): List<UserRole> =
+    listOf(UserRole.SYNOD_ADMIN, UserRole.DIOCESE_ADMIN, UserRole.INTERMEDIATE_UNIT_ADMIN)
+
+internal fun getDashboardRouteForRoleString(role: String): String = when (role.lowercase()) {
     "synod_admin" -> Screen.SynodDashboard.route
-    "diocese_admin" -> "diocese_dashboard"
+    "diocese_admin" -> Screen.DioceseDashboard.baseRoute
+    "intermediate_unit_admin" -> Screen.Hierarchy.route
     "church_admin", "treasurer" -> Screen.ChurchDashboard.route
-    "approver" -> Screen.Approvals.route
-    "auditor" -> Screen.AuditLogs.route
+    "financial_controller" -> Screen.Approvals.route
     else -> Screen.Dashboard.route
 }

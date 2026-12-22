@@ -64,13 +64,12 @@ public class AuthController : ControllerBase
     {
         var scope = _scopeService.GetUserScope(User);
         if (scope == null) return Unauthorized();
-        if (!await _permissionService.HasPermissionAsync(User, AppPermissions.ManageUsers, ct))
-            return StatusCode(StatusCodes.Status403Forbidden, new { code = "PERMISSION_DENIED", message = "MANAGE_USERS permission is required." });
-        if (!AppPermissions.IsKnownPermission(dto.Permission))
-            return BadRequest(new { code = "INVALID_PERMISSION", message = $"Unknown permission '{dto.Permission}'." });
 
-        var ok = await _permissionService.GrantPermissionAsync(userId, dto.Permission, scope.UserId, ct);
-        return ok ? Ok(new { userId, permission = dto.Permission, granted = true }) : NotFound(new { message = "User not found." });
+        var result = await _permissionService.SetUserPermissionAsync(User, scope, userId, dto.Permission, isGranted: true, ct);
+        if (!result.Succeeded)
+            return StatusCode(result.StatusCode, new { code = result.ErrorCode, message = result.ErrorMessage });
+
+        return Ok(new { userId, permission = dto.Permission, granted = true });
     }
 
     [Authorize(Roles = $"{AppRoles.SynodAdmin},{AppRoles.DioceseAdmin},{AppRoles.IntermediateUnitAdmin},{AppRoles.ChurchAdmin}")]
@@ -79,13 +78,12 @@ public class AuthController : ControllerBase
     {
         var scope = _scopeService.GetUserScope(User);
         if (scope == null) return Unauthorized();
-        if (!await _permissionService.HasPermissionAsync(User, AppPermissions.ManageUsers, ct))
-            return StatusCode(StatusCodes.Status403Forbidden, new { code = "PERMISSION_DENIED", message = "MANAGE_USERS permission is required." });
-        if (!AppPermissions.IsKnownPermission(dto.Permission))
-            return BadRequest(new { code = "INVALID_PERMISSION", message = $"Unknown permission '{dto.Permission}'." });
 
-        var ok = await _permissionService.RevokePermissionAsync(userId, dto.Permission, scope.UserId, ct);
-        return ok ? Ok(new { userId, permission = dto.Permission, granted = false }) : NotFound(new { message = "User not found." });
+        var result = await _permissionService.SetUserPermissionAsync(User, scope, userId, dto.Permission, isGranted: false, ct);
+        if (!result.Succeeded)
+            return StatusCode(result.StatusCode, new { code = result.ErrorCode, message = result.ErrorMessage });
+
+        return Ok(new { userId, permission = dto.Permission, granted = false });
     }
 
     [AllowAnonymous]

@@ -97,13 +97,19 @@ class FinanceRepository(
 
     suspend fun initiateGatewayPayment(
         request: com.example.orthodoxapp.data.network.GatewayPaymentInitiateRequest
+    ): Result<com.example.orthodoxapp.data.network.GatewayPaymentInitiateResponse> =
+        initiateGatewayPaymentWithRunner(request) { block -> db.withTransaction { block() } }
+
+    internal suspend fun initiateGatewayPaymentWithRunner(
+        request: com.example.orthodoxapp.data.network.GatewayPaymentInitiateRequest,
+        runInTx: suspend (suspend () -> Unit) -> Unit
     ): Result<com.example.orthodoxapp.data.network.GatewayPaymentInitiateResponse> {
         val persistedClientTxId = request.clientTransactionId?.takeIf { it.isNotBlank() }
             ?: java.util.UUID.randomUUID().toString()
         val requestWithId = request.copy(clientTransactionId = persistedClientTxId)
 
         var localPaymentId = 0L
-        db.withTransaction {
+        runInTx {
             localPaymentId = dao.insertPayment(
                 Payment(
                     paymentType = requestWithId.paymentType,
@@ -128,12 +134,7 @@ class FinanceRepository(
             val body = response.body()
             if (response.isSuccessful && body != null) {
                 dao.updatePaymentSyncState(localPaymentId, body.status, body.receiptNumber, isSynced = true)
-                syncDao.getNextInQueue()?.let { item ->
-                    if (item.entityType == "PAYMENT" && item.entityId == localPaymentId) {
-                        syncDao.markAsSynced(item.id)
-                        syncDao.removeFromQueue(item)
-                    }
-                }
+                syncDao.removeByEntity("PAYMENT", localPaymentId)
                 Result.success(body)
             } else {
                 if (response.code() in 400..499 && response.code() != 408 && response.code() != 429) {
@@ -376,7 +377,8 @@ class FinanceRepository(
         paymentMethod: String? = "Cash",
         referenceNumber: String? = null,
         originalAmount: java.math.BigDecimal? = null,
-        originalCurrency: String? = "ETB"
+        originalCurrency: String? = "ETB",
+        departmentId: Long? = null
     ) {
         // 1. Atomic local insert + durable sync queue entry (never marked APPROVED locally)
         var insertedId = 0L
@@ -388,6 +390,7 @@ class FinanceRepository(
                     source = source,
                     accountId = accountId,
                     churchId = churchId,
+                    departmentId = departmentId,
                     category = category ?: "Other",
                     status = "LOCAL_DRAFT",
                     createdBy = userId,
@@ -438,7 +441,8 @@ class FinanceRepository(
         userId: Long = 1L,
         description: String? = null,
         paymentMethod: String? = "Cash",
-        referenceNumber: String? = null
+        referenceNumber: String? = null,
+        departmentId: Long? = null
     ) {
         // 1. Atomic local insert + durable sync queue entry (never marked APPROVED locally)
         db.withTransaction {
@@ -449,6 +453,7 @@ class FinanceRepository(
                     recipient = recipient,
                     accountId = accountId,
                     churchId = churchId,
+                    departmentId = departmentId,
                     category = category,
                     status = "LOCAL_DRAFT",
                     requestedBy = userId,

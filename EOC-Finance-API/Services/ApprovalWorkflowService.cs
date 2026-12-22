@@ -172,7 +172,7 @@ public sealed class ApprovalWorkflowService : IApprovalWorkflowService
             return Fail<T>(403, "ROLE_FORBIDDEN", $"Your role is not authorized to approve {entityLabel}.");
         if (!await _scopeService.CanAccessChurchAsync(actor, churchId, ct))
             return Fail<T>(403, "CHURCH_SCOPE_FORBIDDEN", $"You are not authorized to approve {entityLabel} for this church.");
-        if (createdBy == scope.UserId && scope.Role != AppRoles.SynodAdmin)
+        if (createdBy == scope.UserId)
             return Fail<T>(403, "SELF_APPROVAL_NOT_ALLOWED", "Separation of duties violation: Creator cannot approve their own transaction.");
         if (_permissionService != null && !await _permissionService.HasPermissionAsync(actor, AppPermissions.ApproveTransactions, ct))
             return Fail<T>(403, "PERMISSION_DENIED", "APPROVE_TRANSACTIONS permission is required.");

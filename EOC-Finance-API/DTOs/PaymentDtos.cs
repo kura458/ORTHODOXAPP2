@@ -9,6 +9,7 @@ namespace EOC.Finance.API.DTOs
         public long? MemberId { get; set; }
         public string PaymentMethod { get; set; } = string.Empty; 
         public string? ReferenceNumber { get; set; }
+        public string? ClientTransactionId { get; set; }
         public string Status { get; set; } = "Completed";
     }
 

@@ -163,22 +163,32 @@ fun GlobalPaymentScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                     color = SurfaceWhite
                 ) {
                     Column(modifier = Modifier.padding(24.dp)) {
-                        val enteredAmount = amountInput.toDoubleOrNull() ?: 0.0
+                        val parsedAmount = com.example.orthodoxapp.util.MoneyUtils.parseExactOrNull(amountInput)
+                        val displayAmount = parsedAmount?.takeIf { it > java.math.BigDecimal.ZERO } ?: java.math.BigDecimal.ZERO
                         
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Column {
                                 Text("Total Amount", fontSize = 12.sp, color = TextSecondary)
-                                Text("${selectedCurrency.code} ${String.format("%,.2f", enteredAmount)}", fontSize = 20.sp, fontWeight = FontWeight.Black, color = OrthodoxBlue)
+                                Text(
+                                    com.example.orthodoxapp.util.MoneyUtils.formatBigDecimal(displayAmount, selectedCurrency.code),
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.Black,
+                                    color = OrthodoxBlue
+                                )
                             }
                             
                             Button(
                                 onClick = {
                                     val assignedChurchId = viewModel.currentUser.value?.churchId
-                                    if (assignedChurchId != null) {
+                                    if (parsedAmount == null || parsedAmount <= java.math.BigDecimal.ZERO) {
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar("Please enter a valid positive amount (up to 2 decimal places).")
+                                        }
+                                    } else if (assignedChurchId != null) {
                                         val finalRef = if (userRefInput.isNotBlank()) userRefInput else generatedRef
                                         viewModel.initiateGatewayPayment(
                                             paymentType = if (selectedDonationType.contains("Tithe")) "Tithe" else "Offering",
-                                            originalAmount = java.math.BigDecimal.valueOf(enteredAmount),
+                                            originalAmount = parsedAmount,
                                             currencyCode = selectedCurrency.code,
                                             churchId = assignedChurchId,
                                             paymentMethod = selectedMethod.name,
@@ -195,7 +205,7 @@ fun GlobalPaymentScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                                         else -> OrthodoxBlue
                                     }
                                 ),
-                                enabled = enteredAmount > 0 && userRefInput.isNotBlank()
+                                enabled = parsedAmount != null && parsedAmount > java.math.BigDecimal.ZERO && userRefInput.isNotBlank()
                             ) {
                                 Text("Proceed to Gateway", fontWeight = FontWeight.Bold)
                             }

@@ -319,19 +319,46 @@ namespace EOC.Finance.API.Services
             }
             else if (actorScope.Role == AppRoles.DioceseAdmin)
             {
-                if (!actorScope.DioceseId.HasValue || !dto.ChurchId.HasValue)
-                {
-                    return new AccountCreationResult(false, 400, "CHURCH_REQUIRED",
-                        "Target ChurchId is required.", null);
-                }
-                var inDiocese = await _context.Churches.AnyAsync(
-                    c => c.Id == dto.ChurchId.Value && c.DioceseId == actorScope.DioceseId.Value, ct);
-                if (!inDiocese)
+                if (!actorScope.DioceseId.HasValue)
                 {
                     return new AccountCreationResult(false, 403, "DIOCESE_SCOPE_FORBIDDEN",
-                        "Target church is outside your assigned diocese.", null);
+                        "Diocese scope is required.", null);
                 }
-                effectiveDioceseId = actorScope.DioceseId.Value;
+
+                if (targetRole == AppRoles.IntermediateUnitAdmin)
+                {
+                    if (!dto.IntermediateUnitId.HasValue)
+                    {
+                        return new AccountCreationResult(false, 400, "INTERMEDIATE_UNIT_REQUIRED",
+                            "Target IntermediateUnitId is required for INTERMEDIATE_UNIT_ADMIN.", null);
+                    }
+                    var unitInDiocese = await _context.IntermediateUnits.AnyAsync(
+                        u => u.Id == dto.IntermediateUnitId.Value && u.DioceseId == actorScope.DioceseId.Value, ct);
+                    if (!unitInDiocese)
+                    {
+                        return new AccountCreationResult(false, 403, "DIOCESE_SCOPE_FORBIDDEN",
+                            "Target intermediate unit is outside your assigned diocese.", null);
+                    }
+                    effectiveIntermediateUnitId = dto.IntermediateUnitId.Value;
+                    effectiveChurchId = null;
+                    effectiveDioceseId = actorScope.DioceseId.Value;
+                }
+                else
+                {
+                    if (!dto.ChurchId.HasValue)
+                    {
+                        return new AccountCreationResult(false, 400, "CHURCH_REQUIRED",
+                            "Target ChurchId is required.", null);
+                    }
+                    var inDiocese = await _context.Churches.AnyAsync(
+                        c => c.Id == dto.ChurchId.Value && c.DioceseId == actorScope.DioceseId.Value, ct);
+                    if (!inDiocese)
+                    {
+                        return new AccountCreationResult(false, 403, "DIOCESE_SCOPE_FORBIDDEN",
+                            "Target church is outside your assigned diocese.", null);
+                    }
+                    effectiveDioceseId = actorScope.DioceseId.Value;
+                }
             }
 
             if (dto.DepartmentId.HasValue)

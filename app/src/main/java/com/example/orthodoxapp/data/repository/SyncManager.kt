@@ -17,17 +17,20 @@ sealed class SyncItemOutcome {
     object Synced : SyncItemOutcome()
     data class TransientFailure(val reason: String) : SyncItemOutcome()
     data class PermanentFailure(val reason: String) : SyncItemOutcome()
+    data class AuthRequired(val reason: String) : SyncItemOutcome()
 }
 
 data class SyncBatchResult(
     val syncedCount: Int,
     val transientFailureCount: Int,
-    val permanentFailureCount: Int
+    val permanentFailureCount: Int,
+    val authRequired: Boolean = false
 ) {
     val hasFailures: Boolean
-        get() = transientFailureCount > 0 || permanentFailureCount > 0
+        get() = transientFailureCount > 0 || permanentFailureCount > 0 || authRequired
 
     fun summaryMessage(): String = when {
+        authRequired -> "Session expired. Please sign in to resume synchronization."
         syncedCount == 0 && !hasFailures -> "All local records are up to date."
         !hasFailures -> "Synced $syncedCount record(s) to server."
         else -> "Synced $syncedCount; $transientFailureCount pending retry, $permanentFailureCount failed."
@@ -52,6 +55,7 @@ class SyncManager(
         var synced = 0
         var transientFailures = 0
         var permanentFailures = 0
+        var authRequired = false
         val attemptedIds = mutableSetOf<Long>()
 
         while (true) {
@@ -68,6 +72,11 @@ class SyncManager(
                     // Stop batch on transient connectivity/server outage; WorkManager will retry with backoff
                     break
                 }
+                is SyncItemOutcome.AuthRequired -> {
+                    authRequired = true
+                    // Pause sync without marking permanent failure until the user re-authenticates
+                    break
+                }
                 is SyncItemOutcome.PermanentFailure -> permanentFailures++
             }
         }
@@ -75,7 +84,8 @@ class SyncManager(
         SyncBatchResult(
             syncedCount = synced,
             transientFailureCount = transientFailures,
-            permanentFailureCount = permanentFailures
+            permanentFailureCount = permanentFailures,
+            authRequired = authRequired
         )
     }
 
@@ -94,6 +104,7 @@ class SyncManager(
                     syncDao.removeFromQueue(item)
                 }
                 is SyncItemOutcome.TransientFailure -> recordFailure(item, outcome.reason, isPermanent = false)
+                is SyncItemOutcome.AuthRequired -> recordFailure(item, outcome.reason, isPermanent = false)
                 is SyncItemOutcome.PermanentFailure -> recordFailure(item, outcome.reason, isPermanent = true)
             }
 
@@ -123,6 +134,7 @@ class SyncManager(
 
         val request = CreateIncomeRequestDto(
             churchId = income.churchId,
+            departmentId = income.departmentId,
             amount = income.amount,
             currency = income.originalCurrency ?: "ETB",
             originalAmount = income.originalAmount,
@@ -153,6 +165,7 @@ class SyncManager(
 
         val request = CreateExpenseRequestDto(
             churchId = expense.churchId,
+            departmentId = expense.departmentId,
             amount = expense.amount,
             currency = "ETB",
             recipient = expense.recipient?.takeIf { it.isNotBlank() } ?: "Parish Expense",
@@ -205,6 +218,8 @@ class SyncManager(
     private fun classifyHttpResponse(isSuccessful: Boolean, code: Int, message: String): SyncItemOutcome {
         if (isSuccessful) return SyncItemOutcome.Synced
         return when {
+            code == 401 -> SyncItemOutcome.AuthRequired("Session expired (HTTP 401). Sign in to resume sync.")
+            code == 403 -> SyncItemOutcome.PermanentFailure("Forbidden HTTP 403: $message")
             code == 409 -> SyncItemOutcome.PermanentFailure("Conflict HTTP 409: $message")
             code in 500..599 || code == 408 || code == 429 ->
                 SyncItemOutcome.TransientFailure("Server error HTTP $code: $message")
@@ -215,7 +230,8 @@ class SyncManager(
     private suspend fun recordFailure(item: SyncQueue, error: String, isPermanent: Boolean = false) {
         val updated = item.copy(
             retryCount = item.retryCount + 1,
-            lastError = error
+            lastError = error,
+            isSynced = if (isPermanent) 2 else 0
         )
         syncDao.updateQueueItem(updated)
         if (isPermanent) {

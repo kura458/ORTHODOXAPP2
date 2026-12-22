@@ -42,6 +42,9 @@ namespace EOC.Finance.API.Controllers
         [HttpGet("verify/{fileName}")]
         public async Task<IActionResult> VerifyBackup(string fileName, CancellationToken ct = default)
         {
+            if (_permissionService != null && !await _permissionService.HasPermissionAsync(User, AppPermissions.ManageOrganization, ct))
+                return StatusCode(StatusCodes.Status403Forbidden, new { code = "PERMISSION_DENIED", message = "MANAGE_ORGANIZATION permission is required." });
+
             var valid = await _backupService.VerifyBackupIntegrityAsync(fileName, ct);
             if (!valid)
             {
@@ -53,6 +56,9 @@ namespace EOC.Finance.API.Controllers
         [HttpPost("restore/{fileName}")]
         public async Task<IActionResult> Restore(string fileName, CancellationToken ct = default)
         {
+            if (_permissionService != null && !await _permissionService.HasPermissionAsync(User, AppPermissions.ManageOrganization, ct))
+                return StatusCode(StatusCodes.Status403Forbidden, new { code = "PERMISSION_DENIED", message = "MANAGE_ORGANIZATION permission is required." });
+
             var result = await _backupService.RestoreBackupAsync(fileName, ct);
             if (result.Succeeded)
             {

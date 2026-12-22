@@ -162,11 +162,6 @@ public sealed class ChurchScopeService : IChurchScopeService
             return false;
         }
 
-        if (scope.DepartmentId.HasValue)
-        {
-            return scope.DepartmentId.Value == targetDepartmentId;
-        }
-
         var departmentChurchId = await _context.ChurchDepartments
             .AsNoTracking()
             .Where(d => d.Id == targetDepartmentId)
@@ -176,6 +171,12 @@ public sealed class ChurchScopeService : IChurchScopeService
         if (!departmentChurchId.HasValue)
         {
             return false;
+        }
+
+        if (scope.DepartmentId.HasValue)
+        {
+            return scope.DepartmentId.Value == targetDepartmentId &&
+                   (!scope.ChurchId.HasValue || departmentChurchId.Value == scope.ChurchId.Value);
         }
 
         return await CanAccessChurchAsync(user, departmentChurchId.Value, ct);

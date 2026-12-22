@@ -6,12 +6,15 @@ using Microsoft.EntityFrameworkCore;
 
 namespace EOC.Finance.API.Services;
 
+public sealed record PermissionOperationResult(bool Succeeded, int StatusCode, string? ErrorCode, string? ErrorMessage);
+
 public interface IPermissionService
 {
     Task<IReadOnlySet<string>> GetEffectivePermissionsAsync(long userId, string role, CancellationToken ct = default);
     Task<bool> HasPermissionAsync(ClaimsPrincipal user, string permission, CancellationToken ct = default);
     Task<bool> GrantPermissionAsync(long targetUserId, string permission, long actorUserId, CancellationToken ct = default);
     Task<bool> RevokePermissionAsync(long targetUserId, string permission, long actorUserId, CancellationToken ct = default);
+    Task<PermissionOperationResult> SetUserPermissionAsync(ClaimsPrincipal actor, UserScope actorScope, long targetUserId, string permission, bool isGranted, CancellationToken ct = default);
 }
 
 /// <summary>
@@ -99,6 +102,94 @@ public sealed class PermissionService : IPermissionService
     public async Task<bool> RevokePermissionAsync(long targetUserId, string permission, long actorUserId, CancellationToken ct = default)
     {
         return await UpsertOverrideAsync(targetUserId, permission, isGranted: false, actorUserId, "PERMISSION_REVOKED", ct);
+    }
+
+    public async Task<PermissionOperationResult> SetUserPermissionAsync(
+        ClaimsPrincipal actor,
+        UserScope actorScope,
+        long targetUserId,
+        string permission,
+        bool isGranted,
+        CancellationToken ct = default)
+    {
+        if (!await HasPermissionAsync(actor, AppPermissions.ManageUsers, ct))
+        {
+            return new PermissionOperationResult(false, 403, "PERMISSION_DENIED", "MANAGE_USERS permission is required.");
+        }
+
+        if (!AppPermissions.IsKnownPermission(permission))
+        {
+            return new PermissionOperationResult(false, 400, "INVALID_PERMISSION", $"Unknown permission '{permission}'.");
+        }
+
+        var target = await _context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == targetUserId, ct);
+        if (target == null)
+        {
+            return new PermissionOperationResult(false, 404, "USER_NOT_FOUND", "User not found.");
+        }
+
+        if (actorScope.Role != AppRoles.SynodAdmin)
+        {
+            var targetRole = AppRoles.FromRoleId(target.RoleId);
+            var roleAllowed = actorScope.Role switch
+            {
+                AppRoles.DioceseAdmin => targetRole is AppRoles.IntermediateUnitAdmin or AppRoles.ChurchAdmin or AppRoles.Treasurer or AppRoles.FinancialController or AppRoles.Member,
+                AppRoles.IntermediateUnitAdmin => targetRole is AppRoles.ChurchAdmin or AppRoles.Treasurer or AppRoles.FinancialController or AppRoles.Member,
+                AppRoles.ChurchAdmin => targetRole is AppRoles.Treasurer or AppRoles.FinancialController or AppRoles.Member,
+                _ => false
+            };
+
+            if (!roleAllowed)
+            {
+                return new PermissionOperationResult(false, 403, "ROLE_HIERARCHY_FORBIDDEN",
+                    $"Role {actorScope.Role} cannot modify permissions for {targetRole ?? "unknown role"}.");
+            }
+
+            var inScope = actorScope.Role switch
+            {
+                AppRoles.ChurchAdmin => actorScope.ChurchId.HasValue && target.ChurchId == actorScope.ChurchId.Value,
+                AppRoles.IntermediateUnitAdmin => actorScope.IntermediateUnitId.HasValue &&
+                    (target.IntermediateUnitId == actorScope.IntermediateUnitId.Value ||
+                     (target.ChurchId.HasValue && await _context.Churches.AsNoTracking().AnyAsync(
+                         c => c.Id == target.ChurchId.Value && c.IntermediateUnitId == actorScope.IntermediateUnitId.Value, ct))),
+                AppRoles.DioceseAdmin => actorScope.DioceseId.HasValue &&
+                    (target.DioceseId == actorScope.DioceseId.Value ||
+                     (target.ChurchId.HasValue && await _context.Churches.AsNoTracking().AnyAsync(
+                         c => c.Id == target.ChurchId.Value && c.DioceseId == actorScope.DioceseId.Value, ct))),
+                _ => false
+            };
+
+            if (!inScope)
+            {
+                return new PermissionOperationResult(false, 403, "ORG_SCOPE_FORBIDDEN",
+                    "Target user is outside your assigned organizational scope.");
+            }
+
+            if (permission == AppPermissions.ManageOrganization)
+            {
+                return new PermissionOperationResult(false, 403, "PRIVILEGE_ESCALATION_FORBIDDEN",
+                    "Only SYNOD_ADMIN can grant or revoke MANAGE_ORGANIZATION.");
+            }
+
+            var actorPermissions = await GetEffectivePermissionsAsync(actorScope.UserId, actorScope.Role, ct);
+            if (!actorPermissions.Contains(permission))
+            {
+                return new PermissionOperationResult(false, 403, "PRIVILEGE_ESCALATION_FORBIDDEN",
+                    $"You cannot grant or revoke '{permission}' because you do not hold that permission.");
+            }
+        }
+
+        var ok = await UpsertOverrideAsync(
+            targetUserId,
+            permission,
+            isGranted,
+            actorScope.UserId,
+            isGranted ? "PERMISSION_GRANTED" : "PERMISSION_REVOKED",
+            ct);
+
+        return ok
+            ? new PermissionOperationResult(true, 200, null, null)
+            : new PermissionOperationResult(false, 404, "USER_NOT_FOUND", "User not found.");
     }
 
     private async Task<bool> UpsertOverrideAsync(
