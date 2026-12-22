@@ -101,7 +101,9 @@ fun ChureScreen(viewModel: FinancialViewModel, onBack: () -> Unit = {}, onNaviga
         AddChureGroupDialog(
             onDismiss = { showAddDialog = false },
             onConfirm = { name, amount, frequency ->
-                viewModel.createChureGroup(name, amount, frequency, currentUser?.churchId ?: 1L)
+                currentUser?.churchId?.let { assignedChurchId ->
+                    viewModel.createChureGroup(name, amount, frequency, assignedChurchId)
+                }
                 showAddDialog = false
             }
         )

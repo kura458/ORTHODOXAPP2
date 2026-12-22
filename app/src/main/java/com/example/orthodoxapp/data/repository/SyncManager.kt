@@ -118,6 +118,9 @@ class SyncManager(
         val income = financeDao.getIncomeById(id)
             ?: return SyncItemOutcome.PermanentFailure("Local income record #$id not found")
 
+        val stableClientTxId = income.clientTransactionId?.takeIf { it.isNotBlank() }
+            ?: "INC-${income.churchId}-${income.id}-${income.date}"
+
         val request = CreateIncomeRequestDto(
             churchId = income.churchId,
             amount = income.amount,
@@ -130,7 +133,7 @@ class SyncManager(
             description = income.description,
             paymentMethod = income.paymentMethod,
             referenceNumber = income.referenceNumber,
-            clientTransactionId = "INC-${income.id}"
+            clientTransactionId = stableClientTxId
         )
 
         val response = api.recordIncome(request)
@@ -145,6 +148,9 @@ class SyncManager(
         val expense = financeDao.getExpenseById(id)
             ?: return SyncItemOutcome.PermanentFailure("Local expense record #$id not found")
 
+        val stableClientTxId = expense.clientTransactionId?.takeIf { it.isNotBlank() }
+            ?: "EXP-${expense.churchId}-${expense.id}-${expense.date}"
+
         val request = CreateExpenseRequestDto(
             churchId = expense.churchId,
             amount = expense.amount,
@@ -155,7 +161,7 @@ class SyncManager(
             description = expense.description,
             paymentMethod = expense.paymentMethod,
             referenceNumber = expense.referenceNumber,
-            clientTransactionId = "EXP-${expense.id}"
+            clientTransactionId = stableClientTxId
         )
 
         val response = api.recordExpense(request)
@@ -182,7 +188,8 @@ class SyncManager(
             memberId = memberId,
             paymentMethod = payment.paymentMethod.ifBlank { "Offline" },
             referenceNumber = payment.referenceNumber,
-            clientTransactionId = payment.clientTransactionId ?: "PAY-${payment.id}"
+            clientTransactionId = payment.clientTransactionId?.takeIf { it.isNotBlank() }
+                ?: "PAY-${payment.churchId}-${payment.id}-${payment.receiptNumber}"
         )
 
         val response = api.initiateGatewayPayment(request)

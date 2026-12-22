@@ -246,14 +246,16 @@ fun RecordExpenseScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                     if (amount.isEmpty() || description.isEmpty()) {
                         Toast.makeText(context, "Please fill all fields", Toast.LENGTH_SHORT).show()
                     } else {
-                        val amt = amount.toDoubleOrNull() ?: 0.0
-                        if (amt <= 0) {
+                        val exactAmount = com.example.orthodoxapp.util.MoneyUtils.parseExactOrNull(amount)
+                        val assignedChurchId = currentUser?.churchId
+                        if (exactAmount == null || exactAmount <= java.math.BigDecimal.ZERO) {
                             Toast.makeText(context, "Invalid amount", Toast.LENGTH_SHORT).show()
+                        } else if (assignedChurchId == null) {
+                            Toast.makeText(context, "No assigned church found for your account", Toast.LENGTH_SHORT).show()
                         } else {
                             isSubmitting = true
-                            val churchId = currentUser?.churchId ?: 1L
                             val finalRecipient = if (recipient.isNotEmpty()) recipient else description
-                            viewModel.addExpense(amt, finalRecipient, 1L, churchId, selectedCategory, description, paymentMethod = "Cash", referenceNumber = generatedRef)
+                            viewModel.addExpense(exactAmount.toDouble(), finalRecipient, 1L, assignedChurchId, selectedCategory, description, paymentMethod = "Cash", referenceNumber = generatedRef)
                             Toast.makeText(context, "Expense submitted for approval! Ref: $generatedRef", Toast.LENGTH_LONG).show()
                             onBack()
                         }

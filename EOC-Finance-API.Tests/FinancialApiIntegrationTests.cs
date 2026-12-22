@@ -295,7 +295,13 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
         var created = await createResp.Content.ReadFromJsonAsync<Income>();
 
         // Self-approval by adminA on their own record -> 403
+        var synod = await CreateAuthenticatedClientAsync("synod@test.local");
+        var grantResp = await synod.PostAsJsonAsync("/api/v1/auth/users/3/permissions/grant",
+            new { permission = EOC.Finance.API.Constants.AppPermissions.RecordIncome });
+        grantResp.EnsureSuccessStatusCode();
+
         var selfCreate = await adminA.PostAsJsonAsync("/api/financial/income", new { churchId = 10, amount = 300m, currency = "ETB", source = "Cash", category = "Tithe" });
+        selfCreate.EnsureSuccessStatusCode();
         var selfCreated = await selfCreate.Content.ReadFromJsonAsync<Income>();
         var selfApprove = await adminA.PostAsync($"/api/financial/income/{selfCreated!.Id}/approve", null);
         Assert.Equal(HttpStatusCode.Forbidden, selfApprove.StatusCode);

@@ -322,8 +322,10 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
         viewModelScope.launch {
             _actionState.value = ActionState.Loading
             try {
-                val churchId = currentUser.value?.churchId ?: 1L
-                val issuerId = currentUser.value?.id ?: 1L
+                val churchId = currentUser.value?.churchId
+                    ?: throw IllegalStateException("Assigned churchId is required to issue a certificate.")
+                val issuerId = currentUser.value?.id
+                    ?: throw IllegalStateException("Authenticated user ID is required to issue a certificate.")
                 repository.addCertificate(userId, churchId, title, awardType, description, issuerId)
                 _actionState.value = ActionState.Success
             } catch (e: Exception) {

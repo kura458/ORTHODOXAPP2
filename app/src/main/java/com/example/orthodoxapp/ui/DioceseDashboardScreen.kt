@@ -149,7 +149,12 @@ fun DioceseDashboardScreen(
         },
         floatingActionButton = {
             FloatingActionButton(
-                onClick = { onNavigate(Screen.AddOrganization.createRoute("Church", user?.dioceseId ?: 1L)) },
+                onClick = {
+                    val assignedDioceseId = user?.dioceseId
+                    if (assignedDioceseId != null) {
+                        onNavigate(Screen.AddOrganization.createRoute("Church", assignedDioceseId))
+                    }
+                },
                 containerColor = OrthodoxGold,
                 contentColor = Color.Black,
                 shape = CircleShape

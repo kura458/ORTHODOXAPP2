@@ -419,33 +419,36 @@ fun RecordIncomeScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                     if (amount.isEmpty() || source.isEmpty() || referenceNumber.isEmpty()) {
                         Toast.makeText(context, "Please fill all fields including Reference", Toast.LENGTH_SHORT).show()
                     } else {
-                        val amtRaw = amount.toDoubleOrNull() ?: 0.0
-                        if (amtRaw <= 0) {
+                        val exactAmount = com.example.orthodoxapp.util.MoneyUtils.parseExactOrNull(amount)
+                        val currentUser = viewModel.currentUser.value
+                        val assignedChurchId = currentUser?.churchId
+                        if (exactAmount == null || exactAmount <= java.math.BigDecimal.ZERO) {
                             Toast.makeText(context, "Invalid amount", Toast.LENGTH_SHORT).show()
+                        } else if (assignedChurchId == null) {
+                            Toast.makeText(context, "No assigned church found for your account", Toast.LENGTH_SHORT).show()
                         } else {
-                            val finalAmount = if (selectedCurrency.code == "ETB") amtRaw else amtRaw * selectedCurrency.rateToEtb
+                            val rate = java.math.BigDecimal.valueOf(selectedCurrency.rateToEtb)
+                            val finalAmount = if (selectedCurrency.code == "ETB") exactAmount else com.example.orthodoxapp.util.MoneyUtils.convertExact(exactAmount, rate)
                             val finalMethod = when (paymentMethod) {
                                 "Bank Transfer" -> if (selectedBank.isNotEmpty()) "Bank ($selectedBank)" else "Bank Transfer"
                                 "Mobile Banking" -> if (selectedMobilePlatform.isNotEmpty()) "Mobile ($selectedMobilePlatform)" else "Mobile Banking"
                                 else -> paymentMethod
                             }
-                            val currentUser = viewModel.currentUser.value
-                            val churchId = currentUser?.churchId ?: 1L
                             
                             val finalDescription = if (selectedCurrency.code != "ETB") {
-                                "$description (Original: $amtRaw ${selectedCurrency.code})"
+                                "$description (Original: ${exactAmount.toPlainString()} ${selectedCurrency.code})"
                             } else description
 
                             viewModel.addIncome(
-                                amount = finalAmount,
+                                amount = finalAmount.toDouble(),
                                 source = source,
                                 accountId = 1L,
-                                churchId = churchId,
+                                churchId = assignedChurchId,
                                 category = selectedCategory,
                                 description = finalDescription,
                                 paymentMethod = finalMethod,
                                 referenceNumber = referenceNumber,
-                                originalAmount = amtRaw,
+                                originalAmount = exactAmount.toDouble(),
                                 originalCurrency = selectedCurrency.code
                             )
                             Toast.makeText(context, "Successfully Recorded! Ref: $referenceNumber", Toast.LENGTH_LONG).show()

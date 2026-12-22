@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using EOC.Finance.API.Constants;
 using EOC.Finance.API.Services;
 using EOC.Finance.API.DTOs;
 using System.Security.Claims;
@@ -14,11 +15,16 @@ namespace EOC.Finance.API.Controllers
     {
         private readonly IReportService _reportService;
         private readonly IChurchScopeService _scopeService;
+        private readonly IPermissionService? _permissionService;
 
-        public ReportController(IReportService reportService, IChurchScopeService scopeService)
+        public ReportController(
+            IReportService reportService,
+            IChurchScopeService scopeService,
+            IPermissionService? permissionService = null)
         {
             _reportService = reportService;
             _scopeService = scopeService;
+            _permissionService = permissionService;
         }
 
         [HttpGet("church/{churchId}")]
@@ -62,6 +68,15 @@ namespace EOC.Finance.API.Controllers
         [HttpGet("church/{churchId}/summary")]
         public async Task<IActionResult> GetChurchSummary(long churchId, [FromQuery] string period = "ALL", CancellationToken ct = default)
         {
+            if (_permissionService != null && !await _permissionService.HasPermissionAsync(User, AppPermissions.ViewFinancialReports, ct))
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new
+                {
+                    code = "PERMISSION_DENIED",
+                    message = "VIEW_FINANCIAL_REPORTS permission is required."
+                });
+            }
+
             if (!await _scopeService.CanReadChurchFinancialsAsync(User, churchId, ct))
             {
                 return StatusCode(StatusCodes.Status403Forbidden, new

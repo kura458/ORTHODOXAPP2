@@ -173,15 +173,18 @@ fun GlobalPaymentScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                             
                             Button(
                                 onClick = {
-                                    val finalRef = if (userRefInput.isNotBlank()) userRefInput else generatedRef
-                                    viewModel.initiateGatewayPayment(
-                                        paymentType = if (selectedDonationType.contains("Tithe")) "Tithe" else "Offering",
-                                        originalAmount = enteredAmount,
-                                        currencyCode = selectedCurrency.code,
-                                        churchId = viewModel.currentUser.value?.churchId ?: 1L,
-                                        paymentMethod = selectedMethod.name,
-                                        referenceNumber = finalRef
-                                    )
+                                    val assignedChurchId = viewModel.currentUser.value?.churchId
+                                    if (assignedChurchId != null) {
+                                        val finalRef = if (userRefInput.isNotBlank()) userRefInput else generatedRef
+                                        viewModel.initiateGatewayPayment(
+                                            paymentType = if (selectedDonationType.contains("Tithe")) "Tithe" else "Offering",
+                                            originalAmount = enteredAmount,
+                                            currencyCode = selectedCurrency.code,
+                                            churchId = assignedChurchId,
+                                            paymentMethod = selectedMethod.name,
+                                            referenceNumber = finalRef
+                                        )
+                                    }
                                 },
                                 modifier = Modifier.height(56.dp).padding(start = 16.dp).weight(1f),
                                 colors = ButtonDefaults.buttonColors(
