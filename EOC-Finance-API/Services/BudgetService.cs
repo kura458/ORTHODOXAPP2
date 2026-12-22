@@ -1,3 +1,4 @@
+using EOC.Finance.API.Constants;
 using EOC.Finance.API.Data;
 using EOC.Finance.API.Models;
 using Microsoft.EntityFrameworkCore;
@@ -35,6 +36,10 @@ namespace EOC.Finance.API.Services
 
         public async Task<Budget> SetBudgetAsync(Budget budget)
         {
+            if (budget.Amount <= 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(budget.Amount), "Budget amount must be greater than zero.");
+            }
             _context.Budgets.Add(budget);
             await _context.SaveChangesAsync();
             return budget;
@@ -44,21 +49,27 @@ namespace EOC.Finance.API.Services
         {
             // 1. Get all budgets for the period
             var budgets = await _context.Budgets
+                .AsNoTracking()
                 .Where(b => b.ChurchId == churchId && b.StartDate >= startDate && b.EndDate <= endDate)
                 .ToListAsync();
 
-            // 2. Get all actual expenses for the same period
+            // 2. Get all approved expenses for the same period
             var expenses = await _context.Expenses
-                .Where(e => e.ChurchId == churchId && e.Date >= startDate && e.Date <= endDate && e.Status == "FINAL_APPROVED")
+                .AsNoTracking()
+                .Where(e => e.ChurchId == churchId &&
+                            e.Date >= startDate &&
+                            e.Date <= endDate &&
+                            e.Status == TransactionStatuses.Approved)
                 .ToListAsync();
 
             var comparison = new List<BudgetComparisonDto>();
 
-            // 3. Aggregate Actuals vs Budgets per Category
+            // 3. Aggregate Actuals vs Budgets per Category and DepartmentId
             foreach (var budget in budgets)
             {
                 var actualSpent = expenses
-                    .Where(e => e.Category == budget.Category)
+                    .Where(e => e.Category == budget.Category &&
+                                (!budget.DepartmentId.HasValue || e.DepartmentId == budget.DepartmentId.Value))
                     .Sum(e => (decimal)e.Amount);
 
                 comparison.Add(new BudgetComparisonDto

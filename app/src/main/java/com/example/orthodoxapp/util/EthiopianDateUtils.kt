@@ -56,6 +56,9 @@ object EthiopianDateUtils {
         return "$ethMonth $ethYear ($gregorian)"
     }
 
+    fun formatCurrency(amount: java.math.BigDecimal, currency: String = "ETB"): String =
+        MoneyUtils.formatBigDecimal(amount, currency)
+
     fun formatCurrency(amount: Double, currency: String = "ETB"): String {
         val formatter = NumberFormat.getNumberInstance(Locale.US).apply {
             minimumFractionDigits = 2

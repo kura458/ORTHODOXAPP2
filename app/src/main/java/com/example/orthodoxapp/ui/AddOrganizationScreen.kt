@@ -251,7 +251,14 @@ fun AddOrganizationScreen(
                     if (orgId == null) {
                         when (orgType) {
                             "Diocese" -> viewModel.addDiocese(name, location, null, adminName, adminEmail, adminPassword)
-                            "Church" -> viewModel.addChurch(name, location, selectedDioceseId ?: currentUser?.dioceseId ?: 1L, adminName, adminEmail, adminPassword)
+                            "Church" -> {
+                                val targetDioceseId = selectedDioceseId ?: currentUser?.dioceseId
+                                if (targetDioceseId != null) {
+                                    viewModel.addChurch(name, location, targetDioceseId, adminName, adminEmail, adminPassword)
+                                } else {
+                                    scope.launch { snackbarHostState.showSnackbar("Diocese assignment is required.") }
+                                }
+                            }
                         }
                     } else {
                         // Update logic...

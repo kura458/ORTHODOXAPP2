@@ -149,7 +149,12 @@ fun DioceseDashboardScreen(
         },
         floatingActionButton = {
             FloatingActionButton(
-                onClick = { onNavigate(Screen.AddOrganization.createRoute("Church", user?.dioceseId ?: 1L)) },
+                onClick = {
+                    val assignedDioceseId = user?.dioceseId
+                    if (assignedDioceseId != null) {
+                        onNavigate(Screen.AddOrganization.createRoute("Church", assignedDioceseId))
+                    }
+                },
                 containerColor = OrthodoxGold,
                 contentColor = Color.Black,
                 shape = CircleShape
@@ -180,7 +185,7 @@ fun DioceseDashboardScreen(
                                     Text("Aggregate Treasury Balance", color = OrthodoxGold, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp)
                                 }
                                 Spacer(Modifier.height(4.dp))
-                                Text(formatCurrency(totalIncome - totalExpense), color = PureLinen, fontSize = 34.sp, fontWeight = FontWeight.Black)
+                                Text(formatCurrency((totalIncome - totalExpense).toDouble()), color = PureLinen, fontSize = 34.sp, fontWeight = FontWeight.Black)
                             }
                             
                             // Church Count Badge
@@ -200,11 +205,11 @@ fun DioceseDashboardScreen(
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Column {
                                 Text("This Month Income", color = PureLinen.copy(alpha = 0.5f), fontSize = 11.sp)
-                                Text(formatCompact(monthlyIncome), color = SuccessGreen, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                                Text(formatCompact(monthlyIncome.toDouble()), color = SuccessGreen, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                             }
                             Column(horizontalAlignment = Alignment.End) {
                                 Text("This Month Expense", color = PureLinen.copy(alpha = 0.5f), fontSize = 11.sp)
-                                Text(formatCompact(monthlyExpense), color = Color(0xFFFF6B6B), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                                Text(formatCompact(monthlyExpense.toDouble()), color = Color(0xFFFF6B6B), fontWeight = FontWeight.Bold, fontSize = 16.sp)
                             }
                         }
                         
@@ -222,7 +227,7 @@ fun DioceseDashboardScreen(
                                         Spacer(Modifier.width(12.dp))
                                         Text("$pendingCount Awaiting Blessing", color = OrthodoxGold, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                                     }
-                                    Text(formatCompact(pendingAmount), color = OrthodoxGold, fontSize = 14.sp, fontWeight = FontWeight.Black)
+                                    Text(formatCompact(pendingAmount.toDouble()), color = OrthodoxGold, fontSize = 14.sp, fontWeight = FontWeight.Black)
                                 }
                             }
                         }
@@ -662,11 +667,11 @@ fun FinancialContent(incomes: List<Income>, expenses: List<Expense>, format: (Do
     LazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item { Text("Recent Diocese Income", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = TextPrimary) }
         items(incomes.take(5)) { income: Income ->
-            FinancialRow(income.source, format(income.amount), SuccessGreen, Icons.Default.ArrowCircleUp)
+            FinancialRow(income.source, format(income.amount.toDouble()), SuccessGreen, Icons.Default.ArrowCircleUp)
         }
         item { Spacer(Modifier.height(16.dp)); Text("Recent Diocese Expenses", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = TextPrimary) }
         items(expenses.take(5)) { expense: Expense ->
-            FinancialRow(expense.category, format(expense.amount), ErrorRed, Icons.Default.ArrowCircleDown)
+            FinancialRow(expense.category, format(expense.amount.toDouble()), ErrorRed, Icons.Default.ArrowCircleDown)
         }
     }
 }

@@ -236,14 +236,14 @@ fun TransactionReceiptScreen(
 }
 
 data class ReceiptData(
-    val amount: Double,
+    val amount: java.math.BigDecimal,
     val source: String,
     val category: String,
     val reference: String,
     val date: Long,
     val status: String,
     val paymentMethod: String = "Cash",
-    val originalAmount: Double? = null,
+    val originalAmount: java.math.BigDecimal? = null,
     val originalCurrency: String? = null
 )
 

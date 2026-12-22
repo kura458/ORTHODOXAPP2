@@ -79,9 +79,42 @@ public sealed class ChurchScopeService : IChurchScopeService
                 c => c.Id == targetChurchId && c.IntermediateUnitId == scope.IntermediateUnitId.Value, ct);
         }
 
-        if (scope.Role is AppRoles.ChurchAdmin or AppRoles.DepartmentManager or AppRoles.Treasurer or AppRoles.Approver or AppRoles.Auditor or AppRoles.Member)
+        if (scope.Role == AppRoles.FinancialController)
+        {
+            return await CanFinancialControllerAccessChurchAsync(scope, targetChurchId, ct);
+        }
+
+        if (scope.Role is AppRoles.ChurchAdmin or AppRoles.Treasurer or AppRoles.Member)
         {
             return scope.ChurchId.HasValue && scope.ChurchId.Value == targetChurchId;
+        }
+
+        return false;
+    }
+
+    private async Task<bool> CanFinancialControllerAccessChurchAsync(UserScope scope, long targetChurchId, CancellationToken ct)
+    {
+        if (scope.DepartmentId.HasValue)
+        {
+            return await _context.ChurchDepartments.AsNoTracking().AnyAsync(
+                d => d.Id == scope.DepartmentId.Value && d.ChurchId == targetChurchId, ct);
+        }
+
+        if (scope.ChurchId.HasValue)
+        {
+            return scope.ChurchId.Value == targetChurchId;
+        }
+
+        if (scope.IntermediateUnitId.HasValue)
+        {
+            return await _context.Churches.AsNoTracking().AnyAsync(
+                c => c.Id == targetChurchId && c.IntermediateUnitId == scope.IntermediateUnitId.Value, ct);
+        }
+
+        if (scope.DioceseId.HasValue)
+        {
+            return await _context.Churches.AsNoTracking().AnyAsync(
+                c => c.Id == targetChurchId && c.DioceseId == scope.DioceseId.Value, ct);
         }
 
         return false;
@@ -106,9 +139,16 @@ public sealed class ChurchScopeService : IChurchScopeService
                 u => u.Id == targetIntermediateUnitId && u.DioceseId == scope.DioceseId.Value, ct);
         }
 
-        if (scope.Role == AppRoles.IntermediateUnitAdmin)
+        if (scope.Role == AppRoles.IntermediateUnitAdmin ||
+            (scope.Role == AppRoles.FinancialController && scope.IntermediateUnitId.HasValue && !scope.ChurchId.HasValue && !scope.DepartmentId.HasValue))
         {
             return scope.IntermediateUnitId.HasValue && scope.IntermediateUnitId.Value == targetIntermediateUnitId;
+        }
+
+        if (scope.Role == AppRoles.FinancialController && scope.DioceseId.HasValue && !scope.IntermediateUnitId.HasValue && !scope.ChurchId.HasValue && !scope.DepartmentId.HasValue)
+        {
+            return await _context.IntermediateUnits.AsNoTracking().AnyAsync(
+                u => u.Id == targetIntermediateUnitId && u.DioceseId == scope.DioceseId.Value, ct);
         }
 
         return false;
@@ -122,11 +162,6 @@ public sealed class ChurchScopeService : IChurchScopeService
             return false;
         }
 
-        if (scope.Role == AppRoles.DepartmentManager)
-        {
-            return scope.DepartmentId.HasValue && scope.DepartmentId.Value == targetDepartmentId;
-        }
-
         var departmentChurchId = await _context.ChurchDepartments
             .AsNoTracking()
             .Where(d => d.Id == targetDepartmentId)
@@ -136,6 +171,12 @@ public sealed class ChurchScopeService : IChurchScopeService
         if (!departmentChurchId.HasValue)
         {
             return false;
+        }
+
+        if (scope.DepartmentId.HasValue)
+        {
+            return scope.DepartmentId.Value == targetDepartmentId &&
+                   (!scope.ChurchId.HasValue || departmentChurchId.Value == scope.ChurchId.Value);
         }
 
         return await CanAccessChurchAsync(user, departmentChurchId.Value, ct);
@@ -196,6 +237,41 @@ public sealed class ChurchScopeService : IChurchScopeService
                 .Where(c => c.IntermediateUnitId == scope.IntermediateUnitId.Value)
                 .Select(c => c.Id)
                 .ToListAsync(ct);
+        }
+
+        if (scope.Role == AppRoles.FinancialController)
+        {
+            if (scope.DepartmentId.HasValue)
+            {
+                return await _context.ChurchDepartments
+                    .Where(d => d.Id == scope.DepartmentId.Value)
+                    .Select(d => d.ChurchId)
+                    .Distinct()
+                    .ToListAsync(ct);
+            }
+
+            if (scope.ChurchId.HasValue)
+            {
+                return new[] { scope.ChurchId.Value };
+            }
+
+            if (scope.IntermediateUnitId.HasValue)
+            {
+                return await _context.Churches
+                    .Where(c => c.IntermediateUnitId == scope.IntermediateUnitId.Value)
+                    .Select(c => c.Id)
+                    .ToListAsync(ct);
+            }
+
+            if (scope.DioceseId.HasValue)
+            {
+                return await _context.Churches
+                    .Where(c => c.DioceseId == scope.DioceseId.Value)
+                    .Select(c => c.Id)
+                    .ToListAsync(ct);
+            }
+
+            return Array.Empty<long>();
         }
 
         return scope.ChurchId.HasValue

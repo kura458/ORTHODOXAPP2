@@ -125,11 +125,20 @@ public class TestApiFactory : WebApplicationFactory<Program>
             CreateUser(hasher, 3, "ChurchA Admin", "adminA@test.local", 3, 10, 1, true),
             CreateUser(hasher, 4, "ChurchA Treasurer", "treasurerA@test.local", 4, 10, 1, true),
             CreateUser(hasher, 5, "ChurchA Approver", "approverA@test.local", 5, 10, 1, true),
-            CreateUser(hasher, 6, "ChurchA Auditor", "auditorA@test.local", 6, 10, 1, true),
+            CreateUser(hasher, 6, "ChurchA Auditor", "auditorA@test.local", 5, 10, 1, true),
             CreateUser(hasher, 7, "ChurchB Approver", "approverB@test.local", 5, 20, 1, true),
             CreateUser(hasher, 8, "Inactive User", "inactive@test.local", 4, 10, 1, false),
         };
         db.Users.AddRange(users);
+
+        db.UserPermissions.AddRange(
+            new UserPermission { UserId = 5, Permission = EOC.Finance.API.Constants.AppPermissions.ApproveTransactions, IsGranted = true },
+            new UserPermission { UserId = 5, Permission = EOC.Finance.API.Constants.AppPermissions.RejectTransactions, IsGranted = true },
+            new UserPermission { UserId = 6, Permission = EOC.Finance.API.Constants.AppPermissions.AuditFinances, IsGranted = true },
+            new UserPermission { UserId = 6, Permission = EOC.Finance.API.Constants.AppPermissions.ViewAuditLogs, IsGranted = true },
+            new UserPermission { UserId = 7, Permission = EOC.Finance.API.Constants.AppPermissions.ApproveTransactions, IsGranted = true },
+            new UserPermission { UserId = 7, Permission = EOC.Finance.API.Constants.AppPermissions.RejectTransactions, IsGranted = true }
+        );
 
         // Seed pre-existing records across churches and statuses
         db.IncomeRecords.AddRange(
@@ -286,7 +295,13 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
         var created = await createResp.Content.ReadFromJsonAsync<Income>();
 
         // Self-approval by adminA on their own record -> 403
+        var synod = await CreateAuthenticatedClientAsync("synod@test.local");
+        var grantResp = await synod.PostAsJsonAsync("/api/v1/auth/users/3/permissions/grant",
+            new { permission = EOC.Finance.API.Constants.AppPermissions.RecordIncome });
+        grantResp.EnsureSuccessStatusCode();
+
         var selfCreate = await adminA.PostAsJsonAsync("/api/financial/income", new { churchId = 10, amount = 300m, currency = "ETB", source = "Cash", category = "Tithe" });
+        selfCreate.EnsureSuccessStatusCode();
         var selfCreated = await selfCreate.Content.ReadFromJsonAsync<Income>();
         var selfApprove = await adminA.PostAsync($"/api/financial/income/{selfCreated!.Id}/approve", null);
         Assert.Equal(HttpStatusCode.Forbidden, selfApprove.StatusCode);
@@ -714,6 +729,7 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
             MemberId = 1,
             PaymentMethod = "Cash",
             ReferenceNumber = "SECRET-BANK-REF-888",
+            ClientTransactionId = Guid.NewGuid().ToString(),
             Status = "Completed"
         });
         Assert.Equal(HttpStatusCode.OK, processResp.StatusCode);
@@ -930,7 +946,8 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
             OriginalAmount = -50m,
             CurrencyCode = "ETB",
             ChurchId = 10,
-            PaymentMethod = "Cash"
+            PaymentMethod = "Cash",
+            ClientTransactionId = Guid.NewGuid().ToString()
         });
         Assert.Equal(HttpStatusCode.BadRequest, badAmount.StatusCode);
 
@@ -941,7 +958,8 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
             OriginalAmount = 100m,
             CurrencyCode = "XYZ",
             ChurchId = 10,
-            PaymentMethod = "Cash"
+            PaymentMethod = "Cash",
+            ClientTransactionId = Guid.NewGuid().ToString()
         });
         Assert.Equal(HttpStatusCode.BadRequest, badCurrency.StatusCode);
 
@@ -952,7 +970,8 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
             OriginalAmount = 100m,
             CurrencyCode = "USD",
             ChurchId = 10,
-            PaymentMethod = "PayPal"
+            PaymentMethod = "PayPal",
+            ClientTransactionId = Guid.NewGuid().ToString()
         });
         Assert.Equal(HttpStatusCode.BadRequest, missingRate.StatusCode);
 
@@ -966,6 +985,7 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
             ChurchId = 10,
             PaymentMethod = "BankTransfer",
             ReferenceNumber = uniqueRef,
+            ClientTransactionId = Guid.NewGuid().ToString(),
             Status = "Completed"
         });
         Assert.Equal(HttpStatusCode.OK, okResp.StatusCode);
@@ -983,6 +1003,7 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
             ChurchId = 10,
             PaymentMethod = "BankTransfer",
             ReferenceNumber = uniqueRef,
+            ClientTransactionId = Guid.NewGuid().ToString(),
             Status = "Completed"
         });
         Assert.Equal(HttpStatusCode.Conflict, dupRefResp.StatusCode);
@@ -1084,8 +1105,8 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
         }
 
         var treasurerAPrincipal = BuildPrincipal(4, EOC.Finance.API.Constants.AppRoles.Treasurer, 10, 1);
-        var approverAPrincipal = BuildPrincipal(5, EOC.Finance.API.Constants.AppRoles.Approver, 10, 1);
-        var approverBPrincipal = BuildPrincipal(7, EOC.Finance.API.Constants.AppRoles.Approver, 20, 1);
+        var approverAPrincipal = BuildPrincipal(5, EOC.Finance.API.Constants.AppRoles.FinancialController, 10, 1);
+        var approverBPrincipal = BuildPrincipal(7, EOC.Finance.API.Constants.AppRoles.FinancialController, 20, 1);
 
         // 1. Cross-church approver cannot approve Church A expense -> 403 CHURCH_SCOPE_FORBIDDEN
         var crossChurch = await workflow.ApproveExpenseAsync(churchAExpenseId, approverBPrincipal);
@@ -1099,7 +1120,7 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
         Assert.Equal(403, nonApprover.StatusCode);
 
         // 3. Creator with approver role cannot self-approve -> 403 SELF_APPROVAL_NOT_ALLOWED
-        var selfCreatorApprover = BuildPrincipal(4, EOC.Finance.API.Constants.AppRoles.Approver, 10, 1);
+        var selfCreatorApprover = BuildPrincipal(4, EOC.Finance.API.Constants.AppRoles.FinancialController, 10, 1);
         var selfApproval = await workflow.ApproveExpenseAsync(churchAExpenseId, selfCreatorApprover);
         Assert.False(selfApproval.Succeeded);
         Assert.Equal(403, selfApproval.StatusCode);
@@ -1266,7 +1287,8 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
             OriginalAmount = 100m,
             CurrencyCode = "EUR",
             ChurchId = 10,
-            PaymentMethod = "BankTransfer"
+            PaymentMethod = "BankTransfer",
+            ClientTransactionId = Guid.NewGuid().ToString()
         });
         Assert.Equal(HttpStatusCode.OK, eurPay.StatusCode);
         var eurReceipt = await eurPay.Content.ReadFromJsonAsync<PaymentReceiptDto>();
@@ -1305,7 +1327,8 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
             OriginalAmount = 50m,
             CurrencyCode = "GBP",
             ChurchId = 10,
-            PaymentMethod = "BankTransfer"
+            PaymentMethod = "BankTransfer",
+            ClientTransactionId = Guid.NewGuid().ToString()
         });
         Assert.Equal(HttpStatusCode.BadRequest, stalePay.StatusCode);
     }
@@ -1461,7 +1484,8 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
             originalAmount = 100m,
             currencyCode = "ETB",
             churchId = 10L,
-            paymentMethod = "Cash"
+            paymentMethod = "Cash",
+            clientTransactionId = Guid.NewGuid().ToString()
         });
         Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
 
@@ -1658,7 +1682,7 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
                     Id = 151L,
                     Name = "Sunday School Manager",
                     Email = "dept501@test.local",
-                    RoleId = 9L,
+                    RoleId = 3L,
                     DioceseId = 1L,
                     ChurchId = 10L,
                     DepartmentId = 501L,
@@ -1765,7 +1789,7 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
                 Id = 161L,
                 Name = "Sunday School Manager",
                 Email = "dept601@test.local",
-                RoleId = 9L,
+                RoleId = 3L,
                 DioceseId = 1L,
                 ChurchId = 10L,
                 DepartmentId = 601L,
@@ -1775,13 +1799,13 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
             db.Users.Add(deptMgr);
 
             db.IncomeRecords.AddRange(
-                new Income { ChurchId = 10L, Amount = 1000m, Source = "Tithe", Category = "Sunday School", Description = "[DEPT:601]", Status = "APPROVED", CreatedBy = 4L, Date = DateTime.UtcNow },
-                new Income { ChurchId = 10L, Amount = 5000m, Source = "Tithe", Category = "Sunday School", Description = "[DEPT:601]", Status = "SUBMITTED", CreatedBy = 4L, Date = DateTime.UtcNow },
-                new Income { ChurchId = 10L, Amount = 2500m, Source = "Tithe", Category = "Sunday School", Description = "[DEPT:601]", Status = "REJECTED", CreatedBy = 4L, Date = DateTime.UtcNow }
+                new Income { ChurchId = 10L, DepartmentId = 601L, Amount = 1000m, Source = "Tithe", Category = "Sunday School", Status = "APPROVED", CreatedBy = 4L, Date = DateTime.UtcNow },
+                new Income { ChurchId = 10L, DepartmentId = 601L, Amount = 5000m, Source = "Tithe", Category = "Sunday School", Status = "SUBMITTED", CreatedBy = 4L, Date = DateTime.UtcNow },
+                new Income { ChurchId = 10L, DepartmentId = 601L, Amount = 2500m, Source = "Tithe", Category = "Sunday School", Status = "REJECTED", CreatedBy = 4L, Date = DateTime.UtcNow }
             );
             db.Expenses.AddRange(
-                new Expense { ChurchId = 10L, Amount = 500m, Recipient = "Books", Category = "Sunday School", Description = "[DEPT:601]", Status = "APPROVED", RequestedBy = 4L, Date = DateTime.UtcNow },
-                new Expense { ChurchId = 10L, Amount = 900m, Recipient = "Pending", Category = "Sunday School", Description = "[DEPT:601]", Status = "SUBMITTED", RequestedBy = 4L, Date = DateTime.UtcNow }
+                new Expense { ChurchId = 10L, DepartmentId = 601L, Amount = 500m, Recipient = "Books", Category = "Sunday School", Status = "APPROVED", RequestedBy = 4L, Date = DateTime.UtcNow },
+                new Expense { ChurchId = 10L, DepartmentId = 601L, Amount = 900m, Recipient = "Pending", Category = "Sunday School", Status = "SUBMITTED", RequestedBy = 4L, Date = DateTime.UtcNow }
             );
             await db.SaveChangesAsync();
         }
@@ -1906,5 +1930,994 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
         });
         Assert.False(mismatch.Succeeded);
         Assert.Equal("WEBHOOK_PROVIDER_MISMATCH", mismatch.ErrorCode);
+    }
+
+    [Fact]
+    public async Task UnknownRoleId_FailsClosed_AndDoesNotBecomeMember()
+    {
+        Assert.Null(EOC.Finance.API.Constants.AppRoles.FromRoleId(999L));
+        Assert.Null(EOC.Finance.API.Constants.AppRoles.FromRoleId(6L));
+        Assert.Null(EOC.Finance.API.Constants.AppRoles.FromRoleId(9L));
+
+        using var isolatedFactory = new TestApiFactory();
+        await isolatedFactory.SeedAsync();
+        using (var scope = isolatedFactory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher<User>>();
+            var unknownUser = new User
+            {
+                Id = 901L,
+                Name = "Unknown Role User",
+                Email = "unknownrole@test.local",
+                RoleId = 999L,
+                ChurchId = 10L,
+                DioceseId = 1L,
+                IsActive = true
+            };
+            unknownUser.PasswordHash = hasher.HashPassword(unknownUser, "Pass@123!");
+            db.Users.Add(unknownUser);
+            await db.SaveChangesAsync();
+        }
+
+        var client = isolatedFactory.CreateClient();
+        var loginResp = await client.PostAsJsonAsync("/api/auth/login", new { email = "unknownrole@test.local", password = "Pass@123!" });
+        Assert.Equal(HttpStatusCode.Unauthorized, loginResp.StatusCode);
+    }
+
+    [Fact]
+    public async Task FinancialController_ApprovalAndAuditAreIndependent_AndRevocationIsImmediate()
+    {
+        using var isolatedFactory = new TestApiFactory();
+        await isolatedFactory.SeedAsync();
+
+        var synod = await isolatedFactory.CreateClient().LetLoginAsync("synod@test.local");
+        var treasurerA = await isolatedFactory.CreateClient().LetLoginAsync("treasurerA@test.local");
+        var approverA = await isolatedFactory.CreateClient().LetLoginAsync("approverA@test.local");
+        var auditorA = await isolatedFactory.CreateClient().LetLoginAsync("auditorA@test.local");
+
+        // 1. Treasurer creates a submitted income record
+        var createResp = await treasurerA.PostAsJsonAsync("/api/v1/financial/income", new
+        {
+            churchId = 10L,
+            amount = 420m,
+            currency = "ETB",
+            source = "Tithe",
+            category = "Tithe"
+        });
+        createResp.EnsureSuccessStatusCode();
+        var income = await createResp.Content.ReadFromJsonAsync<Income>();
+        Assert.NotNull(income);
+
+        // 2. Auditor (has AUDIT_FINANCES, not APPROVE_TRANSACTIONS) cannot approve -> 403
+        var auditorApprove = await auditorA.PostAsync($"/api/v1/financial/income/{income!.Id}/approve", null);
+        Assert.Equal(HttpStatusCode.Forbidden, auditorApprove.StatusCode);
+
+        // 3. Approver (has APPROVE_TRANSACTIONS, not AUDIT_FINANCES) can approve -> 200
+        var approverApprove = await approverA.PostAsync($"/api/v1/financial/income/{income.Id}/approve", null);
+        Assert.Equal(HttpStatusCode.OK, approverApprove.StatusCode);
+
+        // 4. Approver cannot audit without AUDIT_FINANCES -> 403
+        var approverAuditBeforeGrant = await approverA.PostAsJsonAsync($"/api/v1/financial/audit/income/{income.Id}", new { notes = "Check" });
+        Assert.Equal(HttpStatusCode.Forbidden, approverAuditBeforeGrant.StatusCode);
+
+        // 5. Auditor CAN audit a transaction approved by someone else -> 200
+        var auditorAudit = await auditorA.PostAsJsonAsync($"/api/v1/financial/audit/income/{income.Id}", new { notes = "Verified receipt" });
+        Assert.Equal(HttpStatusCode.OK, auditorAudit.StatusCode);
+
+        // 6. Even if approverA is later granted AUDIT_FINANCES, they still cannot audit a transaction they approved -> 403 SELF_AUDIT_NOT_ALLOWED
+        var grantAudit = await synod.PostAsJsonAsync("/api/v1/auth/users/5/permissions/grant",
+            new { permission = EOC.Finance.API.Constants.AppPermissions.AuditFinances });
+        grantAudit.EnsureSuccessStatusCode();
+
+        var selfAudit = await approverA.PostAsJsonAsync($"/api/v1/financial/audit/income/{income.Id}", new { notes = "Self audit" });
+        Assert.Equal(HttpStatusCode.Forbidden, selfAudit.StatusCode);
+        var selfAuditBody = await selfAudit.Content.ReadAsStringAsync();
+        Assert.Contains("SELF_AUDIT_NOT_ALLOWED", selfAuditBody);
+
+        // 7. Revoking APPROVE_TRANSACTIONS from approverA takes effect immediately on the next request
+        var revokeResp = await synod.PostAsJsonAsync("/api/v1/auth/users/5/permissions/revoke",
+            new { permission = EOC.Finance.API.Constants.AppPermissions.ApproveTransactions });
+        revokeResp.EnsureSuccessStatusCode();
+
+        var secondCreate = await treasurerA.PostAsJsonAsync("/api/v1/financial/income", new
+        {
+            churchId = 10L,
+            amount = 110m,
+            currency = "ETB",
+            source = "Offering",
+            category = "Offering"
+        });
+        secondCreate.EnsureSuccessStatusCode();
+        var secondIncome = await secondCreate.Content.ReadFromJsonAsync<Income>();
+
+        var revokedApprove = await approverA.PostAsync($"/api/v1/financial/income/{secondIncome!.Id}/approve", null);
+        Assert.Equal(HttpStatusCode.Forbidden, revokedApprove.StatusCode);
+    }
+
+    [Fact]
+    public async Task ApprovedIncome_CannotBeEdited_WhileDraftCanBeEditedWithAuditTrail()
+    {
+        var treasurerA = await CreateAuthenticatedClientAsync("treasurerA@test.local");
+
+        var editApproved = await treasurerA.PutAsJsonAsync("/api/v1/financial/income/101", new
+        {
+            amount = 9999m,
+            source = "Tampered",
+            category = "Tithe",
+            description = "Attempted edit"
+        });
+        Assert.Equal(HttpStatusCode.Conflict, editApproved.StatusCode);
+
+        var editDraft = await treasurerA.PutAsJsonAsync("/api/v1/financial/income/102", new
+        {
+            amount = 275m,
+            source = "Offering",
+            category = "Tithe",
+            description = "Corrected draft"
+        });
+        Assert.Equal(HttpStatusCode.OK, editDraft.StatusCode);
+    }
+
+    [Fact]
+    public async Task LegacyRoleMigration_MapsApproverAuditorDepartmentManager_OnDatabaseCopy()
+    {
+        await using var conn = new Microsoft.Data.Sqlite.SqliteConnection("DataSource=:memory:");
+        await conn.OpenAsync();
+        var options = new DbContextOptionsBuilder<AppDbContext>().UseSqlite(conn).Options;
+
+        await using var db = new AppDbContext(options);
+        await db.Database.EnsureCreatedAsync();
+
+        db.Dioceses.Add(new Diocese { Id = 1, Name = "Test Diocese" });
+        db.Churches.Add(new Church { Id = 10, Name = "Test Church", DioceseId = 1 });
+        db.ChurchDepartments.Add(new ChurchDepartment { Id = 77, Name = "Sunday School", ChurchId = 10 });
+        db.Users.AddRange(
+            new User { Id = 50, Name = "Legacy Approver", Email = "leg5@t.local", PasswordHash = "x", RoleId = 5, ChurchId = 10, DioceseId = 1 },
+            new User { Id = 51, Name = "Legacy Auditor", Email = "leg6@t.local", PasswordHash = "x", RoleId = 6, ChurchId = 10, DioceseId = 1 },
+            new User { Id = 52, Name = "Legacy DeptMgr", Email = "leg9@t.local", PasswordHash = "x", RoleId = 9, ChurchId = 10, DioceseId = 1, DepartmentId = 77 }
+        );
+        await db.SaveChangesAsync();
+
+        await db.Database.ExecuteSqlRawAsync(@"
+            INSERT INTO UserPermissions (UserId, Permission, IsGranted, UpdatedAtUtc)
+            SELECT Id, 'APPROVE_TRANSACTIONS', 1, CURRENT_TIMESTAMP FROM Users u WHERE u.RoleId = 5;
+            INSERT INTO UserPermissions (UserId, Permission, IsGranted, UpdatedAtUtc)
+            SELECT Id, 'REJECT_TRANSACTIONS', 1, CURRENT_TIMESTAMP FROM Users u WHERE u.RoleId = 5;
+            INSERT INTO UserPermissions (UserId, Permission, IsGranted, UpdatedAtUtc)
+            SELECT Id, 'AUDIT_FINANCES', 1, CURRENT_TIMESTAMP FROM Users u WHERE u.RoleId = 6;
+            INSERT INTO UserPermissions (UserId, Permission, IsGranted, UpdatedAtUtc)
+            SELECT Id, 'VIEW_AUDIT_LOGS', 1, CURRENT_TIMESTAMP FROM Users u WHERE u.RoleId = 6;
+            UPDATE Users SET RoleId = 5 WHERE RoleId = 6;
+            INSERT INTO UserPermissions (UserId, Permission, IsGranted, UpdatedAtUtc)
+            SELECT Id, 'MANAGE_DEPARTMENTS', 1, CURRENT_TIMESTAMP FROM Users u WHERE u.RoleId = 9;
+            UPDATE Users SET RoleId = 3 WHERE RoleId = 9;
+        ");
+
+        var migrated50 = await db.Users.AsNoTracking().FirstAsync(u => u.Id == 50);
+        var migrated51 = await db.Users.AsNoTracking().FirstAsync(u => u.Id == 51);
+        var migrated52 = await db.Users.AsNoTracking().FirstAsync(u => u.Id == 52);
+
+        Assert.Equal(5, migrated50.RoleId);
+        Assert.Equal(5, migrated51.RoleId);
+        Assert.Equal(3, migrated52.RoleId);
+        Assert.Equal(77L, migrated52.DepartmentId);
+
+        var perms50 = await db.UserPermissions.Where(p => p.UserId == 50 && p.IsGranted).Select(p => p.Permission).ToListAsync();
+        var perms51 = await db.UserPermissions.Where(p => p.UserId == 51 && p.IsGranted).Select(p => p.Permission).ToListAsync();
+        var perms52 = await db.UserPermissions.Where(p => p.UserId == 52 && p.IsGranted).Select(p => p.Permission).ToListAsync();
+
+        Assert.Contains("APPROVE_TRANSACTIONS", perms50);
+        Assert.DoesNotContain("AUDIT_FINANCES", perms50);
+        Assert.Contains("AUDIT_FINANCES", perms51);
+        Assert.DoesNotContain("APPROVE_TRANSACTIONS", perms51);
+        Assert.Contains("MANAGE_DEPARTMENTS", perms52);
+    }
+
+    [Fact]
+    public async Task DepartmentId_StructuredAttribution_EnforcesValidationScopeAndQueries()
+    {
+        using var isolatedFactory = new TestApiFactory();
+        await isolatedFactory.SeedAsync();
+
+        using (var scope = isolatedFactory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher<User>>();
+
+            db.ChurchDepartments.AddRange(
+                new ChurchDepartment { Id = 701L, Name = "Sunday School", ChurchId = 10L },
+                new ChurchDepartment { Id = 702L, Name = "Choir", ChurchId = 10L },
+                new ChurchDepartment { Id = 703L, Name = "Other Church Dept", ChurchId = 20L }
+            );
+
+            var deptTreasurer = new User
+            {
+                Id = 710L,
+                Name = "Dept 701 Treasurer",
+                Email = "dept701@test.local",
+                RoleId = 4L,
+                DioceseId = 1L,
+                ChurchId = 10L,
+                DepartmentId = 701L,
+                IsActive = true
+            };
+            deptTreasurer.PasswordHash = hasher.HashPassword(deptTreasurer, "Pass@123!");
+            db.Users.Add(deptTreasurer);
+            await db.SaveChangesAsync();
+        }
+
+        var treasurerA = await isolatedFactory.CreateClient().LetLoginAsync("treasurerA@test.local");
+        var deptClient = await isolatedFactory.CreateClient().LetLoginAsync("dept701@test.local");
+
+        // 1. Invalid / cross-church DepartmentId is rejected with 400 INVALID_DEPARTMENT_ID
+        var crossChurchDept = await treasurerA.PostAsJsonAsync("/api/v1/financial/income", new
+        {
+            churchId = 10L,
+            departmentId = 703L,
+            amount = 100m,
+            currency = "ETB",
+            source = "Tithe",
+            category = "Tithe"
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, crossChurchDept.StatusCode);
+
+        // 2. Department-scoped user cannot record into another department -> 403 DEPARTMENT_SCOPE_FORBIDDEN
+        var wrongDept = await deptClient.PostAsJsonAsync("/api/v1/financial/income", new
+        {
+            churchId = 10L,
+            departmentId = 702L,
+            amount = 100m,
+            currency = "ETB",
+            source = "Tithe",
+            category = "Tithe"
+        });
+        Assert.Equal(HttpStatusCode.Forbidden, wrongDept.StatusCode);
+
+        // 3. Department-scoped user records into own department (or omitted -> defaults to 701)
+        var ownDept = await deptClient.PostAsJsonAsync("/api/v1/financial/income", new
+        {
+            churchId = 10L,
+            amount = 350m,
+            currency = "ETB",
+            source = "Sunday School Offering",
+            category = "Offering"
+        });
+        ownDept.EnsureSuccessStatusCode();
+        var created = await ownDept.Content.ReadFromJsonAsync<Income>();
+        Assert.Equal(701L, created!.DepartmentId);
+
+        // 4. Church treasurer records for dept 702; dept701 user querying income only sees dept 701
+        var dept702Create = await treasurerA.PostAsJsonAsync("/api/v1/financial/income", new
+        {
+            churchId = 10L,
+            departmentId = 702L,
+            amount = 450m,
+            currency = "ETB",
+            source = "Choir Offering",
+            category = "Offering"
+        });
+        dept702Create.EnsureSuccessStatusCode();
+
+        var deptIncomeList = await deptClient.GetFromJsonAsync<List<Income>>("/api/v1/financial/income");
+        Assert.NotNull(deptIncomeList);
+        Assert.All(deptIncomeList!, i => Assert.Equal(701L, i.DepartmentId));
+    }
+
+    [Fact]
+    public async Task ReportController_RejectsMemberRole_OnGetByChurchAndGenerate()
+    {
+        using var isolatedFactory = new TestApiFactory();
+        await isolatedFactory.SeedAsync();
+
+        using (var scope = isolatedFactory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher<User>>();
+            var member = new User
+            {
+                Id = 801L,
+                Name = "Ordinary Member",
+                Email = "member801@test.local",
+                RoleId = 7L,
+                ChurchId = 10L,
+                DioceseId = 1L,
+                IsActive = true
+            };
+            member.PasswordHash = hasher.HashPassword(member, "Pass@123!");
+            db.Users.Add(member);
+            await db.SaveChangesAsync();
+        }
+
+        var memberClient = await isolatedFactory.CreateClient().LetLoginAsync("member801@test.local");
+        var getResp = await memberClient.GetAsync("/api/v1/report/church/10");
+        Assert.Equal(HttpStatusCode.Forbidden, getResp.StatusCode);
+
+        var genResp = await memberClient.PostAsJsonAsync("/api/v1/report/generate", new { churchId = 10L, type = "ANNUAL" });
+        Assert.Equal(HttpStatusCode.Forbidden, genResp.StatusCode);
+    }
+
+    [Fact]
+    public async Task PaymentWorkflow_PersistedUuidIdempotency_PreventsDuplicatePayments()
+    {
+        var treasurerA = await CreateAuthenticatedClientAsync("treasurerA@test.local");
+        var uuid = Guid.NewGuid().ToString();
+
+        var firstResp = await treasurerA.PostAsJsonAsync("/api/v1/payment/initiate", new
+        {
+            paymentType = "Tithe",
+            originalAmount = 250m,
+            currencyCode = "ETB",
+            churchId = 10L,
+            paymentMethod = "Telebirr",
+            clientTransactionId = uuid
+        });
+        firstResp.EnsureSuccessStatusCode();
+        var first = await firstResp.Content.ReadFromJsonAsync<PaymentInitiateResponseDto>();
+
+        var retryResp = await treasurerA.PostAsJsonAsync("/api/v1/payment/initiate", new
+        {
+            paymentType = "Tithe",
+            originalAmount = 250m,
+            currencyCode = "ETB",
+            churchId = 10L,
+            paymentMethod = "Telebirr",
+            clientTransactionId = uuid
+        });
+        retryResp.EnsureSuccessStatusCode();
+        var retry = await retryResp.Content.ReadFromJsonAsync<PaymentInitiateResponseDto>();
+
+        Assert.NotNull(first);
+        Assert.NotNull(retry);
+        Assert.Equal(first!.ReceiptNumber, retry!.ReceiptNumber);
+        Assert.Equal(first.PaymentId, retry.PaymentId);
+    }
+
+    [Fact]
+    public async Task LiveDashboardHub_EnforcesAuthenticationAndOrganizationalScope()
+    {
+        await _factory.SeedAsync();
+
+        // 1. Unauthenticated negotiate must be rejected -> 401
+        var unauthClient = _factory.CreateClient();
+        var unauthNegotiate = await unauthClient.PostAsync("/liveDashboardHub/negotiate?negotiateVersion=1", null);
+        Assert.Equal(HttpStatusCode.Unauthorized, unauthNegotiate.StatusCode);
+
+        // 2. Authenticated negotiate succeeds -> 200
+        var treasurerA = await CreateAuthenticatedClientAsync("treasurerA@test.local");
+        var authNegotiate = await treasurerA.PostAsync("/liveDashboardHub/negotiate?negotiateVersion=1", null);
+        Assert.Equal(HttpStatusCode.OK, authNegotiate.StatusCode);
+
+        // 3. Hub group-joining enforces church/diocese/national scope
+        using var scope = _factory.Services.CreateScope();
+        var scopeService = scope.ServiceProvider.GetRequiredService<IChurchScopeService>();
+        var hub = new EOC.Finance.API.Hubs.LiveDashboardHub(scopeService);
+
+        var treasurerPrincipal = new System.Security.Claims.ClaimsPrincipal(
+            new System.Security.Claims.ClaimsIdentity(new[]
+            {
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.NameIdentifier, "4"),
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, EOC.Finance.API.Constants.AppRoles.Treasurer),
+                new System.Security.Claims.Claim("ChurchId", "10"),
+                new System.Security.Claims.Claim("DioceseId", "1")
+            }, "Test"));
+
+        var mockContext = new TestHubCallerContext(treasurerPrincipal);
+        var mockGroups = new TestGroupManager();
+        hub.Context = mockContext;
+        hub.Groups = mockGroups;
+
+        await hub.JoinChurchGroup("10");
+        Assert.Contains("Church_10", mockGroups.AddedGroups);
+
+        await Assert.ThrowsAsync<Microsoft.AspNetCore.SignalR.HubException>(() => hub.JoinChurchGroup("20"));
+        await Assert.ThrowsAsync<Microsoft.AspNetCore.SignalR.HubException>(() => hub.JoinNationalGroup());
+    }
+
+    [Fact]
+    public async Task BackupAndRestore_PreservesFiveLevelHierarchyAndPermissions_OnSeparateTestDb()
+    {
+        var tempBackupDir = Path.Combine(Path.GetTempPath(), $"eoc_bak_test_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempBackupDir);
+
+        try
+        {
+            var config = new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["Backup:Directory"] = tempBackupDir,
+                    ["Backup:EncryptionKey"] = "TestBackupEncryptionKey_AtLeast32CharsLong!"
+                })
+                .Build();
+
+            await using var sourceConn = new Microsoft.Data.Sqlite.SqliteConnection("DataSource=:memory:");
+            await sourceConn.OpenAsync();
+            var sourceDb = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(sourceConn).Options);
+            await sourceDb.Database.EnsureCreatedAsync();
+
+            sourceDb.Dioceses.Add(new Diocese { Id = 1, Name = "Addis Diocese" });
+            sourceDb.IntermediateUnits.Add(new IntermediateUnit { Id = 10, Name = "Bole Woreda", DioceseId = 1 });
+            sourceDb.Churches.Add(new Church { Id = 20, Name = "St. George", DioceseId = 1, IntermediateUnitId = 10 });
+            sourceDb.ChurchDepartments.Add(new ChurchDepartment { Id = 30, Name = "Sunday School", ChurchId = 20 });
+            sourceDb.Users.Add(new User { Id = 40, Name = "Controller", Email = "ctrl@t.local", PasswordHash = "h", RoleId = 5, DioceseId = 1, IntermediateUnitId = 10, ChurchId = 20, DepartmentId = 30 });
+            sourceDb.UserPermissions.Add(new UserPermission { Id = 50, UserId = 40, Permission = EOC.Finance.API.Constants.AppPermissions.AuditFinances, IsGranted = true });
+            sourceDb.IncomeRecords.Add(new Income { Id = 60, ChurchId = 20, DepartmentId = 30, Amount = 500m, Source = "Tithe", Category = "Tithe", Status = "APPROVED", CreatedBy = 40, Date = DateTime.UtcNow });
+            await sourceDb.SaveChangesAsync();
+
+            var backupService = new BackupService(sourceDb, config);
+            var fileName = await backupService.CreateBackupAsync();
+            Assert.True(await backupService.VerifyBackupIntegrityAsync(fileName));
+
+            await using var targetConn = new Microsoft.Data.Sqlite.SqliteConnection("DataSource=:memory:");
+            await targetConn.OpenAsync();
+            var targetDb = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(targetConn).Options);
+            await targetDb.Database.EnsureCreatedAsync();
+
+            var restore = await backupService.RestoreToContextAsync(fileName, targetDb);
+            Assert.True(restore.Succeeded, restore.ErrorMessage);
+            Assert.Equal(1, await targetDb.IntermediateUnits.CountAsync());
+            Assert.Equal(1, await targetDb.ChurchDepartments.CountAsync());
+            Assert.Equal(1, await targetDb.UserPermissions.CountAsync());
+            var restoredIncome = await targetDb.IncomeRecords.SingleAsync();
+            Assert.Equal(30L, restoredIncome.DepartmentId);
+        }
+        finally
+        {
+            if (Directory.Exists(tempBackupDir)) Directory.Delete(tempBackupDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task MultiDeviceSync_DistinctClientTransactionIds_DoNotCollideOrOverwrite()
+    {
+        var treasurerA = await CreateAuthenticatedClientAsync("treasurerA@test.local");
+        var devATx = $"DEV-A-{Guid.NewGuid():N}";
+        var devBTx = $"DEV-B-{Guid.NewGuid():N}";
+
+        var respA1 = await treasurerA.PostAsJsonAsync("/api/v1/financial/income", new { churchId = 10L, amount = 100m, currency = "ETB", source = "Device A", category = "Tithe", clientTransactionId = devATx });
+        var respB1 = await treasurerA.PostAsJsonAsync("/api/v1/financial/income", new { churchId = 10L, amount = 200m, currency = "ETB", source = "Device B", category = "Tithe", clientTransactionId = devBTx });
+        var respA2 = await treasurerA.PostAsJsonAsync("/api/v1/financial/income", new { churchId = 10L, amount = 100m, currency = "ETB", source = "Device A", category = "Tithe", clientTransactionId = devATx });
+
+        respA1.EnsureSuccessStatusCode();
+        respB1.EnsureSuccessStatusCode();
+        respA2.EnsureSuccessStatusCode();
+
+        var incA1 = await respA1.Content.ReadFromJsonAsync<Income>();
+        var incB1 = await respB1.Content.ReadFromJsonAsync<Income>();
+        var incA2 = await respA2.Content.ReadFromJsonAsync<Income>();
+
+        Assert.NotEqual(incA1!.Id, incB1!.Id);
+        Assert.Equal(incA1.Id, incA2!.Id);
+        Assert.Equal(200m, incB1.Amount);
+    }
+
+    [Fact]
+    public async Task ReportExport_ReturnsCsvForAuthorizedStaff_AndForbidsCrossScope()
+    {
+        var treasurerA = await CreateAuthenticatedClientAsync("treasurerA@test.local");
+
+        var okResp = await treasurerA.GetAsync("/api/v1/report/church/10/export?period=monthly");
+        Assert.Equal(HttpStatusCode.OK, okResp.StatusCode);
+        Assert.Equal("text/csv", okResp.Content.Headers.ContentType?.MediaType);
+        var csv = await okResp.Content.ReadAsStringAsync();
+        Assert.Contains("ChurchId,ChurchName,Period,TotalIncome,TotalExpenses,NetBalance,GeneratedAtUtc", csv);
+
+        var forbiddenResp = await treasurerA.GetAsync("/api/v1/report/church/20/export?period=monthly");
+        Assert.Equal(HttpStatusCode.Forbidden, forbiddenResp.StatusCode);
+    }
+
+    [Fact]
+    public async Task RBAC01_PermissionGrantRevoke_EnforcesOrgScopeHierarchyAndAntiEscalation()
+    {
+        using var isolatedFactory = new TestApiFactory();
+        await isolatedFactory.SeedAsync();
+
+        using (var scope = isolatedFactory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher<User>>();
+            var churchBUser = new User
+            {
+                Id = 920L,
+                Name = "Church B Treasurer",
+                Email = "treasB920@test.local",
+                RoleId = 4L,
+                ChurchId = 20L,
+                DioceseId = 1L,
+                IsActive = true
+            };
+            churchBUser.PasswordHash = hasher.HashPassword(churchBUser, "Pass@123!");
+            db.Users.Add(churchBUser);
+            await db.SaveChangesAsync();
+        }
+
+        var adminA = await isolatedFactory.CreateClient().LetLoginAsync("adminA@test.local");
+        var synod = await isolatedFactory.CreateClient().LetLoginAsync("synod@test.local");
+
+        // 1. Same-church authorized grant (adminA holds VIEW_AUDIT_LOGS -> grants to treasurerA)
+        var okGrant = await adminA.PostAsJsonAsync("/api/v1/auth/users/4/permissions/grant",
+            new { permission = EOC.Finance.API.Constants.AppPermissions.ViewAuditLogs });
+        Assert.Equal(HttpStatusCode.OK, okGrant.StatusCode);
+
+        // 2. Same-church authorized revocation
+        var okRevoke = await adminA.PostAsJsonAsync("/api/v1/auth/users/4/permissions/revoke",
+            new { permission = EOC.Finance.API.Constants.AppPermissions.ViewAuditLogs });
+        Assert.Equal(HttpStatusCode.OK, okRevoke.StatusCode);
+
+        // 3. Cross-church grant & revocation denied -> 403
+        var crossChurchGrant = await adminA.PostAsJsonAsync("/api/v1/auth/users/920/permissions/grant",
+            new { permission = EOC.Finance.API.Constants.AppPermissions.ViewAuditLogs });
+        Assert.Equal(HttpStatusCode.Forbidden, crossChurchGrant.StatusCode);
+
+        var crossChurchRevoke = await adminA.PostAsJsonAsync("/api/v1/auth/users/920/permissions/revoke",
+            new { permission = EOC.Finance.API.Constants.AppPermissions.ViewAuditLogs });
+        Assert.Equal(HttpStatusCode.Forbidden, crossChurchRevoke.StatusCode);
+
+        // 4. Attempt to grant/revoke permissions for SYNOD_ADMIN -> 403
+        var synodTarget = await adminA.PostAsJsonAsync("/api/v1/auth/users/1/permissions/grant",
+            new { permission = EOC.Finance.API.Constants.AppPermissions.ViewAuditLogs });
+        Assert.Equal(HttpStatusCode.Forbidden, synodTarget.StatusCode);
+
+        // 5. Attempt to grant MANAGE_ORGANIZATION or permission actor does not hold (AUDIT_FINANCES) -> 403
+        var escalateOrg = await adminA.PostAsJsonAsync("/api/v1/auth/users/4/permissions/grant",
+            new { permission = EOC.Finance.API.Constants.AppPermissions.ManageOrganization });
+        Assert.Equal(HttpStatusCode.Forbidden, escalateOrg.StatusCode);
+
+        var escalateAudit = await adminA.PostAsJsonAsync("/api/v1/auth/users/4/permissions/grant",
+            new { permission = EOC.Finance.API.Constants.AppPermissions.AuditFinances });
+        Assert.Equal(HttpStatusCode.Forbidden, escalateAudit.StatusCode);
+
+        // 6. Unknown permission rejected -> 400
+        var unknownPerm = await synod.PostAsJsonAsync("/api/v1/auth/users/4/permissions/grant",
+            new { permission = "NOT_A_REAL_PERMISSION" });
+        Assert.Equal(HttpStatusCode.BadRequest, unknownPerm.StatusCode);
+    }
+
+    [Fact]
+    public async Task RBAC02_RBAC03_RBAC04_RevokedPermissionsBlockReportsTotalsContributionsAndBackups()
+    {
+        using var isolatedFactory = new TestApiFactory();
+        await isolatedFactory.SeedAsync();
+
+        var synod = await isolatedFactory.CreateClient().LetLoginAsync("synod@test.local");
+        var treasurerA = await isolatedFactory.CreateClient().LetLoginAsync("treasurerA@test.local");
+
+        // Revoke VIEW_FINANCIAL_REPORTS from treasurerA -> report endpoints return 403
+        (await synod.PostAsJsonAsync("/api/v1/auth/users/4/permissions/revoke",
+            new { permission = EOC.Finance.API.Constants.AppPermissions.ViewFinancialReports })).EnsureSuccessStatusCode();
+        var deptReportDenied = await treasurerA.GetAsync("/api/v1/report/department/1/summary");
+        Assert.Equal(HttpStatusCode.Forbidden, deptReportDenied.StatusCode);
+
+        // Revoke VIEW_FINANCIAL_RECORDS from treasurerA -> totals & contributions return 403
+        (await synod.PostAsJsonAsync("/api/v1/auth/users/4/permissions/revoke",
+            new { permission = EOC.Finance.API.Constants.AppPermissions.ViewFinancialRecords })).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Forbidden, (await treasurerA.GetAsync("/api/v1/financial/totals")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await treasurerA.GetAsync("/api/v1/financial/contributions")).StatusCode);
+
+        // Revoke RECORD_INCOME from treasurerA -> RecordContribution returns 403
+        (await synod.PostAsJsonAsync("/api/v1/auth/users/4/permissions/revoke",
+            new { permission = EOC.Finance.API.Constants.AppPermissions.RecordIncome })).EnsureSuccessStatusCode();
+        var contribDenied = await treasurerA.PostAsJsonAsync("/api/v1/financial/contributions",
+            new { churchId = 10L, memberId = 4L, amount = 50m, currency = "ETB", category = "Tithe" });
+        Assert.Equal(HttpStatusCode.Forbidden, contribDenied.StatusCode);
+
+        // Revoke MANAGE_ORGANIZATION from synod -> Backup verify & restore return 403
+        (await synod.PostAsJsonAsync("/api/v1/auth/users/1/permissions/revoke",
+            new { permission = EOC.Finance.API.Constants.AppPermissions.ManageOrganization })).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Forbidden, (await synod.GetAsync("/api/v1/backup/verify/test.eocbak")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await synod.PostAsync("/api/v1/backup/restore/test.eocbak", null)).StatusCode);
+    }
+
+    [Fact]
+    public async Task SCOPE01_02_03_04_06_And_RBAC06_EnforceDepartmentIsolationUnitAdminAndSelfApproval()
+    {
+        using var isolatedFactory = new TestApiFactory();
+        await isolatedFactory.SeedAsync();
+
+        using (var scope = isolatedFactory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher<User>>();
+
+            db.IntermediateUnits.Add(new IntermediateUnit { Id = 801L, Name = "Unit 1", DioceseId = 1L });
+            db.IntermediateUnits.Add(new IntermediateUnit { Id = 802L, Name = "Unit 2 (Diocese 2)", DioceseId = 2L });
+            db.ChurchDepartments.AddRange(
+                new ChurchDepartment { Id = 811L, Name = "Dept A", ChurchId = 10L },
+                new ChurchDepartment { Id = 812L, Name = "Dept B", ChurchId = 10L }
+            );
+
+            var deptATreas = new User
+            {
+                Id = 821L, Name = "Dept A Treas", Email = "depta@test.local",
+                RoleId = 4L, DioceseId = 1L, ChurchId = 10L, DepartmentId = 811L, IsActive = true
+            };
+            deptATreas.PasswordHash = hasher.HashPassword(deptATreas, "Pass@123!");
+            db.Users.Add(deptATreas);
+
+            db.IncomeRecords.AddRange(
+                new Income { Id = 851L, ChurchId = 10L, DepartmentId = 811L, Amount = 100m, Currency = "ETB", Source = "Dept A", Category = "Tithe", Status = "APPROVED", CreatedBy = 821L, Date = DateTime.UtcNow },
+                new Income { Id = 852L, ChurchId = 10L, DepartmentId = 812L, Amount = 900m, Currency = "ETB", Source = "Dept B", Category = "Tithe", Status = "APPROVED", CreatedBy = 4L, Date = DateTime.UtcNow },
+                new Income { Id = 853L, ChurchId = 10L, DepartmentId = 812L, Amount = 50m, Currency = "ETB", Source = "Dept B Draft", Category = "Tithe", Status = "DRAFT", CreatedBy = 4L, Date = DateTime.UtcNow }
+            );
+            await db.SaveChangesAsync();
+        }
+
+        var deptAClient = await isolatedFactory.CreateClient().LetLoginAsync("depta@test.local");
+        var diocese1 = await isolatedFactory.CreateClient().LetLoginAsync("diocese1@test.local");
+        var synod = await isolatedFactory.CreateClient().LetLoginAsync("synod@test.local");
+
+        // SCOPE-01: Dept A user only sees Dept A approved total (100), not Church 10 total
+        var totalsResp = await deptAClient.GetFromJsonAsync<Dictionary<string, System.Text.Json.JsonElement>>("/api/v1/financial/totals");
+        Assert.Equal(100m, totalsResp!["approvedIncome"].GetDecimal());
+
+        // SCOPE-02: Dept A user cannot edit Dept B's draft -> 403
+        var crossDeptEdit = await deptAClient.PutAsJsonAsync("/api/v1/financial/income/853",
+            new { amount = 60m, source = "Tamper", category = "Tithe", departmentId = 812L });
+        Assert.Equal(HttpStatusCode.Forbidden, crossDeptEdit.StatusCode);
+
+        // SCOPE-04: Diocese 1 admin can create INTERMEDIATE_UNIT_ADMIN for Unit 801 without ChurchId -> 200, and denied for Unit 802 -> 403
+        var okUnitAdmin = await diocese1.PostAsJsonAsync("/api/v1/auth/accounts", new
+        {
+            name = "Unit 1 Admin", email = "unit801@test.local", roleId = 8L, intermediateUnitId = 801L
+        });
+        Assert.Equal(HttpStatusCode.OK, okUnitAdmin.StatusCode);
+
+        var badUnitAdmin = await diocese1.PostAsJsonAsync("/api/v1/auth/accounts", new
+        {
+            name = "Unit 2 Admin", email = "unit802@test.local", roleId = 8L, intermediateUnitId = 802L
+        });
+        Assert.Equal(HttpStatusCode.Forbidden, badUnitAdmin.StatusCode);
+
+        // RBAC-06: SYNOD_ADMIN cannot self-approve own transaction
+        (await synod.PostAsJsonAsync("/api/v1/auth/users/1/permissions/grant",
+            new { permission = EOC.Finance.API.Constants.AppPermissions.RecordIncome })).EnsureSuccessStatusCode();
+        (await synod.PostAsJsonAsync("/api/v1/auth/users/1/permissions/grant",
+            new { permission = EOC.Finance.API.Constants.AppPermissions.ApproveTransactions })).EnsureSuccessStatusCode();
+        var synodIncResp = await synod.PostAsJsonAsync("/api/v1/financial/income",
+            new { churchId = 10L, amount = 75m, currency = "ETB", source = "Synod", category = "Tithe" });
+        synodIncResp.EnsureSuccessStatusCode();
+        var synodInc = await synodIncResp.Content.ReadFromJsonAsync<Income>();
+        var synodSelfApprove = await synod.PostAsync($"/api/v1/financial/income/{synodInc!.Id}/approve", null);
+        Assert.Equal(HttpStatusCode.Forbidden, synodSelfApprove.StatusCode);
+
+        // SCOPE-06: Nonexistent department ID returns false
+        using var checkScope = isolatedFactory.Services.CreateScope();
+        var scopeSvc = checkScope.ServiceProvider.GetRequiredService<IChurchScopeService>();
+        var deptPrincipal = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(new[]
+        {
+            new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.NameIdentifier, "821"),
+            new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, EOC.Finance.API.Constants.AppRoles.Treasurer),
+            new System.Security.Claims.Claim("ChurchId", "10"),
+            new System.Security.Claims.Claim("DepartmentId", "99999")
+        }, "Test"));
+        Assert.False(await scopeSvc.CanAccessDepartmentAsync(deptPrincipal, 99999L));
+    }
+
+    [Fact]
+    public async Task FIN01_FIN03_FIN04_BudgetDepartmentIsolation_CurrencyReportIsolation_AndConcurrentPaymentIdempotency()
+    {
+        await using var conn = new Microsoft.Data.Sqlite.SqliteConnection("DataSource=:memory:");
+        await conn.OpenAsync();
+        var options = new DbContextOptionsBuilder<AppDbContext>().UseSqlite(conn).Options;
+        await using var db = new AppDbContext(options);
+        await db.Database.EnsureCreatedAsync();
+
+        db.Dioceses.Add(new Diocese { Id = 1L, Name = "Addis" });
+        db.Churches.AddRange(
+            new Church { Id = 10L, Name = "Church 10", DioceseId = 1L },
+            new Church { Id = 20L, Name = "Church 20", DioceseId = 1L }
+        );
+        db.Users.Add(new User { Id = 1L, Name = "Test User", Email = "u1@t.local", PasswordHash = "x", RoleId = 4L, ChurchId = 10L, DioceseId = 1L });
+        db.ChurchDepartments.AddRange(
+            new ChurchDepartment { Id = 101L, Name = "Dept A", ChurchId = 10L },
+            new ChurchDepartment { Id = 102L, Name = "Dept B", ChurchId = 10L }
+        );
+
+        var start = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var end = new DateTime(2026, 12, 31, 23, 59, 59, DateTimeKind.Utc);
+        db.Budgets.AddRange(
+            new Budget { ChurchId = 10L, DepartmentId = 101L, Category = "Maintenance", Amount = 5000m, Period = "YEARLY", StartDate = start, EndDate = end },
+            new Budget { ChurchId = 10L, DepartmentId = 102L, Category = "Maintenance", Amount = 3000m, Period = "YEARLY", StartDate = start, EndDate = end }
+        );
+        db.Expenses.AddRange(
+            new Expense { ChurchId = 10L, DepartmentId = 101L, Category = "Maintenance", Amount = 1200m, Currency = "ETB", Recipient = "R1", Status = "APPROVED", RequestedBy = 1L, Date = start.AddDays(5) },
+            new Expense { ChurchId = 10L, DepartmentId = 101L, Category = "Maintenance", Amount = 999m, Currency = "ETB", Recipient = "R2", Status = "REJECTED", RequestedBy = 1L, Date = start.AddDays(5) },
+            new Expense { ChurchId = 10L, DepartmentId = 102L, Category = "Maintenance", Amount = 700m, Currency = "ETB", Recipient = "R3", Status = "APPROVED", RequestedBy = 1L, Date = start.AddDays(5) }
+        );
+        db.IncomeRecords.AddRange(
+            new Income { ChurchId = 10L, DepartmentId = 101L, Category = "Tithe", Source = "Cash", Amount = 1000m, Currency = "ETB", Status = "APPROVED", CreatedBy = 1L, Date = DateTime.UtcNow },
+            new Income { ChurchId = 10L, DepartmentId = 101L, Category = "Tithe", Source = "Diaspora", Amount = 250m, Currency = "USD", Status = "APPROVED", CreatedBy = 1L, Date = DateTime.UtcNow }
+        );
+        await db.SaveChangesAsync();
+
+        // FIN-01: BudgetService counts APPROVED only and isolates Dept A from Dept B
+        var budgetService = new BudgetService(db);
+        var comparisons = await budgetService.GetBudgetVsActualAsync(10L, start, end);
+        Assert.Equal(2, comparisons.Count);
+        Assert.Equal(1200m, comparisons[0].ActualSpent);
+        Assert.Equal(3800m, comparisons[0].RemainingBalance);
+        Assert.Equal(700m, comparisons[1].ActualSpent);
+
+        // FIN-03: ReportService does not sum USD into ETB totals
+        var reportService = new ReportService(db);
+        var etbChurchReport = await reportService.GenerateChurchReportAsync(10L, "ALL", CancellationToken.None, "ETB");
+        var usdDeptReport = await reportService.GenerateDepartmentReportAsync(101L, "ALL", CancellationToken.None, "USD");
+        Assert.Equal(1000m, etbChurchReport.TotalIncome);
+        Assert.Equal(250m, usdDeptReport.TotalIncome);
+
+        // FIN-04: PaymentService concurrent/duplicate ClientTransactionId & cross-church isolation
+        var paymentService = new PaymentService(db);
+        var sharedUuid = Guid.NewGuid().ToString();
+        var p1 = await paymentService.InitiatePaymentAsync(new PaymentInitiateDto
+        {
+            PaymentType = "Tithe", OriginalAmount = 150m, CurrencyCode = "ETB", ChurchId = 10L, PaymentMethod = "Telebirr", ClientTransactionId = sharedUuid
+        }, 1L);
+        var p1Retry = await paymentService.InitiatePaymentAsync(new PaymentInitiateDto
+        {
+            PaymentType = "Tithe", OriginalAmount = 150m, CurrencyCode = "ETB", ChurchId = 10L, PaymentMethod = "Telebirr", ClientTransactionId = sharedUuid
+        }, 1L);
+        var pOtherChurch = await paymentService.InitiatePaymentAsync(new PaymentInitiateDto
+        {
+            PaymentType = "Tithe", OriginalAmount = 150m, CurrencyCode = "ETB", ChurchId = 20L, PaymentMethod = "Telebirr", ClientTransactionId = sharedUuid
+        }, 1L);
+
+        Assert.Equal(p1.PaymentId, p1Retry.PaymentId);
+        Assert.NotEqual(p1.PaymentId, pOtherChurch.PaymentId);
+        Assert.Equal(2, await db.Payments.CountAsync());
+    }
+
+    [Fact]
+    public async Task PAY02_PAY03_ProcessPaymentIdempotency_AndWebhookDuplicateSafety()
+    {
+        var treasurerA = await CreateAuthenticatedClientAsync("treasurerA@test.local");
+        var synod = await CreateAuthenticatedClientAsync("synod@test.local");
+
+        // PAY-03: Missing or invalid ClientTransactionId -> 400 INVALID_CLIENT_TRANSACTION_ID
+        var missingIdResp = await treasurerA.PostAsJsonAsync("/api/v1/payment/process", new
+        {
+            paymentType = "Tithe", originalAmount = 180m, currencyCode = "ETB", churchId = 10L, paymentMethod = "Cash"
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, missingIdResp.StatusCode);
+        Assert.Contains("INVALID_CLIENT_TRANSACTION_ID", await missingIdResp.Content.ReadAsStringAsync());
+
+        var invalidIdResp = await treasurerA.PostAsJsonAsync("/api/v1/payment/process", new
+        {
+            paymentType = "Tithe", originalAmount = 180m, currencyCode = "ETB", churchId = 10L, paymentMethod = "Cash", clientTransactionId = "not-a-uuid"
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, invalidIdResp.StatusCode);
+        Assert.Contains("INVALID_CLIENT_TRANSACTION_ID", await invalidIdResp.Content.ReadAsStringAsync());
+
+        var uuid = Guid.NewGuid().ToString();
+
+        // PAY-03: Sequential duplicate POST /api/v1/payment/process with same ClientTransactionId
+        var p1Resp = await treasurerA.PostAsJsonAsync("/api/v1/payment/process", new
+        {
+            paymentType = "Tithe", originalAmount = 180m, currencyCode = "ETB", churchId = 10L, paymentMethod = "Cash", clientTransactionId = uuid
+        });
+        p1Resp.EnsureSuccessStatusCode();
+        var p1 = await p1Resp.Content.ReadFromJsonAsync<PaymentReceiptDto>();
+
+        var p1DupResp = await treasurerA.PostAsJsonAsync("/api/v1/payment/process", new
+        {
+            paymentType = "Tithe", originalAmount = 180m, currencyCode = "ETB", churchId = 10L, paymentMethod = "Cash", clientTransactionId = uuid
+        });
+        p1DupResp.EnsureSuccessStatusCode();
+        var p1Dup = await p1DupResp.Content.ReadFromJsonAsync<PaymentReceiptDto>();
+
+        Assert.Equal(p1!.PaymentId, p1Dup!.PaymentId);
+        Assert.Equal(p1.ReceiptNumber, p1Dup.ReceiptNumber);
+
+        // Concurrent duplicate ProcessPaymentAsync on relational SQLite (enforces unique index + IdempotencyHelper recovery)
+        using (var relConn = new Microsoft.Data.Sqlite.SqliteConnection("DataSource=:memory:"))
+        {
+            await relConn.OpenAsync();
+            var relOpts = new DbContextOptionsBuilder<AppDbContext>().UseSqlite(relConn).Options;
+            await using (var setupCtx = new AppDbContext(relOpts))
+            {
+                await setupCtx.Database.EnsureCreatedAsync();
+                setupCtx.Dioceses.Add(new Diocese { Id = 1, Name = "Test Diocese" });
+                setupCtx.Churches.Add(new Church { Id = 10, Name = "Test Church 10", DioceseId = 1 });
+                setupCtx.Users.Add(new User { Id = 4, Name = "Treasurer", Email = "t4@test.local", PasswordHash = "h", RoleId = 5, ChurchId = 10 });
+                await setupCtx.SaveChangesAsync();
+            }
+
+            var concurrentUuid = Guid.NewGuid().ToString();
+            var concurrentTasks = Enumerable.Range(0, 4).Select(async _ =>
+            {
+                await using var ctx = new AppDbContext(relOpts);
+                var svc = new PaymentService(ctx);
+                return await svc.ProcessPaymentAsync(new PaymentCreateDto
+                {
+                    PaymentType = "Tithe",
+                    OriginalAmount = 210m,
+                    CurrencyCode = "ETB",
+                    ChurchId = 10L,
+                    PaymentMethod = "Cash",
+                    ClientTransactionId = concurrentUuid
+                }, 4L);
+            });
+            var concurrentResults = await Task.WhenAll(concurrentTasks);
+            Assert.Single(concurrentResults.Select(r => r.PaymentId).Distinct());
+        }
+
+        // Same UUID in Church 20 creates a distinct payment
+        var pOtherChurchResp = await synod.PostAsJsonAsync("/api/v1/payment/process", new
+        {
+            paymentType = "Tithe", originalAmount = 180m, currencyCode = "ETB", churchId = 20L, paymentMethod = "Cash", clientTransactionId = uuid
+        });
+        pOtherChurchResp.EnsureSuccessStatusCode();
+        var pOtherChurch = await pOtherChurchResp.Content.ReadFromJsonAsync<PaymentReceiptDto>();
+        Assert.NotEqual(p1.PaymentId, pOtherChurch!.PaymentId);
+
+        // PAY-02: Valid webhook + duplicate event idempotency, and completed payment cannot be overwritten
+        using var scope = _factory.Services.CreateScope();
+        var paymentService = scope.ServiceProvider.GetRequiredService<IPaymentService>();
+        var okHookP1 = await paymentService.HandleProviderWebhookAsync("cash", new PaymentWebhookDto
+        {
+            EventId = "EVT-PAY03-COMPLETE", ReceiptNumber = p1.ReceiptNumber, ProviderTransactionId = "PTX-PAY03-COMPLETE",
+            Status = "SUCCEEDED", Amount = 180m, CurrencyCode = "ETB"
+        });
+        Assert.True(okHookP1.Succeeded);
+
+        var repeatAfterComplete = await treasurerA.PostAsJsonAsync("/api/v1/payment/process", new
+        {
+            paymentType = "Tithe", originalAmount = 180m, currencyCode = "ETB", churchId = 10L, paymentMethod = "Cash", clientTransactionId = uuid, status = "Pending"
+        });
+        repeatAfterComplete.EnsureSuccessStatusCode();
+        var statusAfterRepeat = await treasurerA.GetFromJsonAsync<PaymentStatusDto>($"/api/v1/payment/status/{p1.ReceiptNumber}");
+        Assert.Equal("Completed", statusAfterRepeat?.Status);
+
+        var init = await paymentService.InitiatePaymentAsync(new PaymentInitiateDto
+        {
+            PaymentType = "Tithe", OriginalAmount = 300m, CurrencyCode = "ETB", ChurchId = 10L, PaymentMethod = "Telebirr"
+        }, 4L);
+
+        var okHook = await paymentService.HandleProviderWebhookAsync("telebirr", new PaymentWebhookDto
+        {
+            EventId = "EVT-PAY02-1", ReceiptNumber = init.ReceiptNumber, ProviderTransactionId = "PTX-PAY02-1",
+            Status = "SUCCEEDED", Amount = 300m, CurrencyCode = "ETB"
+        });
+        Assert.True(okHook.Succeeded);
+        Assert.False(okHook.Duplicate);
+
+        var dupHook = await paymentService.HandleProviderWebhookAsync("telebirr", new PaymentWebhookDto
+        {
+            EventId = "EVT-PAY02-1", ReceiptNumber = init.ReceiptNumber, ProviderTransactionId = "PTX-PAY02-1",
+            Status = "SUCCEEDED", Amount = 300m, CurrencyCode = "ETB"
+        });
+        Assert.True(dupHook.Succeeded);
+        Assert.True(dupHook.Duplicate);
+    }
+
+    [Fact]
+    public async Task PAY02_Webhook_UnrelatedDbUpdateException_Propagates_AndRollsBack()
+    {
+        using var connection = new Microsoft.Data.Sqlite.SqliteConnection("DataSource=:memory:");
+        await connection.OpenAsync();
+
+        var interceptor = new ThrowOnIncomeSaveInterceptor();
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseSqlite(connection)
+            .AddInterceptors(interceptor)
+            .Options;
+
+        await using var context = new AppDbContext(options);
+        await context.Database.EnsureCreatedAsync();
+
+        var diocese = new Diocese { Id = 1, Name = "Webhook Test Diocese" };
+        var church = new Church { Id = 101, Name = "Webhook Test Church", DioceseId = 1 };
+        var user = new User { Id = 4, Name = "Treasurer", Email = "hook4@test.local", PasswordHash = "h", RoleId = 5, ChurchId = 101 };
+        var payment = new Payment
+        {
+            Id = Guid.NewGuid(),
+            PaymentType = "Tithe",
+            OriginalAmount = 250m,
+            Amount = 250m,
+            CurrencyCode = "ETB",
+            ExchangeRate = 1m,
+            ChurchId = 101,
+            PaymentMethod = "Telebirr",
+            Status = "Pending",
+            CreatedBy = 4L,
+            ReceiptNumber = "RCPT-HOOK-ERR-1"
+        };
+        context.Dioceses.Add(diocese);
+        context.Churches.Add(church);
+        context.Users.Add(user);
+        context.Payments.Add(payment);
+        await context.SaveChangesAsync();
+
+        interceptor.ShouldFail = true;
+        var service = new PaymentService(context);
+
+        await Assert.ThrowsAsync<DbUpdateException>(() => service.HandleProviderWebhookAsync("telebirr", new PaymentWebhookDto
+        {
+            EventId = "EVT-FAIL-1",
+            ReceiptNumber = "RCPT-HOOK-ERR-1",
+            ProviderTransactionId = "PTX-FAIL-1",
+            Status = "SUCCEEDED",
+            Amount = 250m,
+            CurrencyCode = "ETB"
+        }));
+
+        await using var verifyContext = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(connection).Options);
+        var savedPayment = await verifyContext.Payments.AsNoTracking().SingleAsync(p => p.Id == payment.Id);
+        Assert.Equal("Pending", savedPayment.Status);
+        Assert.Empty(await verifyContext.IncomeRecords.AsNoTracking().ToListAsync());
+    }
+
+    [Fact]
+    public async Task ReportCsvExport_NeutralizesFormulaInjection()
+    {
+        await _factory.SeedAsync();
+        var synod = await CreateAuthenticatedClientAsync("synod@test.local");
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var church = await db.Churches.FindAsync(10L);
+            Assert.NotNull(church);
+            church!.Name = "=CMD|'/C calc'!A0";
+            await db.SaveChangesAsync();
+        }
+
+        var resp = await synod.GetAsync("/api/v1/report/church/10/export?period=ALL");
+        resp.EnsureSuccessStatusCode();
+        var csv = await resp.Content.ReadAsStringAsync();
+
+        Assert.Contains("\"'=CMD|'/C calc'!A0\"", csv);
+        Assert.DoesNotContain(",\"=CMD", csv);
+    }
+
+    private sealed class ThrowOnIncomeSaveInterceptor : Microsoft.EntityFrameworkCore.Diagnostics.SaveChangesInterceptor
+    {
+        public bool ShouldFail { get; set; }
+
+        public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int>> SavingChangesAsync(
+            Microsoft.EntityFrameworkCore.Diagnostics.DbContextEventData eventData,
+            Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (ShouldFail)
+            {
+                throw new DbUpdateException("Simulated non-unique DB error", new Exception("FOREIGN KEY constraint failed"));
+            }
+            return base.SavingChangesAsync(eventData, result, cancellationToken);
+        }
+    }
+}
+
+internal sealed class TestGroupManager : Microsoft.AspNetCore.SignalR.IGroupManager
+{
+    public List<string> AddedGroups { get; } = new();
+    public Task AddToGroupAsync(string connectionId, string groupName, CancellationToken cancellationToken = default)
+    {
+        AddedGroups.Add(groupName);
+        return Task.CompletedTask;
+    }
+    public Task RemoveFromGroupAsync(string connectionId, string groupName, CancellationToken cancellationToken = default) => Task.CompletedTask;
+}
+
+internal sealed class TestHubCallerContext : Microsoft.AspNetCore.SignalR.HubCallerContext
+{
+    public TestHubCallerContext(System.Security.Claims.ClaimsPrincipal user) => User = user;
+    public override string ConnectionId => "test-conn-1";
+    public override string? UserIdentifier => User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+    public override System.Security.Claims.ClaimsPrincipal User { get; }
+    public override IDictionary<object, object?> Items { get; } = new Dictionary<object, object?>();
+    public override Microsoft.AspNetCore.Http.Features.IFeatureCollection Features { get; } = new Microsoft.AspNetCore.Http.Features.FeatureCollection();
+    public override CancellationToken ConnectionAborted => CancellationToken.None;
+    public override void Abort() { }
+}
+
+internal static class TestHttpClientAuthExtensions
+{
+    public static async Task<HttpClient> LetLoginAsync(this HttpClient client, string email)
+    {
+        var loginResp = await client.PostAsJsonAsync("/api/auth/login", new { email, password = "Pass@123!" });
+        loginResp.EnsureSuccessStatusCode();
+        var auth = await loginResp.Content.ReadFromJsonAsync<AuthResponseDto>();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", auth!.Token);
+        return client;
     }
 }

@@ -35,6 +35,9 @@ fun ApprovalsScreen(viewModel: FinancialViewModel, onBack: () -> Unit, @Suppress
     var selectedTab by remember { mutableIntStateOf(0) }
     val incomeList by viewModel.income.collectAsState(initial = emptyList())
     val expenseList by viewModel.expenses.collectAsState(initial = emptyList())
+    val currentRole by viewModel.currentRole.collectAsState()
+    val canApprove = remember(currentRole) { canApproveInApprovalsUi(currentRole) }
+    val canReject = remember(currentRole) { canRejectInApprovalsUi(currentRole) }
 
     val pendingIncome = incomeList.filter { it.status.equals("SUBMITTED", true) || it.status.equals("PENDING", true) }
     val pendingExpenses = expenseList.filter { it.status.equals("SUBMITTED", true) || it.status.equals("PENDING", true) }
@@ -162,12 +165,16 @@ fun ApprovalsScreen(viewModel: FinancialViewModel, onBack: () -> Unit, @Suppress
             if (selectedTab == 0) {
                 PendingIncomeList(
                     items = pendingIncome,
+                    canApprove = canApprove,
+                    canReject = canReject,
                     onApprove = { inc -> pendingDialog = PendingApprovalAction(inc.id, inc.source, isIncome = true, isApprove = true) },
                     onReject = { inc -> pendingDialog = PendingApprovalAction(inc.id, inc.source, isIncome = true, isApprove = false) }
                 )
             } else {
                 PendingExpenseList(
                     items = pendingExpenses,
+                    canApprove = canApprove,
+                    canReject = canReject,
                     onApprove = { exp -> pendingDialog = PendingApprovalAction(exp.id, exp.recipient ?: exp.category, isIncome = false, isApprove = true) },
                     onReject = { exp -> pendingDialog = PendingApprovalAction(exp.id, exp.recipient ?: exp.category, isIncome = false, isApprove = false) }
                 )
@@ -177,7 +184,13 @@ fun ApprovalsScreen(viewModel: FinancialViewModel, onBack: () -> Unit, @Suppress
 }
 
 @Composable
-fun PendingIncomeList(items: List<Income>, onApprove: (Income) -> Unit, onReject: (Income) -> Unit) {
+fun PendingIncomeList(
+    items: List<Income>,
+    canApprove: Boolean,
+    canReject: Boolean,
+    onApprove: (Income) -> Unit,
+    onReject: (Income) -> Unit
+) {
     if (items.isEmpty()) {
         EmptyState("No submitted income records waiting for approval.")
     } else {
@@ -189,6 +202,8 @@ fun PendingIncomeList(items: List<Income>, onApprove: (Income) -> Unit, onReject
                     category = income.category ?: "Tithe",
                     status = income.status,
                     date = EthiopianDateUtils.formatEthiopianDate(income.date),
+                    canApprove = canApprove,
+                    canReject = canReject,
                     onApprove = { onApprove(income) },
                     onReject = { onReject(income) },
                     color = SuccessGreen
@@ -199,7 +214,13 @@ fun PendingIncomeList(items: List<Income>, onApprove: (Income) -> Unit, onReject
 }
 
 @Composable
-fun PendingExpenseList(items: List<Expense>, onApprove: (Expense) -> Unit, onReject: (Expense) -> Unit) {
+fun PendingExpenseList(
+    items: List<Expense>,
+    canApprove: Boolean,
+    canReject: Boolean,
+    onApprove: (Expense) -> Unit,
+    onReject: (Expense) -> Unit
+) {
     if (items.isEmpty()) {
         EmptyState("No submitted expense requests waiting for approval.")
     } else {
@@ -211,6 +232,8 @@ fun PendingExpenseList(items: List<Expense>, onApprove: (Expense) -> Unit, onRej
                     category = expense.category,
                     status = expense.status,
                     date = EthiopianDateUtils.formatEthiopianDate(expense.date),
+                    canApprove = canApprove,
+                    canReject = canReject,
                     onApprove = { onApprove(expense) },
                     onReject = { onReject(expense) },
                     color = ErrorRed
@@ -227,6 +250,8 @@ fun ApprovalCard(
     category: String,
     status: String,
     date: String,
+    canApprove: Boolean,
+    canReject: Boolean,
     onApprove: () -> Unit,
     onReject: () -> Unit,
     color: Color
@@ -256,23 +281,35 @@ fun ApprovalCard(
                 Text(date, fontSize = 12.sp, color = TextSecondary)
             }
             Spacer(Modifier.height(16.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedButton(
-                    onClick = onReject,
-                    modifier = Modifier.weight(1f).height(48.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = ErrorRed)
-                ) {
-                    Text("Reject")
+            if (canApprove || canReject) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (canReject) {
+                        OutlinedButton(
+                            onClick = onReject,
+                            modifier = Modifier.weight(1f).height(48.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = ErrorRed)
+                        ) {
+                            Text("Reject")
+                        }
+                    }
+                    if (canApprove) {
+                        Button(
+                            onClick = onApprove,
+                            modifier = Modifier.weight(1f).height(48.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = OrthodoxBlue)
+                        ) {
+                            Text("Approve")
+                        }
+                    }
                 }
-                Button(
-                    onClick = onApprove,
-                    modifier = Modifier.weight(1f).height(48.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = OrthodoxBlue)
-                ) {
-                    Text("Approve")
-                }
+            } else {
+                Text(
+                    text = "Read-only view (approval/rejection permission not granted)",
+                    fontSize = 12.sp,
+                    color = TextSecondary
+                )
             }
         }
     }
@@ -292,4 +329,34 @@ fun EmptyState(message: String) {
 @Composable
 private fun Icon(icon: androidx.compose.ui.graphics.vector.ImageVector, contentDescription: String?, size: androidx.compose.ui.unit.Dp, tint: Color) {
     androidx.compose.material3.Icon(icon, contentDescription, modifier = Modifier.size(size), tint = tint)
+}
+
+internal fun canApproveInApprovalsUi(role: UserRole): Boolean {
+    if (role == UserRole.SYNOD_ADMIN) return true
+    val perms = com.example.orthodoxapp.security.SecurityManager.getPermissions()
+    if (role == UserRole.FINANCIAL_CONTROLLER || perms.isNotEmpty()) {
+        return com.example.orthodoxapp.security.SecurityManager.hasPermission(
+            com.example.orthodoxapp.utils.AppPermissions.APPROVE_TRANSACTIONS
+        )
+    }
+    return com.example.orthodoxapp.security.SecurityManager.canPerform(
+        role,
+        com.example.orthodoxapp.security.SecurityManager.Action.APPROVE,
+        com.example.orthodoxapp.security.SecurityManager.Resource.FINANCIALS
+    )
+}
+
+internal fun canRejectInApprovalsUi(role: UserRole): Boolean {
+    if (role == UserRole.SYNOD_ADMIN) return true
+    val perms = com.example.orthodoxapp.security.SecurityManager.getPermissions()
+    if (role == UserRole.FINANCIAL_CONTROLLER || perms.isNotEmpty()) {
+        return com.example.orthodoxapp.security.SecurityManager.hasPermission(
+            com.example.orthodoxapp.utils.AppPermissions.REJECT_TRANSACTIONS
+        )
+    }
+    return com.example.orthodoxapp.security.SecurityManager.canPerform(
+        role,
+        com.example.orthodoxapp.security.SecurityManager.Action.APPROVE,
+        com.example.orthodoxapp.security.SecurityManager.Resource.FINANCIALS
+    )
 }

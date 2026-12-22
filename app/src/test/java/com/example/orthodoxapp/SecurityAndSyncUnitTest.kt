@@ -22,28 +22,28 @@ import java.lang.reflect.Proxy
 class SecurityAndSyncUnitTest {
 
     @Test
-    fun roleMapping_coversAllSixBackendRoles_andFailsClosedForUnknown() {
+    fun roleMapping_coversAllSevenBackendRoles_andFailsClosedForUnknown() {
         assertEquals(UserRole.SYNOD_ADMIN, SecurityManager.getRoleFromId(1L))
         assertEquals(UserRole.DIOCESE_ADMIN, SecurityManager.getRoleFromId(2L))
+        assertEquals(UserRole.INTERMEDIATE_UNIT_ADMIN, SecurityManager.getRoleFromId(8L))
         assertEquals(UserRole.CHURCH_ADMIN, SecurityManager.getRoleFromId(3L))
         assertEquals(UserRole.TREASURER, SecurityManager.getRoleFromId(4L))
-        assertEquals(UserRole.APPROVER, SecurityManager.getRoleFromId(5L))
-        assertEquals(UserRole.AUDITOR, SecurityManager.getRoleFromId(6L))
+        assertEquals(UserRole.FINANCIAL_CONTROLLER, SecurityManager.getRoleFromId(5L))
         assertEquals(UserRole.MEMBER, SecurityManager.getRoleFromId(7L))
+        assertNull(SecurityManager.getRoleFromId(6L))
+        assertNull(SecurityManager.getRoleFromId(9L))
         assertNull(SecurityManager.getRoleFromId(999L))
     }
 
     @Test
-    fun rolePermissions_auditorReadOnly_treasurerCannotApprove_approverCannotCreate() {
-        assertTrue(SecurityManager.canPerform(UserRole.AUDITOR, SecurityManager.Action.READ, SecurityManager.Resource.FINANCIALS))
-        assertFalse(SecurityManager.canPerform(UserRole.AUDITOR, SecurityManager.Action.CREATE, SecurityManager.Resource.FINANCIALS))
-        assertFalse(SecurityManager.canPerform(UserRole.AUDITOR, SecurityManager.Action.APPROVE, SecurityManager.Resource.FINANCIALS))
+    fun rolePermissions_financialControllerRequiresExplicitPermissions_treasurerCannotApprove() {
+        assertTrue(SecurityManager.canPerform(UserRole.FINANCIAL_CONTROLLER, SecurityManager.Action.READ, SecurityManager.Resource.FINANCIALS))
+        assertFalse(SecurityManager.canPerform(UserRole.FINANCIAL_CONTROLLER, SecurityManager.Action.CREATE, SecurityManager.Resource.FINANCIALS))
+        assertFalse(SecurityManager.canPerform(UserRole.FINANCIAL_CONTROLLER, SecurityManager.Action.APPROVE, SecurityManager.Resource.FINANCIALS))
+        assertFalse(SecurityManager.canPerform(UserRole.FINANCIAL_CONTROLLER, SecurityManager.Action.AUDIT, SecurityManager.Resource.FINANCIALS))
 
         assertTrue(SecurityManager.canPerform(UserRole.TREASURER, SecurityManager.Action.CREATE, SecurityManager.Resource.FINANCIALS))
         assertFalse(SecurityManager.canPerform(UserRole.TREASURER, SecurityManager.Action.APPROVE, SecurityManager.Resource.FINANCIALS))
-
-        assertTrue(SecurityManager.canPerform(UserRole.APPROVER, SecurityManager.Action.APPROVE, SecurityManager.Resource.FINANCIALS))
-        assertFalse(SecurityManager.canPerform(UserRole.APPROVER, SecurityManager.Action.CREATE, SecurityManager.Resource.FINANCIALS))
     }
 
     @Test
@@ -54,14 +54,17 @@ class SecurityAndSyncUnitTest {
         val syncDao = object : SyncDao {
             override suspend fun addToQueue(item: SyncQueue): Long = 1L
             override fun getQueue(): Flow<List<SyncQueue>> = emptyFlow()
+            override fun getActiveAndFailedQueue(): Flow<List<SyncQueue>> = emptyFlow()
             override suspend fun getNextInQueue(): SyncQueue? = null
             override suspend fun markAsSynced(id: Long) { syncedIds.add(id) }
+            override suspend fun retryFailedItem(id: Long) {}
+            override suspend fun removeByEntity(entityType: String, entityId: Long) {}
             override suspend fun removeFromQueue(item: SyncQueue) {}
             override suspend fun updateQueueItem(item: SyncQueue) { updatedItems.add(item) }
             override suspend fun clearQueue() {}
         }
 
-        val sampleExpense = Expense(id = 42L, churchId = 10L, accountId = 1L, amount = 250.0, category = "Maintenance", requestedBy = 4L, recipient = "Vendor")
+        val sampleExpense = Expense(id = 42L, churchId = 10L, accountId = 1L, amount = java.math.BigDecimal("250.00"), category = "Maintenance", requestedBy = 4L, recipient = "Vendor")
         val financeDao = Proxy.newProxyInstance(
             FinanceDao::class.java.classLoader,
             arrayOf(FinanceDao::class.java)
@@ -126,5 +129,62 @@ class SecurityAndSyncUnitTest {
         assertFalse(com.example.orthodoxapp.security.SecurityManager.isTokenValid())
         assertNull(com.example.orthodoxapp.security.SecurityManager.getAuthenticatedUser())
         assertNull(com.example.orthodoxapp.security.SecurityManager.getAuthToken())
+    }
+
+    @Test
+    fun navGraph_routesAllSevenCoreRoles_andFallsBackSafely() {
+        assertEquals(com.example.orthodoxapp.ui.Screen.SynodDashboard.route, com.example.orthodoxapp.ui.getDashboardRouteForRoleString("synod_admin"))
+        assertEquals(com.example.orthodoxapp.ui.Screen.DioceseDashboard.baseRoute, com.example.orthodoxapp.ui.getDashboardRouteForRoleString("diocese_admin"))
+        assertEquals(com.example.orthodoxapp.ui.Screen.Hierarchy.route, com.example.orthodoxapp.ui.getDashboardRouteForRoleString("intermediate_unit_admin"))
+        assertEquals(com.example.orthodoxapp.ui.Screen.ChurchDashboard.route, com.example.orthodoxapp.ui.getDashboardRouteForRoleString("church_admin"))
+        assertEquals(com.example.orthodoxapp.ui.Screen.ChurchDashboard.route, com.example.orthodoxapp.ui.getDashboardRouteForRoleString("treasurer"))
+        assertEquals(com.example.orthodoxapp.ui.Screen.Approvals.route, com.example.orthodoxapp.ui.getDashboardRouteForRoleString("financial_controller"))
+        assertEquals(com.example.orthodoxapp.ui.Screen.Dashboard.route, com.example.orthodoxapp.ui.getDashboardRouteForRoleString("member"))
+        assertEquals(com.example.orthodoxapp.ui.Screen.Dashboard.route, com.example.orthodoxapp.ui.getDashboardRouteForRoleString("unknown_role"))
+        assertTrue(com.example.orthodoxapp.ui.allowedRolesForHierarchyRoute().contains(UserRole.INTERMEDIATE_UNIT_ADMIN))
+    }
+
+    @Test
+    fun approvalsUi_gatesApproveAndRejectByIndependentPermissions() {
+        val fcUser = User(
+            id = 5L,
+            name = "Controller",
+            email = "fc@church.org",
+            passwordHash = "",
+            roleId = com.example.orthodoxapp.utils.Constants.ROLE_FINANCIAL_CONTROLLER,
+            churchId = 10L,
+            role = "FINANCIAL_CONTROLLER"
+        )
+
+        // Audit-only FINANCIAL_CONTROLLER cannot approve or reject
+        com.example.orthodoxapp.security.SecurityManager.authenticate(
+            fcUser,
+            "eyJfc.audit.only",
+            listOf(com.example.orthodoxapp.utils.AppPermissions.AUDIT_FINANCES)
+        )
+        assertFalse(com.example.orthodoxapp.ui.canApproveInApprovalsUi(UserRole.FINANCIAL_CONTROLLER))
+        assertFalse(com.example.orthodoxapp.ui.canRejectInApprovalsUi(UserRole.FINANCIAL_CONTROLLER))
+
+        // Approval-only FINANCIAL_CONTROLLER can approve but not reject unless REJECT_TRANSACTIONS is granted
+        com.example.orthodoxapp.security.SecurityManager.authenticate(
+            fcUser,
+            "eyJfc.approve.only",
+            listOf(com.example.orthodoxapp.utils.AppPermissions.APPROVE_TRANSACTIONS)
+        )
+        assertTrue(com.example.orthodoxapp.ui.canApproveInApprovalsUi(UserRole.FINANCIAL_CONTROLLER))
+        assertFalse(com.example.orthodoxapp.ui.canRejectInApprovalsUi(UserRole.FINANCIAL_CONTROLLER))
+
+        // Both APPROVE_TRANSACTIONS and REJECT_TRANSACTIONS granted
+        com.example.orthodoxapp.security.SecurityManager.authenticate(
+            fcUser,
+            "eyJfc.approve.reject",
+            listOf(
+                com.example.orthodoxapp.utils.AppPermissions.APPROVE_TRANSACTIONS,
+                com.example.orthodoxapp.utils.AppPermissions.REJECT_TRANSACTIONS
+            )
+        )
+        assertTrue(com.example.orthodoxapp.ui.canApproveInApprovalsUi(UserRole.FINANCIAL_CONTROLLER))
+        assertTrue(com.example.orthodoxapp.ui.canRejectInApprovalsUi(UserRole.FINANCIAL_CONTROLLER))
+        com.example.orthodoxapp.security.SecurityManager.logout()
     }
 }
