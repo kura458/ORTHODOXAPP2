@@ -1,6 +1,7 @@
 package com.example.orthodoxapp.data.model
 
 import androidx.room.*
+import java.math.BigDecimal
 
 /**
  * Ethiopian Orthodox Church 7 Core Administrative & Financial Roles
@@ -196,8 +197,9 @@ data class Account(
 data class Income(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val churchId: Long,
+    val departmentId: Long? = null,
     val accountId: Long,
-    val amount: Double, // Converted to ETB
+    val amount: BigDecimal, // Converted to ETB
     val source: String, // Tithe, Donation
     val status: String = "PENDING", // PENDING, APPROVED
     val createdBy: Long,
@@ -207,7 +209,7 @@ data class Income(
     val description: String? = null,
     val paymentMethod: String? = "Cash",
     val referenceNumber: String? = null,
-    val originalAmount: Double? = null,
+    val originalAmount: BigDecimal? = null,
     val originalCurrency: String? = "ETB",
     val clientTransactionId: String? = java.util.UUID.randomUUID().toString()
 )
@@ -225,8 +227,9 @@ data class Income(
 data class Expense(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val churchId: Long,
+    val departmentId: Long? = null,
     val accountId: Long,
-    val amount: Double,
+    val amount: BigDecimal,
     val category: String,
     val status: String = "PENDING", // PENDING, APPROVED, REJECTED
     val requestedBy: Long,
@@ -576,8 +579,8 @@ data class SalaryApproval(
 data class Payment(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val paymentType: String,
-    val amount: Double,
-    val originalAmount: Double,
+    val amount: BigDecimal,
+    val originalAmount: BigDecimal,
     val currencyCode: String,
     val paymentDate: Long = System.currentTimeMillis(),
     val churchId: Long,

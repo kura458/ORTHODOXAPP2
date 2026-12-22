@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.orthodoxapp.data.local.dao.FinanceDao
@@ -51,9 +52,10 @@ import com.example.orthodoxapp.data.model.Certificate
         ChurchAsset::class,
         FinancialApproval::class
     ],
-    version = 28,
+    version = 29,
     exportSchema = true
 )
+@TypeConverters(MoneyTypeConverters::class)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun financeDao(): FinanceDao
     abstract fun userDao(): UserDao
@@ -117,6 +119,114 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_28_29 = object : Migration(28, 29) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Convert REAL monetary columns in income, expenses, and payments to exact TEXT decimals
+                // and add structured departmentId to income and expenses without losing precision.
+                db.execSQL("""
+                    CREATE TABLE income_new (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        churchId INTEGER NOT NULL,
+                        departmentId INTEGER,
+                        accountId INTEGER NOT NULL,
+                        amount TEXT NOT NULL,
+                        source TEXT NOT NULL,
+                        status TEXT NOT NULL,
+                        createdBy INTEGER NOT NULL,
+                        approvedBy INTEGER,
+                        category TEXT,
+                        date INTEGER NOT NULL,
+                        description TEXT,
+                        paymentMethod TEXT,
+                        referenceNumber TEXT,
+                        originalAmount TEXT,
+                        originalCurrency TEXT,
+                        clientTransactionId TEXT,
+                        FOREIGN KEY(churchId) REFERENCES churches(id) ON DELETE CASCADE,
+                        FOREIGN KEY(accountId) REFERENCES accounts(id) ON DELETE CASCADE,
+                        FOREIGN KEY(createdBy) REFERENCES users(id) ON DELETE SET NULL,
+                        FOREIGN KEY(approvedBy) REFERENCES users(id) ON DELETE SET NULL
+                    )
+                """.trimIndent())
+                db.execSQL("""
+                    INSERT INTO income_new (id, churchId, departmentId, accountId, amount, source, status, createdBy, approvedBy, category, date, description, paymentMethod, referenceNumber, originalAmount, originalCurrency, clientTransactionId)
+                    SELECT id, churchId, NULL, accountId, PRINTF('%.2f', amount), source, status, createdBy, approvedBy, category, date, description, paymentMethod, referenceNumber,
+                           CASE WHEN originalAmount IS NOT NULL THEN PRINTF('%.2f', originalAmount) ELSE NULL END,
+                           originalCurrency, clientTransactionId
+                    FROM income
+                """.trimIndent())
+                db.execSQL("DROP TABLE income")
+                db.execSQL("ALTER TABLE income_new RENAME TO income")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_income_churchId ON income(churchId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_income_accountId ON income(accountId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_income_createdBy ON income(createdBy)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_income_approvedBy ON income(approvedBy)")
+
+                db.execSQL("""
+                    CREATE TABLE expenses_new (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        churchId INTEGER NOT NULL,
+                        departmentId INTEGER,
+                        accountId INTEGER NOT NULL,
+                        amount TEXT NOT NULL,
+                        category TEXT NOT NULL,
+                        status TEXT NOT NULL,
+                        requestedBy INTEGER NOT NULL,
+                        approvedBy INTEGER,
+                        recipient TEXT,
+                        date INTEGER NOT NULL,
+                        description TEXT,
+                        paymentMethod TEXT,
+                        referenceNumber TEXT,
+                        clientTransactionId TEXT,
+                        FOREIGN KEY(churchId) REFERENCES churches(id) ON DELETE CASCADE,
+                        FOREIGN KEY(accountId) REFERENCES accounts(id) ON DELETE CASCADE,
+                        FOREIGN KEY(requestedBy) REFERENCES users(id) ON DELETE SET NULL,
+                        FOREIGN KEY(approvedBy) REFERENCES users(id) ON DELETE SET NULL
+                    )
+                """.trimIndent())
+                db.execSQL("""
+                    INSERT INTO expenses_new (id, churchId, departmentId, accountId, amount, category, status, requestedBy, approvedBy, recipient, date, description, paymentMethod, referenceNumber, clientTransactionId)
+                    SELECT id, churchId, NULL, accountId, PRINTF('%.2f', amount), category, status, requestedBy, approvedBy, recipient, date, description, paymentMethod, referenceNumber, clientTransactionId
+                    FROM expenses
+                """.trimIndent())
+                db.execSQL("DROP TABLE expenses")
+                db.execSQL("ALTER TABLE expenses_new RENAME TO expenses")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_expenses_churchId ON expenses(churchId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_expenses_accountId ON expenses(accountId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_expenses_requestedBy ON expenses(requestedBy)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_expenses_approvedBy ON expenses(approvedBy)")
+
+                db.execSQL("""
+                    CREATE TABLE payments_new (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        paymentType TEXT NOT NULL,
+                        amount TEXT NOT NULL,
+                        originalAmount TEXT NOT NULL,
+                        currencyCode TEXT NOT NULL,
+                        paymentDate INTEGER NOT NULL,
+                        churchId INTEGER NOT NULL,
+                        memberId INTEGER,
+                        paymentMethod TEXT NOT NULL,
+                        referenceNumber TEXT,
+                        status TEXT NOT NULL,
+                        receiptNumber TEXT NOT NULL,
+                        clientTransactionId TEXT,
+                        isSynced INTEGER NOT NULL,
+                        FOREIGN KEY(churchId) REFERENCES churches(id) ON DELETE CASCADE
+                    )
+                """.trimIndent())
+                db.execSQL("""
+                    INSERT INTO payments_new (id, paymentType, amount, originalAmount, currencyCode, paymentDate, churchId, memberId, paymentMethod, referenceNumber, status, receiptNumber, clientTransactionId, isSynced)
+                    SELECT id, paymentType, PRINTF('%.2f', amount), PRINTF('%.2f', originalAmount), currencyCode, paymentDate, churchId, memberId, paymentMethod, referenceNumber, status, receiptNumber, clientTransactionId, isSynced
+                    FROM payments
+                """.trimIndent())
+                db.execSQL("DROP TABLE payments")
+                db.execSQL("ALTER TABLE payments_new RENAME TO payments")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_payments_churchId ON payments(churchId)")
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -124,7 +234,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "orthodox_database"
                 )
-                .addMigrations(MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28)
+                .addMigrations(MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29)
                 .fallbackToDestructiveMigration()
                 .build()
                 INSTANCE = instance

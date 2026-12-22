@@ -94,7 +94,7 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
             val receiptNumber: String,
             val checkoutUrl: String,
             val provider: String,
-            val amountEtb: Double
+            val amountEtb: java.math.BigDecimal
         ) : GatewayPaymentState()
         data class Verified(val receiptNumber: String) : GatewayPaymentState()
         data class Failed(val message: String) : GatewayPaymentState()
@@ -105,7 +105,7 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
 
     fun initiateGatewayPayment(
         paymentType: String,
-        originalAmount: Double,
+        originalAmount: java.math.BigDecimal,
         currencyCode: String,
         churchId: Long,
         paymentMethod: String,
@@ -643,15 +643,15 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
     }.flatMapLatest { it }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun addIncome(
-        amount: Double, 
-        source: String, 
-        accountId: Long, 
-        churchId: Long, 
-        category: String? = null, 
-        description: String? = null, 
-        paymentMethod: String? = "Cash", 
+        amount: java.math.BigDecimal,
+        source: String,
+        accountId: Long,
+        churchId: Long,
+        category: String? = null,
+        description: String? = null,
+        paymentMethod: String? = "Cash",
         referenceNumber: String? = null,
-        originalAmount: Double? = null,
+        originalAmount: java.math.BigDecimal? = null,
         originalCurrency: String? = "ETB"
     ) {
         val ref = referenceNumber ?: "INC-${System.currentTimeMillis().toString().takeLast(8)}"
@@ -676,7 +676,7 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
         }
     }
 
-    fun addExpense(amount: Double, recipient: String, accountId: Long, churchId: Long, category: String? = "Other", description: String? = null, paymentMethod: String? = "Cash", referenceNumber: String? = null) {
+    fun addExpense(amount: java.math.BigDecimal, recipient: String, accountId: Long, churchId: Long, category: String? = "Other", description: String? = null, paymentMethod: String? = "Cash", referenceNumber: String? = null) {
         val ref = referenceNumber ?: "EXP-${System.currentTimeMillis().toString().takeLast(8)}"
         viewModelScope.launch { 
             val targetAccountId = if (accountId == 1L) {

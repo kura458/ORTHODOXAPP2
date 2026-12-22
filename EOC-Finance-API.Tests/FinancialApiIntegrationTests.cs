@@ -1790,13 +1790,13 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
             db.Users.Add(deptMgr);
 
             db.IncomeRecords.AddRange(
-                new Income { ChurchId = 10L, Amount = 1000m, Source = "Tithe", Category = "Sunday School", Description = "[DEPT:601]", Status = "APPROVED", CreatedBy = 4L, Date = DateTime.UtcNow },
-                new Income { ChurchId = 10L, Amount = 5000m, Source = "Tithe", Category = "Sunday School", Description = "[DEPT:601]", Status = "SUBMITTED", CreatedBy = 4L, Date = DateTime.UtcNow },
-                new Income { ChurchId = 10L, Amount = 2500m, Source = "Tithe", Category = "Sunday School", Description = "[DEPT:601]", Status = "REJECTED", CreatedBy = 4L, Date = DateTime.UtcNow }
+                new Income { ChurchId = 10L, DepartmentId = 601L, Amount = 1000m, Source = "Tithe", Category = "Sunday School", Status = "APPROVED", CreatedBy = 4L, Date = DateTime.UtcNow },
+                new Income { ChurchId = 10L, DepartmentId = 601L, Amount = 5000m, Source = "Tithe", Category = "Sunday School", Status = "SUBMITTED", CreatedBy = 4L, Date = DateTime.UtcNow },
+                new Income { ChurchId = 10L, DepartmentId = 601L, Amount = 2500m, Source = "Tithe", Category = "Sunday School", Status = "REJECTED", CreatedBy = 4L, Date = DateTime.UtcNow }
             );
             db.Expenses.AddRange(
-                new Expense { ChurchId = 10L, Amount = 500m, Recipient = "Books", Category = "Sunday School", Description = "[DEPT:601]", Status = "APPROVED", RequestedBy = 4L, Date = DateTime.UtcNow },
-                new Expense { ChurchId = 10L, Amount = 900m, Recipient = "Pending", Category = "Sunday School", Description = "[DEPT:601]", Status = "SUBMITTED", RequestedBy = 4L, Date = DateTime.UtcNow }
+                new Expense { ChurchId = 10L, DepartmentId = 601L, Amount = 500m, Recipient = "Books", Category = "Sunday School", Status = "APPROVED", RequestedBy = 4L, Date = DateTime.UtcNow },
+                new Expense { ChurchId = 10L, DepartmentId = 601L, Amount = 900m, Recipient = "Pending", Category = "Sunday School", Status = "SUBMITTED", RequestedBy = 4L, Date = DateTime.UtcNow }
             );
             await db.SaveChangesAsync();
         }
@@ -2103,6 +2103,96 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
         Assert.Contains("AUDIT_FINANCES", perms51);
         Assert.DoesNotContain("APPROVE_TRANSACTIONS", perms51);
         Assert.Contains("MANAGE_DEPARTMENTS", perms52);
+    }
+
+    [Fact]
+    public async Task DepartmentId_StructuredAttribution_EnforcesValidationScopeAndQueries()
+    {
+        using var isolatedFactory = new TestApiFactory();
+        await isolatedFactory.SeedAsync();
+
+        using (var scope = isolatedFactory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher<User>>();
+
+            db.ChurchDepartments.AddRange(
+                new ChurchDepartment { Id = 701L, Name = "Sunday School", ChurchId = 10L },
+                new ChurchDepartment { Id = 702L, Name = "Choir", ChurchId = 10L },
+                new ChurchDepartment { Id = 703L, Name = "Other Church Dept", ChurchId = 20L }
+            );
+
+            var deptTreasurer = new User
+            {
+                Id = 710L,
+                Name = "Dept 701 Treasurer",
+                Email = "dept701@test.local",
+                RoleId = 4L,
+                DioceseId = 1L,
+                ChurchId = 10L,
+                DepartmentId = 701L,
+                IsActive = true
+            };
+            deptTreasurer.PasswordHash = hasher.HashPassword(deptTreasurer, "Pass@123!");
+            db.Users.Add(deptTreasurer);
+            await db.SaveChangesAsync();
+        }
+
+        var treasurerA = await isolatedFactory.CreateClient().LetLoginAsync("treasurerA@test.local");
+        var deptClient = await isolatedFactory.CreateClient().LetLoginAsync("dept701@test.local");
+
+        // 1. Invalid / cross-church DepartmentId is rejected with 400 INVALID_DEPARTMENT_ID
+        var crossChurchDept = await treasurerA.PostAsJsonAsync("/api/v1/financial/income", new
+        {
+            churchId = 10L,
+            departmentId = 703L,
+            amount = 100m,
+            currency = "ETB",
+            source = "Tithe",
+            category = "Tithe"
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, crossChurchDept.StatusCode);
+
+        // 2. Department-scoped user cannot record into another department -> 403 DEPARTMENT_SCOPE_FORBIDDEN
+        var wrongDept = await deptClient.PostAsJsonAsync("/api/v1/financial/income", new
+        {
+            churchId = 10L,
+            departmentId = 702L,
+            amount = 100m,
+            currency = "ETB",
+            source = "Tithe",
+            category = "Tithe"
+        });
+        Assert.Equal(HttpStatusCode.Forbidden, wrongDept.StatusCode);
+
+        // 3. Department-scoped user records into own department (or omitted -> defaults to 701)
+        var ownDept = await deptClient.PostAsJsonAsync("/api/v1/financial/income", new
+        {
+            churchId = 10L,
+            amount = 350m,
+            currency = "ETB",
+            source = "Sunday School Offering",
+            category = "Offering"
+        });
+        ownDept.EnsureSuccessStatusCode();
+        var created = await ownDept.Content.ReadFromJsonAsync<Income>();
+        Assert.Equal(701L, created!.DepartmentId);
+
+        // 4. Church treasurer records for dept 702; dept701 user querying income only sees dept 701
+        var dept702Create = await treasurerA.PostAsJsonAsync("/api/v1/financial/income", new
+        {
+            churchId = 10L,
+            departmentId = 702L,
+            amount = 450m,
+            currency = "ETB",
+            source = "Choir Offering",
+            category = "Offering"
+        });
+        dept702Create.EnsureSuccessStatusCode();
+
+        var deptIncomeList = await deptClient.GetFromJsonAsync<List<Income>>("/api/v1/financial/income");
+        Assert.NotNull(deptIncomeList);
+        Assert.All(deptIncomeList!, i => Assert.Equal(701L, i.DepartmentId));
     }
 }
 

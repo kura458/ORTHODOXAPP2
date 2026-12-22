@@ -330,7 +330,7 @@ class FinanceRepository(
     }
 
     suspend fun addIncome(
-        amount: Double,
+        amount: java.math.BigDecimal,
         source: String,
         accountId: Long,
         churchId: Long,
@@ -340,7 +340,7 @@ class FinanceRepository(
         description: String? = null,
         paymentMethod: String? = "Cash",
         referenceNumber: String? = null,
-        originalAmount: Double? = null,
+        originalAmount: java.math.BigDecimal? = null,
         originalCurrency: String? = "ETB"
     ) {
         // 1. Atomic local insert + durable sync queue entry (never marked APPROVED locally)
@@ -394,7 +394,7 @@ class FinanceRepository(
     }
 
     suspend fun addExpense(
-        amount: Double,
+        amount: java.math.BigDecimal,
         recipient: String,
         accountId: Long,
         churchId: Long,

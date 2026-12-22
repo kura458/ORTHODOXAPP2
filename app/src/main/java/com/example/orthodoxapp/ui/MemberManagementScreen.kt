@@ -216,7 +216,7 @@ fun MemberManagementScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                 items(members.filter { it.name.contains(searchQuery, ignoreCase = true) }) { member ->
                     val totalContribution = incomeRecords
                         .filter { it.createdBy == member.id && it.status == "APPROVED" }
-                        .sumOf { it.amount }
+                        .sumOf { it.amount.toDouble() }
                     MemberRow(member, totalContribution, onAward = { selectedMemberForCert = member })
                 }
             }

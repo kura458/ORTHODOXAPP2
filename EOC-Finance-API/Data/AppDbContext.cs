@@ -71,6 +71,24 @@ namespace EOC.Finance.API.Data
                 .HasForeignKey(d => d.ChurchId)
                 .OnDelete(DeleteBehavior.Cascade);
 
+            modelBuilder.Entity<Income>()
+                .HasOne(i => i.Department)
+                .WithMany()
+                .HasForeignKey(i => i.DepartmentId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            modelBuilder.Entity<Expense>()
+                .HasOne(e => e.Department)
+                .WithMany()
+                .HasForeignKey(e => e.DepartmentId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            modelBuilder.Entity<Budget>()
+                .HasOne(b => b.Department)
+                .WithMany()
+                .HasForeignKey(b => b.DepartmentId)
+                .OnDelete(DeleteBehavior.SetNull);
+
             // Enforce idempotency key uniqueness per church when ClientTransactionId is provided
             modelBuilder.Entity<Income>()
                 .HasIndex(i => new { i.ChurchId, i.ClientTransactionId })

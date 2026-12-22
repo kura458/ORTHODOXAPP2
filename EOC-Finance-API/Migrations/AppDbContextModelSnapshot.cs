@@ -75,6 +75,9 @@ namespace EOCFinanceAPI.Migrations
                     b.Property<long>("ChurchId")
                         .HasColumnType("bigint");
 
+                    b.Property<long?>("DepartmentId")
+                        .HasColumnType("bigint");
+
                     b.Property<DateTime>("EndDate")
                         .HasColumnType("datetime2");
 
@@ -88,6 +91,8 @@ namespace EOCFinanceAPI.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("ChurchId");
+
+                    b.HasIndex("DepartmentId");
 
                     b.ToTable("Budgets");
                 });
@@ -372,6 +377,9 @@ namespace EOCFinanceAPI.Migrations
                     b.Property<DateTime>("Date")
                         .HasColumnType("datetime2");
 
+                    b.Property<long?>("DepartmentId")
+                        .HasColumnType("bigint");
+
                     b.Property<string>("Description")
                         .HasColumnType("nvarchar(max)");
 
@@ -403,6 +411,8 @@ namespace EOCFinanceAPI.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("ApprovedBy");
+
+                    b.HasIndex("DepartmentId");
 
                     b.HasIndex("RequestedBy");
 
@@ -448,6 +458,9 @@ namespace EOCFinanceAPI.Migrations
                     b.Property<DateTime>("Date")
                         .HasColumnType("datetime2");
 
+                    b.Property<long?>("DepartmentId")
+                        .HasColumnType("bigint");
+
                     b.Property<string>("Description")
                         .HasColumnType("nvarchar(max)");
 
@@ -481,6 +494,8 @@ namespace EOCFinanceAPI.Migrations
                     b.HasIndex("ApprovedBy");
 
                     b.HasIndex("CreatedBy");
+
+                    b.HasIndex("DepartmentId");
 
                     b.HasIndex("ChurchId", "ClientTransactionId")
                         .IsUnique()
@@ -962,7 +977,14 @@ namespace EOCFinanceAPI.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("EOC.Finance.API.Models.ChurchDepartment", "Department")
+                        .WithMany()
+                        .HasForeignKey("DepartmentId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.Navigation("Church");
+
+                    b.Navigation("Department");
                 });
 
             modelBuilder.Entity("EOC.Finance.API.Models.Church", b =>
@@ -1043,6 +1065,11 @@ namespace EOCFinanceAPI.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("EOC.Finance.API.Models.ChurchDepartment", "Department")
+                        .WithMany()
+                        .HasForeignKey("DepartmentId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("EOC.Finance.API.Models.User", "Requester")
                         .WithMany()
                         .HasForeignKey("RequestedBy")
@@ -1052,6 +1079,8 @@ namespace EOCFinanceAPI.Migrations
                     b.Navigation("Approver");
 
                     b.Navigation("Church");
+
+                    b.Navigation("Department");
 
                     b.Navigation("Requester");
                 });
@@ -1074,11 +1103,18 @@ namespace EOCFinanceAPI.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("EOC.Finance.API.Models.ChurchDepartment", "Department")
+                        .WithMany()
+                        .HasForeignKey("DepartmentId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.Navigation("Approver");
 
                     b.Navigation("Church");
 
                     b.Navigation("Creator");
+
+                    b.Navigation("Department");
                 });
 
             modelBuilder.Entity("EOC.Finance.API.Models.IntermediateUnit", b =>

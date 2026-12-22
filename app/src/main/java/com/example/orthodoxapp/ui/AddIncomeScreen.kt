@@ -177,14 +177,14 @@ fun AddIncomeScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                         val rate = java.math.BigDecimal.valueOf(selectedCurrency.rateToEtb)
                         val finalAmount = if (selectedCurrency.code == "ETB") exactAmount else com.example.orthodoxapp.util.MoneyUtils.convertExact(exactAmount, rate)
                         viewModel.addIncome(
-                            amount = finalAmount.toDouble(),
+                            amount = finalAmount,
                             source = source,
                             accountId = 1L,
                             churchId = assignedChurchId,
                             category = category,
                             description = "Manual Entry",
                             referenceNumber = referenceNumber,
-                            originalAmount = exactAmount.toDouble(),
+                            originalAmount = exactAmount,
                             originalCurrency = selectedCurrency.code
                         )
                         onBack()

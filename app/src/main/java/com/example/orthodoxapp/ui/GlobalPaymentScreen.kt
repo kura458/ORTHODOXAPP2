@@ -178,7 +178,7 @@ fun GlobalPaymentScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                                         val finalRef = if (userRefInput.isNotBlank()) userRefInput else generatedRef
                                         viewModel.initiateGatewayPayment(
                                             paymentType = if (selectedDonationType.contains("Tithe")) "Tithe" else "Offering",
-                                            originalAmount = enteredAmount,
+                                            originalAmount = java.math.BigDecimal.valueOf(enteredAmount),
                                             currencyCode = selectedCurrency.code,
                                             churchId = assignedChurchId,
                                             paymentMethod = selectedMethod.name,

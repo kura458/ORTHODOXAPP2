@@ -440,7 +440,7 @@ fun RecordIncomeScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                             } else description
 
                             viewModel.addIncome(
-                                amount = finalAmount.toDouble(),
+                                amount = finalAmount,
                                 source = source,
                                 accountId = 1L,
                                 churchId = assignedChurchId,
@@ -448,7 +448,7 @@ fun RecordIncomeScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                                 description = finalDescription,
                                 paymentMethod = finalMethod,
                                 referenceNumber = referenceNumber,
-                                originalAmount = exactAmount.toDouble(),
+                                originalAmount = exactAmount,
                                 originalCurrency = selectedCurrency.code
                             )
                             Toast.makeText(context, "Successfully Recorded! Ref: $referenceNumber", Toast.LENGTH_LONG).show()

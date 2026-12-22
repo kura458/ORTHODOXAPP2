@@ -7,6 +7,8 @@ namespace EOC.Finance.API.DTOs
         [Required]
         public long ChurchId { get; set; }
 
+        public long? DepartmentId { get; set; }
+
         [Required]
         [Range(0.01, double.MaxValue, ErrorMessage = "Amount must be a positive number.")]
         public decimal Amount { get; set; }
@@ -36,6 +38,8 @@ namespace EOC.Finance.API.DTOs
     {
         [Required]
         public long ChurchId { get; set; }
+
+        public long? DepartmentId { get; set; }
 
         [Required]
         [Range(0.01, double.MaxValue, ErrorMessage = "Amount must be a positive number.")]
@@ -77,6 +81,8 @@ namespace EOC.Finance.API.DTOs
         public string Category { get; set; } = string.Empty;
 
         public string? Description { get; set; }
+
+        public long? DepartmentId { get; set; }
     }
 
     public class UpdateExpenseRequest
@@ -91,6 +97,8 @@ namespace EOC.Finance.API.DTOs
         public string Category { get; set; } = string.Empty;
 
         public string? Description { get; set; }
+
+        public long? DepartmentId { get; set; }
     }
 
     public class CreateContributionRequest

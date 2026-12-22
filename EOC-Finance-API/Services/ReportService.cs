@@ -113,14 +113,11 @@ namespace EOC.Finance.API.Services
                 ?? throw new Exception("Department not found");
 
             var (normalizedPeriod, cutoff) = ResolvePeriodCutoff(period);
-            var deptTag = $"[DEPT:{dept.Id}]";
 
             var incomeQuery = _context.IncomeRecords
-                .Where(i => i.ChurchId == dept.ChurchId && i.Status == "APPROVED" &&
-                            ((i.Description != null && i.Description.Contains(deptTag)) || i.Category == dept.Name));
+                .Where(i => i.ChurchId == dept.ChurchId && i.Status == "APPROVED" && i.DepartmentId == dept.Id);
             var expenseQuery = _context.Expenses
-                .Where(e => e.ChurchId == dept.ChurchId && e.Status == "APPROVED" &&
-                            ((e.Description != null && e.Description.Contains(deptTag)) || e.Category == dept.Name));
+                .Where(e => e.ChurchId == dept.ChurchId && e.Status == "APPROVED" && e.DepartmentId == dept.Id);
 
             if (cutoff.HasValue)
             {

@@ -43,11 +43,23 @@ object MoneyUtils {
     fun sumExact(values: Iterable<BigDecimal>): BigDecimal =
         values.fold(BigDecimal.ZERO) { acc, item -> acc.add(item) }.setScale(2, RoundingMode.HALF_UP)
 
-    fun formatMinorUnits(minorUnits: Long, currency: String = "ETB"): String {
+    inline fun <T> Iterable<T>.sumBigDecimal(selector: (T) -> BigDecimal): BigDecimal {
+        var acc = BigDecimal.ZERO
+        for (item in this) {
+            acc = acc.add(selector(item))
+        }
+        return acc.setScale(2, RoundingMode.HALF_UP)
+    }
+
+    fun formatBigDecimal(amount: BigDecimal, currency: String = "ETB"): String {
         val formatter = NumberFormat.getNumberInstance(Locale.US).apply {
             minimumFractionDigits = 2
             maximumFractionDigits = 2
         }
-        return "$currency ${formatter.format(fromMinorUnits(minorUnits))}"
+        val formatted = formatter.format(amount.setScale(2, RoundingMode.HALF_UP))
+        return if (currency.isBlank()) formatted else "$currency $formatted"
     }
+
+    fun formatMinorUnits(minorUnits: Long, currency: String = "ETB"): String =
+        formatBigDecimal(fromMinorUnits(minorUnits), currency)
 }
