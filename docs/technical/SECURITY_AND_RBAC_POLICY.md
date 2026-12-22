@@ -30,7 +30,7 @@ Unknown role IDs fail closed (`null`) and never silently become `MEMBER`. Permis
 ## Backend Security Controls (`EOC-Finance-API`)
 - **Default Authentication**: `FallbackPolicy` requires authenticated JWT Bearer tokens on all endpoints unless explicitly marked `[AllowAnonymous]`.
 - **Resource Ownership (`ChurchScopeService`)**: Every financial read, write, approval, rejection, report, payment, and audit-log query verifies `ChurchId` / `DioceseId` server-side from JWT claims and database relationships (never client-supplied scope IDs).
-- **Workflow & Separation of Duties**: Only `SUBMITTED` records can be approved or rejected (`409 Conflict` otherwise); rejections require a non-empty reason (`400 BadRequest`); creators cannot approve their own records (`403 SELF_APPROVAL_NOT_ALLOWED`).
+- **Workflow & Separation of Duties**: Only `SUBMITTED` records can be approved or rejected (`409 Conflict` otherwise); rejections require a non-empty reason (`400 BadRequest`); no creator (including `SYNOD_ADMIN`) can approve their own records (`403 SELF_APPROVAL_NOT_ALLOWED`); auditors cannot audit transactions they created or approved (`403 SELF_AUDIT_NOT_ALLOWED`); permission grant/revoke operations enforce target-user organizational scope, role hierarchy, and anti-escalation (`MANAGE_ORGANIZATION` restricted to `SYNOD_ADMIN`).
 - **Rate Limiting & Passwords**: `/api/v1/auth/login` enforces fixed-window IP rate limiting (`429 TooManyRequests`); passwords use ASP.NET Core Identity `PasswordHasher<User>` with automatic rehash upgrades.
 - **Error Handling & Secrets**: Unhandled exceptions return RFC 7807 `ProblemDetails` with `traceId`; secrets are stored in `dotnet user-secrets` (dev) or environment variables / Key Vault (prod), never in `appsettings*.json`.
 

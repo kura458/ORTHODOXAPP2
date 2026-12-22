@@ -50,7 +50,7 @@ Base URLs:
 | `GET` | `/api/v1/report/diocese/{dioceseId}/summary` | `SYNOD_ADMIN` or assigned `DIOCESE_ADMIN` | Diocese aggregation |
 | `GET` | `/api/v1/report/national/summary` | `SYNOD_ADMIN` | National Synod aggregation |
 | `POST` | `/api/v1/payment/initiate` | Authenticated + church/member ownership | UUID `ClientTransactionId` idempotency |
-| `POST` | `/api/v1/payment/process` | `TREASURER`, `CHURCH_ADMIN`, `SYNOD_ADMIN` | Scoped to `dto.ChurchId` |
+| `POST` | `/api/v1/payment/process` | `TREASURER`, `CHURCH_ADMIN`, `SYNOD_ADMIN` | Scoped to `dto.ChurchId`; requires valid UUID `ClientTransactionId` (`400 INVALID_CLIENT_TRANSACTION_ID` if missing/invalid) |
 | `GET` | `/api/v1/payment/verify/{receiptNumber}` | `[AllowAnonymous]` | HTML-encoded receipt verification |
 | `POST` | `/api/v1/backup/create` | `SYNOD_ADMIN` + `MANAGE_ORGANIZATION` | 20-table encrypted backup |
 | `WS` | `/liveDashboardHub` | `[Authorize]` | `JoinChurchGroup`, `JoinDioceseGroup`, `JoinNationalGroup` |
