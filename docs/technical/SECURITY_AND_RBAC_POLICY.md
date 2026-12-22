@@ -1,16 +1,18 @@
 # Security & RBAC Policy
 
-## Canonical Ecclesiastical Access Matrix (`AppRoles` & `SecurityManager`)
+## Canonical 7-Role Ecclesiastical Access Matrix (`AppRoles` & `AppPermissions`)
 
 | Role | Role ID | Enum / Claim | Scope & Privileges |
 | :--- | :---: | :--- | :--- |
-| **Holy Synod Admin** | `1` | `SYNOD_ADMIN` | National-level oversight under explicit policy (`SynodCrossScopePolicy`); cross-scope actions are audited. |
-| **Diocese Admin** | `2` | `DIOCESE_ADMIN` | Regional eparchy level. Server resolves church → `DioceseId` ownership via `IChurchScopeService`; approves/rejects within assigned diocese. |
-| **Church / Parish Admin** | `3` | `CHURCH_ADMIN` | Local parish level. Scoped to assigned `ChurchId`; manages local users and permitted financial operations. |
-| **Treasurer** | `4` | `TREASURER` | Local parish level. Creates and submits income, expense, and member contribution records within assigned `ChurchId`; cannot approve own transactions. |
-| **Approver** | `5` | `APPROVER` | Local/diocese review. Approves or rejects `SUBMITTED` records within assigned scope; cannot self-approve. |
-| **Auditor** | `6` | `AUDITOR` | Read-only inspection of financial records, approved totals, reports, and `AuditLogs` within assigned scope; cannot create, submit, approve, or reject. |
-| **Member** | `7` | `MEMBER` | Optional self-service role. Can read only own `MemberContribution` history (`MemberId == UserId`). |
+| **Holy Synod Admin** | `1` | `SYNOD_ADMIN` | National-level organization, user, department, budget, and reporting management under explicit policy (`SynodCrossScopePolicy`). |
+| **Diocese Admin** | `2` | `DIOCESE_ADMIN` | Regional eparchy level. Server resolves church/unit -> `DioceseId` ownership via `IChurchScopeService`. |
+| **Intermediate Unit Admin** | `8` | `INTERMEDIATE_UNIT_ADMIN` | Intermediate administrative unit level (Woreda / Sub-diocese). Scoped to assigned `IntermediateUnitId`. |
+| **Church / Parish Admin** | `3` | `CHURCH_ADMIN` | Local parish level. Scoped to assigned `ChurchId` (and optional `DepartmentId`). |
+| **Treasurer** | `4` | `TREASURER` | Local parish level. Records income, expenses, and budgets within assigned `ChurchId` / `DepartmentId`; cannot approve own transactions. |
+| **Financial Controller** | `5` | `FINANCIAL_CONTROLLER` | Separately authorized financial oversight (approval or audit permissions granted independently via `UserPermissions`, never both by default). |
+| **Member** | `7` | `MEMBER` | Self-service role. Can read only own `MemberContribution` history (`MemberId == UserId`). |
+
+Unknown role IDs fail closed (`null`) and never silently become `MEMBER`. Permission grants and revocations are stored in `UserPermissions` and evaluated per request so revocations take effect immediately.
 
 ## Backend Security Controls (`EOC-Finance-API`)
 - **Default Authentication**: `FallbackPolicy` requires authenticated JWT Bearer tokens on all endpoints unless explicitly marked `[AllowAnonymous]`.

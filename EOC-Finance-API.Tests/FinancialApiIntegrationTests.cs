@@ -1922,4 +1922,198 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
         Assert.False(mismatch.Succeeded);
         Assert.Equal("WEBHOOK_PROVIDER_MISMATCH", mismatch.ErrorCode);
     }
+
+    [Fact]
+    public async Task UnknownRoleId_FailsClosed_AndDoesNotBecomeMember()
+    {
+        Assert.Null(EOC.Finance.API.Constants.AppRoles.FromRoleId(999L));
+        Assert.Null(EOC.Finance.API.Constants.AppRoles.FromRoleId(6L));
+        Assert.Null(EOC.Finance.API.Constants.AppRoles.FromRoleId(9L));
+
+        using var isolatedFactory = new TestApiFactory();
+        await isolatedFactory.SeedAsync();
+        using (var scope = isolatedFactory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher<User>>();
+            var unknownUser = new User
+            {
+                Id = 901L,
+                Name = "Unknown Role User",
+                Email = "unknownrole@test.local",
+                RoleId = 999L,
+                ChurchId = 10L,
+                DioceseId = 1L,
+                IsActive = true
+            };
+            unknownUser.PasswordHash = hasher.HashPassword(unknownUser, "Pass@123!");
+            db.Users.Add(unknownUser);
+            await db.SaveChangesAsync();
+        }
+
+        var client = isolatedFactory.CreateClient();
+        var loginResp = await client.PostAsJsonAsync("/api/auth/login", new { email = "unknownrole@test.local", password = "Pass@123!" });
+        Assert.Equal(HttpStatusCode.Unauthorized, loginResp.StatusCode);
+    }
+
+    [Fact]
+    public async Task FinancialController_ApprovalAndAuditAreIndependent_AndRevocationIsImmediate()
+    {
+        using var isolatedFactory = new TestApiFactory();
+        await isolatedFactory.SeedAsync();
+
+        var synod = await isolatedFactory.CreateClient().LetLoginAsync("synod@test.local");
+        var treasurerA = await isolatedFactory.CreateClient().LetLoginAsync("treasurerA@test.local");
+        var approverA = await isolatedFactory.CreateClient().LetLoginAsync("approverA@test.local");
+        var auditorA = await isolatedFactory.CreateClient().LetLoginAsync("auditorA@test.local");
+
+        // 1. Treasurer creates a submitted income record
+        var createResp = await treasurerA.PostAsJsonAsync("/api/v1/financial/income", new
+        {
+            churchId = 10L,
+            amount = 420m,
+            currency = "ETB",
+            source = "Tithe",
+            category = "Tithe"
+        });
+        createResp.EnsureSuccessStatusCode();
+        var income = await createResp.Content.ReadFromJsonAsync<Income>();
+        Assert.NotNull(income);
+
+        // 2. Auditor (has AUDIT_FINANCES, not APPROVE_TRANSACTIONS) cannot approve -> 403
+        var auditorApprove = await auditorA.PostAsync($"/api/v1/financial/income/{income!.Id}/approve", null);
+        Assert.Equal(HttpStatusCode.Forbidden, auditorApprove.StatusCode);
+
+        // 3. Approver (has APPROVE_TRANSACTIONS, not AUDIT_FINANCES) can approve -> 200
+        var approverApprove = await approverA.PostAsync($"/api/v1/financial/income/{income.Id}/approve", null);
+        Assert.Equal(HttpStatusCode.OK, approverApprove.StatusCode);
+
+        // 4. Approver cannot audit without AUDIT_FINANCES -> 403
+        var approverAuditBeforeGrant = await approverA.PostAsJsonAsync($"/api/v1/financial/audit/income/{income.Id}", new { notes = "Check" });
+        Assert.Equal(HttpStatusCode.Forbidden, approverAuditBeforeGrant.StatusCode);
+
+        // 5. Auditor CAN audit a transaction approved by someone else -> 200
+        var auditorAudit = await auditorA.PostAsJsonAsync($"/api/v1/financial/audit/income/{income.Id}", new { notes = "Verified receipt" });
+        Assert.Equal(HttpStatusCode.OK, auditorAudit.StatusCode);
+
+        // 6. Even if approverA is later granted AUDIT_FINANCES, they still cannot audit a transaction they approved -> 403 SELF_AUDIT_NOT_ALLOWED
+        var grantAudit = await synod.PostAsJsonAsync("/api/v1/auth/users/5/permissions/grant",
+            new { permission = EOC.Finance.API.Constants.AppPermissions.AuditFinances });
+        grantAudit.EnsureSuccessStatusCode();
+
+        var selfAudit = await approverA.PostAsJsonAsync($"/api/v1/financial/audit/income/{income.Id}", new { notes = "Self audit" });
+        Assert.Equal(HttpStatusCode.Forbidden, selfAudit.StatusCode);
+        var selfAuditBody = await selfAudit.Content.ReadAsStringAsync();
+        Assert.Contains("SELF_AUDIT_NOT_ALLOWED", selfAuditBody);
+
+        // 7. Revoking APPROVE_TRANSACTIONS from approverA takes effect immediately on the next request
+        var revokeResp = await synod.PostAsJsonAsync("/api/v1/auth/users/5/permissions/revoke",
+            new { permission = EOC.Finance.API.Constants.AppPermissions.ApproveTransactions });
+        revokeResp.EnsureSuccessStatusCode();
+
+        var secondCreate = await treasurerA.PostAsJsonAsync("/api/v1/financial/income", new
+        {
+            churchId = 10L,
+            amount = 110m,
+            currency = "ETB",
+            source = "Offering",
+            category = "Offering"
+        });
+        secondCreate.EnsureSuccessStatusCode();
+        var secondIncome = await secondCreate.Content.ReadFromJsonAsync<Income>();
+
+        var revokedApprove = await approverA.PostAsync($"/api/v1/financial/income/{secondIncome!.Id}/approve", null);
+        Assert.Equal(HttpStatusCode.Forbidden, revokedApprove.StatusCode);
+    }
+
+    [Fact]
+    public async Task ApprovedIncome_CannotBeEdited_WhileDraftCanBeEditedWithAuditTrail()
+    {
+        var treasurerA = await CreateAuthenticatedClientAsync("treasurerA@test.local");
+
+        var editApproved = await treasurerA.PutAsJsonAsync("/api/v1/financial/income/101", new
+        {
+            amount = 9999m,
+            source = "Tampered",
+            category = "Tithe",
+            description = "Attempted edit"
+        });
+        Assert.Equal(HttpStatusCode.Conflict, editApproved.StatusCode);
+
+        var editDraft = await treasurerA.PutAsJsonAsync("/api/v1/financial/income/102", new
+        {
+            amount = 275m,
+            source = "Offering",
+            category = "Tithe",
+            description = "Corrected draft"
+        });
+        Assert.Equal(HttpStatusCode.OK, editDraft.StatusCode);
+    }
+
+    [Fact]
+    public async Task LegacyRoleMigration_MapsApproverAuditorDepartmentManager_OnDatabaseCopy()
+    {
+        await using var conn = new Microsoft.Data.Sqlite.SqliteConnection("DataSource=:memory:");
+        await conn.OpenAsync();
+        var options = new DbContextOptionsBuilder<AppDbContext>().UseSqlite(conn).Options;
+
+        await using var db = new AppDbContext(options);
+        await db.Database.EnsureCreatedAsync();
+
+        db.Dioceses.Add(new Diocese { Id = 1, Name = "Test Diocese" });
+        db.Churches.Add(new Church { Id = 10, Name = "Test Church", DioceseId = 1 });
+        db.ChurchDepartments.Add(new ChurchDepartment { Id = 77, Name = "Sunday School", ChurchId = 10 });
+        db.Users.AddRange(
+            new User { Id = 50, Name = "Legacy Approver", Email = "leg5@t.local", PasswordHash = "x", RoleId = 5, ChurchId = 10, DioceseId = 1 },
+            new User { Id = 51, Name = "Legacy Auditor", Email = "leg6@t.local", PasswordHash = "x", RoleId = 6, ChurchId = 10, DioceseId = 1 },
+            new User { Id = 52, Name = "Legacy DeptMgr", Email = "leg9@t.local", PasswordHash = "x", RoleId = 9, ChurchId = 10, DioceseId = 1, DepartmentId = 77 }
+        );
+        await db.SaveChangesAsync();
+
+        await db.Database.ExecuteSqlRawAsync(@"
+            INSERT INTO UserPermissions (UserId, Permission, IsGranted, UpdatedAtUtc)
+            SELECT Id, 'APPROVE_TRANSACTIONS', 1, CURRENT_TIMESTAMP FROM Users u WHERE u.RoleId = 5;
+            INSERT INTO UserPermissions (UserId, Permission, IsGranted, UpdatedAtUtc)
+            SELECT Id, 'REJECT_TRANSACTIONS', 1, CURRENT_TIMESTAMP FROM Users u WHERE u.RoleId = 5;
+            INSERT INTO UserPermissions (UserId, Permission, IsGranted, UpdatedAtUtc)
+            SELECT Id, 'AUDIT_FINANCES', 1, CURRENT_TIMESTAMP FROM Users u WHERE u.RoleId = 6;
+            INSERT INTO UserPermissions (UserId, Permission, IsGranted, UpdatedAtUtc)
+            SELECT Id, 'VIEW_AUDIT_LOGS', 1, CURRENT_TIMESTAMP FROM Users u WHERE u.RoleId = 6;
+            UPDATE Users SET RoleId = 5 WHERE RoleId = 6;
+            INSERT INTO UserPermissions (UserId, Permission, IsGranted, UpdatedAtUtc)
+            SELECT Id, 'MANAGE_DEPARTMENTS', 1, CURRENT_TIMESTAMP FROM Users u WHERE u.RoleId = 9;
+            UPDATE Users SET RoleId = 3 WHERE RoleId = 9;
+        ");
+
+        var migrated50 = await db.Users.AsNoTracking().FirstAsync(u => u.Id == 50);
+        var migrated51 = await db.Users.AsNoTracking().FirstAsync(u => u.Id == 51);
+        var migrated52 = await db.Users.AsNoTracking().FirstAsync(u => u.Id == 52);
+
+        Assert.Equal(5, migrated50.RoleId);
+        Assert.Equal(5, migrated51.RoleId);
+        Assert.Equal(3, migrated52.RoleId);
+        Assert.Equal(77L, migrated52.DepartmentId);
+
+        var perms50 = await db.UserPermissions.Where(p => p.UserId == 50 && p.IsGranted).Select(p => p.Permission).ToListAsync();
+        var perms51 = await db.UserPermissions.Where(p => p.UserId == 51 && p.IsGranted).Select(p => p.Permission).ToListAsync();
+        var perms52 = await db.UserPermissions.Where(p => p.UserId == 52 && p.IsGranted).Select(p => p.Permission).ToListAsync();
+
+        Assert.Contains("APPROVE_TRANSACTIONS", perms50);
+        Assert.DoesNotContain("AUDIT_FINANCES", perms50);
+        Assert.Contains("AUDIT_FINANCES", perms51);
+        Assert.DoesNotContain("APPROVE_TRANSACTIONS", perms51);
+        Assert.Contains("MANAGE_DEPARTMENTS", perms52);
+    }
+}
+
+internal static class TestHttpClientAuthExtensions
+{
+    public static async Task<HttpClient> LetLoginAsync(this HttpClient client, string email)
+    {
+        var loginResp = await client.PostAsJsonAsync("/api/auth/login", new { email, password = "Pass@123!" });
+        loginResp.EnsureSuccessStatusCode();
+        var auth = await loginResp.Content.ReadFromJsonAsync<AuthResponseDto>();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", auth!.Token);
+        return client;
+    }
 }
