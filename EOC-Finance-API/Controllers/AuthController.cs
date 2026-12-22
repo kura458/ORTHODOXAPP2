@@ -14,11 +14,13 @@ public class AuthController : ControllerBase
 {
     private readonly IAuthService _authService;
     private readonly IChurchScopeService _scopeService;
+    private readonly IPermissionService _permissionService;
 
-    public AuthController(IAuthService authService, IChurchScopeService scopeService)
+    public AuthController(IAuthService authService, IChurchScopeService scopeService, IPermissionService permissionService)
     {
         _authService = authService;
         _scopeService = scopeService;
+        _permissionService = permissionService;
     }
 
     [AllowAnonymous]
@@ -35,12 +37,17 @@ public class AuthController : ControllerBase
         return Ok(response);
     }
 
-    [Authorize(Roles = $"{AppRoles.SynodAdmin},{AppRoles.DioceseAdmin},{AppRoles.ChurchAdmin}")]
+    [Authorize(Roles = $"{AppRoles.SynodAdmin},{AppRoles.DioceseAdmin},{AppRoles.IntermediateUnitAdmin},{AppRoles.ChurchAdmin}")]
     [HttpPost("accounts")]
     public async Task<IActionResult> CreateManagedAccount([FromBody] CreateAccountDto dto, CancellationToken ct = default)
     {
         var scope = _scopeService.GetUserScope(User);
         if (scope == null) return Unauthorized();
+
+        if (!await _permissionService.HasPermissionAsync(User, AppPermissions.ManageUsers, ct))
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { code = "PERMISSION_DENIED", message = "MANAGE_USERS permission is required." });
+        }
 
         var result = await _authService.CreateManagedAccountAsync(dto, scope, ct);
         if (!result.Succeeded)
@@ -49,6 +56,36 @@ public class AuthController : ControllerBase
         }
 
         return Ok(result.Response);
+    }
+
+    [Authorize(Roles = $"{AppRoles.SynodAdmin},{AppRoles.DioceseAdmin},{AppRoles.IntermediateUnitAdmin},{AppRoles.ChurchAdmin}")]
+    [HttpPost("users/{userId:long}/permissions/grant")]
+    public async Task<IActionResult> GrantUserPermission(long userId, [FromBody] PermissionChangeDto dto, CancellationToken ct = default)
+    {
+        var scope = _scopeService.GetUserScope(User);
+        if (scope == null) return Unauthorized();
+        if (!await _permissionService.HasPermissionAsync(User, AppPermissions.ManageUsers, ct))
+            return StatusCode(StatusCodes.Status403Forbidden, new { code = "PERMISSION_DENIED", message = "MANAGE_USERS permission is required." });
+        if (!AppPermissions.IsKnownPermission(dto.Permission))
+            return BadRequest(new { code = "INVALID_PERMISSION", message = $"Unknown permission '{dto.Permission}'." });
+
+        var ok = await _permissionService.GrantPermissionAsync(userId, dto.Permission, scope.UserId, ct);
+        return ok ? Ok(new { userId, permission = dto.Permission, granted = true }) : NotFound(new { message = "User not found." });
+    }
+
+    [Authorize(Roles = $"{AppRoles.SynodAdmin},{AppRoles.DioceseAdmin},{AppRoles.IntermediateUnitAdmin},{AppRoles.ChurchAdmin}")]
+    [HttpPost("users/{userId:long}/permissions/revoke")]
+    public async Task<IActionResult> RevokeUserPermission(long userId, [FromBody] PermissionChangeDto dto, CancellationToken ct = default)
+    {
+        var scope = _scopeService.GetUserScope(User);
+        if (scope == null) return Unauthorized();
+        if (!await _permissionService.HasPermissionAsync(User, AppPermissions.ManageUsers, ct))
+            return StatusCode(StatusCodes.Status403Forbidden, new { code = "PERMISSION_DENIED", message = "MANAGE_USERS permission is required." });
+        if (!AppPermissions.IsKnownPermission(dto.Permission))
+            return BadRequest(new { code = "INVALID_PERMISSION", message = $"Unknown permission '{dto.Permission}'." });
+
+        var ok = await _permissionService.RevokePermissionAsync(userId, dto.Permission, scope.UserId, ct);
+        return ok ? Ok(new { userId, permission = dto.Permission, granted = false }) : NotFound(new { message = "User not found." });
     }
 
     [AllowAnonymous]

@@ -436,7 +436,7 @@ public class FinancialController : ControllerBase
     // --- AUDIT LOG VIEWING (FR-019) ---
 
     [HttpGet("audit-logs")]
-    [Authorize(Roles = $"{AppRoles.Auditor},{AppRoles.ChurchAdmin},{AppRoles.DioceseAdmin},{AppRoles.SynodAdmin}")]
+    [Authorize(Roles = AppRoles.AuditReadRoles)]
     public async Task<IActionResult> GetAuditLogs(
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 50,

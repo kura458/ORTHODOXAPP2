@@ -1,7 +1,7 @@
 namespace EOC.Finance.API.Constants;
 
 /// <summary>
-/// Canonical ecclesiastical role names shared across API policies, JWT claims, and Android client.
+/// Canonical 7-role ecclesiastical RBAC constants shared across API policies, JWT claims, and Android client.
 /// </summary>
 public static class AppRoles
 {
@@ -9,10 +9,8 @@ public static class AppRoles
     public const string DioceseAdmin = "DIOCESE_ADMIN";
     public const string IntermediateUnitAdmin = "INTERMEDIATE_UNIT_ADMIN";
     public const string ChurchAdmin = "CHURCH_ADMIN";
-    public const string DepartmentManager = "DEPARTMENT_MANAGER";
     public const string Treasurer = "TREASURER";
-    public const string Approver = "APPROVER";
-    public const string Auditor = "AUDITOR";
+    public const string FinancialController = "FINANCIAL_CONTROLLER";
     public const string Member = "MEMBER";
 
     /// <summary>
@@ -20,38 +18,47 @@ public static class AppRoles
     /// Excludes MEMBER so members cannot read other people's financial records.
     /// </summary>
     public const string FinancialReadRoles =
-        $"{SynodAdmin},{DioceseAdmin},{IntermediateUnitAdmin},{ChurchAdmin},{DepartmentManager},{Treasurer},{Approver},{Auditor}";
+        $"{SynodAdmin},{DioceseAdmin},{IntermediateUnitAdmin},{ChurchAdmin},{Treasurer},{FinancialController}";
 
     /// <summary>
     /// Roles permitted to query contribution endpoints (members are further restricted to own records).
     /// </summary>
     public const string ContributionReadRoles = $"{FinancialReadRoles},{Member}";
 
-    public const string CreatorRoles = $"{Treasurer},{ChurchAdmin},{DepartmentManager},{SynodAdmin}";
-    public const string ApproverRoles = $"{Approver},{ChurchAdmin},{IntermediateUnitAdmin},{DioceseAdmin},{SynodAdmin}";
+    public const string CreatorRoles = $"{Treasurer},{ChurchAdmin},{SynodAdmin}";
+    public const string ApproverRoles = $"{FinancialController},{ChurchAdmin},{IntermediateUnitAdmin},{DioceseAdmin},{SynodAdmin}";
+    public const string AuditReadRoles = $"{FinancialController},{ChurchAdmin},{IntermediateUnitAdmin},{DioceseAdmin},{SynodAdmin}";
 
     public static bool IsFinancialStaff(string? role) => role is
-        SynodAdmin or DioceseAdmin or IntermediateUnitAdmin or ChurchAdmin or DepartmentManager or Treasurer or Approver or Auditor;
+        SynodAdmin or DioceseAdmin or IntermediateUnitAdmin or ChurchAdmin or Treasurer or FinancialController;
 
     public static bool IsCreatorRole(string? role) => role is
-        Treasurer or ChurchAdmin or DepartmentManager or SynodAdmin;
+        Treasurer or ChurchAdmin or SynodAdmin;
 
     public static bool IsApproverRole(string? role) => role is
-        Approver or ChurchAdmin or IntermediateUnitAdmin or DioceseAdmin or SynodAdmin;
+        FinancialController or ChurchAdmin or IntermediateUnitAdmin or DioceseAdmin or SynodAdmin;
 
-    public static string FromRoleId(long roleId) => roleId switch
+    /// <summary>
+    /// Resolves a canonical role ID to its role name, returning null for unknown IDs (fail-closed).
+    /// </summary>
+    public static string? FromRoleId(long roleId) => roleId switch
     {
         1 => SynodAdmin,
         2 => DioceseAdmin,
         3 => ChurchAdmin,
         4 => Treasurer,
-        5 => Approver,
-        6 => Auditor,
+        5 => FinancialController,
+        7 => Member,
         8 => IntermediateUnitAdmin,
-        9 => DepartmentManager,
-        _ => Member
+        _ => null
     };
 
+    public static bool TryFromRoleId(long roleId, out string? role)
+    {
+        role = FromRoleId(roleId);
+        return role != null;
+    }
+
     public static bool IsKnownRole(string? role) => role is
-        SynodAdmin or DioceseAdmin or IntermediateUnitAdmin or ChurchAdmin or DepartmentManager or Treasurer or Approver or Auditor or Member;
+        SynodAdmin or DioceseAdmin or IntermediateUnitAdmin or ChurchAdmin or Treasurer or FinancialController or Member;
 }

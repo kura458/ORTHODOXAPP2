@@ -11,6 +11,7 @@ object SecurityManager {
 
     private var authenticatedUser: User? = null
     private var authToken: String? = null
+    private var grantedPermissions: Set<String> = emptySet()
     private var prefsHelper: SharedPrefsHelper? = null
 
     fun initialize(context: Context) {
@@ -22,18 +23,24 @@ object SecurityManager {
 
     fun getAuthenticatedUser(): User? = authenticatedUser
 
-    fun authenticate(user: User, token: String) {
+    fun getPermissions(): Set<String> = grantedPermissions
+
+    fun hasPermission(permission: String): Boolean = permission in grantedPermissions
+
+    fun authenticate(user: User, token: String, permissions: Collection<String> = emptyList()) {
         this.authenticatedUser = user
         this.authToken = token
+        this.grantedPermissions = permissions.toSet()
 
         prefsHelper?.saveAuthToken(token)
-        user.id?.let { prefsHelper?.saveUserId(it) }
+        user.id.let { if (it > 0) prefsHelper?.saveUserId(it) }
         user.roleId?.let { prefsHelper?.saveRoleId(it) }
     }
 
     fun logout() {
         this.authenticatedUser = null
         this.authToken = null
+        this.grantedPermissions = emptySet()
         prefsHelper?.clearAll()
     }
 
@@ -67,8 +74,8 @@ object SecurityManager {
     }
 
     /**
-     * Core UI Authorization Logic aligned with all six backend roles.
-     * Note: UI visibility is usability only; backend enforces all permissions.
+     * Core UI Authorization Logic aligned with the 7 core backend roles.
+     * Note: UI visibility is usability only; backend enforces all permissions and revocations.
      */
     fun canPerform(role: UserRole, action: Action, resource: Resource): Boolean {
         if (role == UserRole.SYNOD_ADMIN) return true
@@ -76,26 +83,36 @@ object SecurityManager {
         return when (resource) {
             Resource.FINANCIALS -> when (role) {
                 UserRole.DIOCESE_ADMIN -> action in listOf(Action.READ, Action.APPROVE, Action.EXPORT)
-                UserRole.CHURCH_ADMIN -> action in listOf(Action.CREATE, Action.READ, Action.UPDATE, Action.APPROVE, Action.EXPORT)
+                UserRole.INTERMEDIATE_UNIT_ADMIN -> action in listOf(Action.READ, Action.APPROVE, Action.EXPORT)
+                UserRole.CHURCH_ADMIN -> action in listOf(Action.READ, Action.APPROVE, Action.EXPORT)
                 UserRole.TREASURER -> action in listOf(Action.CREATE, Action.READ, Action.UPDATE, Action.EXPORT)
-                UserRole.APPROVER -> action in listOf(Action.READ, Action.APPROVE, Action.EXPORT)
-                UserRole.AUDITOR -> action in listOf(Action.READ, Action.EXPORT, Action.AUDIT)
+                UserRole.FINANCIAL_CONTROLLER -> when (action) {
+                    Action.READ, Action.EXPORT -> true
+                    Action.APPROVE -> hasPermission(com.example.orthodoxapp.utils.AppPermissions.APPROVE_TRANSACTIONS)
+                    Action.AUDIT -> hasPermission(com.example.orthodoxapp.utils.AppPermissions.AUDIT_FINANCES)
+                    else -> false
+                }
                 UserRole.MEMBER -> action == Action.READ
                 else -> false
             }
             Resource.USERS -> when (role) {
                 UserRole.CHURCH_ADMIN -> action in listOf(Action.CREATE, Action.READ, Action.UPDATE)
-                UserRole.DIOCESE_ADMIN -> action == Action.READ
+                UserRole.INTERMEDIATE_UNIT_ADMIN,
+                UserRole.DIOCESE_ADMIN -> action in listOf(Action.CREATE, Action.READ)
                 else -> false
             }
             Resource.DIOCESE -> action == Action.READ
             Resource.CHURCH -> when (role) {
-                UserRole.DIOCESE_ADMIN -> action in listOf(Action.CREATE, Action.READ, Action.UPDATE)
+                UserRole.DIOCESE_ADMIN,
+                UserRole.INTERMEDIATE_UNIT_ADMIN -> action in listOf(Action.CREATE, Action.READ, Action.UPDATE)
                 UserRole.CHURCH_ADMIN -> action in listOf(Action.READ, Action.UPDATE)
                 else -> action == Action.READ
             }
             Resource.AUDIT_LOGS -> when (role) {
-                UserRole.AUDITOR, UserRole.DIOCESE_ADMIN, UserRole.CHURCH_ADMIN -> action in listOf(Action.READ, Action.AUDIT)
+                UserRole.FINANCIAL_CONTROLLER,
+                UserRole.DIOCESE_ADMIN,
+                UserRole.INTERMEDIATE_UNIT_ADMIN,
+                UserRole.CHURCH_ADMIN -> action in listOf(Action.READ, Action.AUDIT)
                 else -> false
             }
             Resource.REPORTING -> role != UserRole.MEMBER
@@ -116,17 +133,33 @@ object SecurityManager {
         }
     }
 
-    fun isWithinScope(user: User, targetChurchId: Long? = null, targetDioceseId: Long? = null): Boolean {
+    fun isWithinScope(
+        user: User,
+        targetChurchId: Long? = null,
+        targetDioceseId: Long? = null,
+        targetIntermediateUnitId: Long? = null,
+        targetDepartmentId: Long? = null
+    ): Boolean {
         val role = user.roleId?.let { getRoleFromId(it) } ?: return false
 
         if (role == UserRole.SYNOD_ADMIN) return true
 
+        if (user.departmentId != null && targetDepartmentId != null && user.departmentId != targetDepartmentId) {
+            return false
+        }
+
         return when (role) {
             UserRole.DIOCESE_ADMIN -> user.dioceseId != null && user.dioceseId == targetDioceseId
+            UserRole.INTERMEDIATE_UNIT_ADMIN -> user.intermediateUnitId != null && user.intermediateUnitId == targetIntermediateUnitId
+            UserRole.FINANCIAL_CONTROLLER -> when {
+                user.departmentId != null -> user.departmentId == targetDepartmentId
+                user.churchId != null -> user.churchId == targetChurchId
+                user.intermediateUnitId != null -> user.intermediateUnitId == targetIntermediateUnitId
+                user.dioceseId != null -> user.dioceseId == targetDioceseId
+                else -> false
+            }
             UserRole.CHURCH_ADMIN,
             UserRole.TREASURER,
-            UserRole.APPROVER,
-            UserRole.AUDITOR,
             UserRole.MEMBER -> user.churchId != null && user.churchId == targetChurchId
             else -> false
         }
@@ -136,10 +169,10 @@ object SecurityManager {
         return when (id) {
             Constants.ROLE_SYNOD_ADMIN -> UserRole.SYNOD_ADMIN
             Constants.ROLE_DIOCESE_ADMIN -> UserRole.DIOCESE_ADMIN
+            Constants.ROLE_INTERMEDIATE_UNIT_ADMIN -> UserRole.INTERMEDIATE_UNIT_ADMIN
             Constants.ROLE_CHURCH_ADMIN -> UserRole.CHURCH_ADMIN
             Constants.ROLE_TREASURER -> UserRole.TREASURER
-            Constants.ROLE_APPROVER -> UserRole.APPROVER
-            Constants.ROLE_AUDITOR -> UserRole.AUDITOR
+            Constants.ROLE_FINANCIAL_CONTROLLER -> UserRole.FINANCIAL_CONTROLLER
             Constants.ROLE_MEMBER -> UserRole.MEMBER
             else -> null // Fail closed for unknown role IDs
         }

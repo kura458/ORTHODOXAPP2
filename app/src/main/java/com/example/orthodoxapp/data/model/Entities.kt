@@ -3,16 +3,16 @@ package com.example.orthodoxapp.data.model
 import androidx.room.*
 
 /**
- * Ethiopian Orthodox Church Administrative Roles
+ * Ethiopian Orthodox Church 7 Core Administrative & Financial Roles
  */
 enum class UserRole {
-    SYNOD_ADMIN,    // Holy Synod - supreme church authority
-    DIOCESE_ADMIN,  // Diocese / Eparchy - bishop's area
-    CHURCH_ADMIN,   // Individual church / parish
-    TREASURER,      // Local church financial creator / submitter
-    APPROVER,       // Local / diocese financial approver
-    AUDITOR,        // Read-only financial & audit inspector
-    MEMBER          // Regular member
+    SYNOD_ADMIN,             // Holy Synod - manage the entire organization
+    DIOCESE_ADMIN,           // Diocese / Eparchy - manage an assigned Diocese
+    INTERMEDIATE_UNIT_ADMIN, // Intermediate Unit - manage an assigned Intermediate Unit
+    CHURCH_ADMIN,            // Local Church - manage an assigned Local Church
+    TREASURER,               // Manage authorized financial transactions
+    FINANCIAL_CONTROLLER,    // Perform separately authorized financial oversight (approval or audit)
+    MEMBER                   // Access permitted member functionality
 }
 
 // --- USER CORE TABLES ---
@@ -55,15 +55,37 @@ data class Diocese(
 
 
 /**
+ * Level 3 in the five-level ecclesiastical hierarchy:
+ * Holy Synod -> Diocese -> Intermediate Administrative Unit -> Local Church -> Church Department.
+ */
+@Entity(
+    tableName = "intermediate_units",
+    foreignKeys = [
+        ForeignKey(entity = Diocese::class, parentColumns = ["id"], childColumns = ["dioceseId"], onDelete = ForeignKey.CASCADE)
+    ],
+    indices = [Index("dioceseId")]
+)
+data class IntermediateUnit(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val dioceseId: Long,
+    val administratorName: String? = null,
+    val description: String? = null,
+    val status: String = "ACTIVE"
+)
+
+/**
  * Individual Church / Parish (ቤተ ክርስቲያን).
  */
     @Entity(
         tableName = "churches",
         foreignKeys = [
-            ForeignKey(entity = Diocese::class, parentColumns = ["id"], childColumns = ["dioceseId"], onDelete = ForeignKey.SET_NULL)
+            ForeignKey(entity = Diocese::class, parentColumns = ["id"], childColumns = ["dioceseId"], onDelete = ForeignKey.SET_NULL),
+            ForeignKey(entity = IntermediateUnit::class, parentColumns = ["id"], childColumns = ["intermediateUnitId"], onDelete = ForeignKey.SET_NULL)
         ],
         indices = [
-            Index("dioceseId")
+            Index("dioceseId"),
+            Index("intermediateUnitId")
         ]
     )
     data class Church(
@@ -73,15 +95,31 @@ data class Diocese(
         val latitude: Double? = null,
         val longitude: Double? = null,
         val dioceseId: Long? = null,
+        val intermediateUnitId: Long? = null,
         val status: String = "ACTIVE"
     )
 
 /**
- * App User — linked to their level in the church hierarchy.
- * - SYNOD_ADMIN: no dioceseId / churchId needed (sees everything)
- * - DIOCESE_ADMIN: has dioceseId
- * - CHURCH_ADMIN / ACCOUNTANT: has dioceseId + churchId
- * - MEMBER: has churchId
+ * Level 5 in the five-level ecclesiastical hierarchy (e.g., Sunday School, Choir, Development).
+ */
+@Entity(
+    tableName = "church_departments",
+    foreignKeys = [
+        ForeignKey(entity = Church::class, parentColumns = ["id"], childColumns = ["churchId"], onDelete = ForeignKey.CASCADE)
+    ],
+    indices = [Index("churchId")]
+)
+data class ChurchDepartment(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val churchId: Long,
+    val managerName: String? = null,
+    val description: String? = null,
+    val status: String = "ACTIVE"
+)
+
+/**
+ * App User — linked to their level in the 5-level church hierarchy.
  */
 @Entity(tableName = "users")
 data class User(
@@ -92,6 +130,8 @@ data class User(
     val passwordHash: String,
     val churchId: Long? = null,
     val dioceseId: Long? = null,
+    val intermediateUnitId: Long? = null,
+    val departmentId: Long? = null,
     val phone: String? = null,
     val position: String? = null, // e.g., "Priest", "Chief Accountant", "Deacon"
     val status: String = "ACTIVE",

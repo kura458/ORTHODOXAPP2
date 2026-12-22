@@ -121,12 +121,15 @@ data class UserDto(
     val email: String = "",
     val phone: String? = null,
     val isActive: Boolean = true,
-    val roleId: Long = 7L,
-    val roleName: String = "MEMBER",
+    val roleId: Long = 0L,
+    val roleName: String = "",
     val churchId: Long? = null,
     val churchName: String? = null,
     val dioceseId: Long? = null,
-    val dioceseName: String? = null
+    val dioceseName: String? = null,
+    val intermediateUnitId: Long? = null,
+    val departmentId: Long? = null,
+    val permissions: List<String> = emptyList()
 ) {
     fun toUserEntity(): User = User(
         id = id,
@@ -136,7 +139,9 @@ data class UserDto(
         roleId = roleId,
         churchId = churchId,
         dioceseId = dioceseId,
-        role = roleName.ifBlank { "MEMBER" },
+        intermediateUnitId = intermediateUnitId,
+        departmentId = departmentId,
+        role = roleName,
         status = if (isActive) "ACTIVE" else "INACTIVE"
     )
 }
@@ -145,7 +150,10 @@ data class CreateAccountRequest(
     val email: String,
     val roleId: Long,
     val churchId: Long? = null,
-    val dioceseId: Long? = null
+    val dioceseId: Long? = null,
+    val intermediateUnitId: Long? = null,
+    val departmentId: Long? = null,
+    val initialPermissions: List<String>? = null
 )
 data class CreateAccountResponse(
     val user: UserDto,

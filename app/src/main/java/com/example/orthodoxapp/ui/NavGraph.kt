@@ -135,7 +135,7 @@ fun NavGraph(
             }
         }
         composable(Screen.Reports.route) {
-            ProtectedRoute(navController, viewModel, listOf(UserRole.SYNOD_ADMIN, UserRole.DIOCESE_ADMIN, UserRole.CHURCH_ADMIN, UserRole.TREASURER, UserRole.APPROVER, UserRole.AUDITOR)) {
+            ProtectedRoute(navController, viewModel, listOf(UserRole.SYNOD_ADMIN, UserRole.DIOCESE_ADMIN, UserRole.INTERMEDIATE_UNIT_ADMIN, UserRole.CHURCH_ADMIN, UserRole.TREASURER, UserRole.FINANCIAL_CONTROLLER)) {
                 ReportsScreen(viewModel, onBack = { navController.popBackStack() })
             }
         }
@@ -151,7 +151,7 @@ fun NavGraph(
         }
 
         composable(Screen.AuditLogs.route) {
-            ProtectedRoute(navController, viewModel, listOf(UserRole.SYNOD_ADMIN, UserRole.DIOCESE_ADMIN, UserRole.CHURCH_ADMIN, UserRole.AUDITOR)) {
+            ProtectedRoute(navController, viewModel, listOf(UserRole.SYNOD_ADMIN, UserRole.DIOCESE_ADMIN, UserRole.INTERMEDIATE_UNIT_ADMIN, UserRole.CHURCH_ADMIN, UserRole.FINANCIAL_CONTROLLER)) {
                 AuditLogScreen(viewModel, onBack = { navController.popBackStack() })
             }
         }
@@ -173,7 +173,7 @@ fun NavGraph(
         }
 
         composable(Screen.Income.route) {
-            ProtectedRoute(navController, viewModel, listOf(UserRole.SYNOD_ADMIN, UserRole.DIOCESE_ADMIN, UserRole.CHURCH_ADMIN, UserRole.TREASURER, UserRole.AUDITOR)) {
+            ProtectedRoute(navController, viewModel, listOf(UserRole.SYNOD_ADMIN, UserRole.DIOCESE_ADMIN, UserRole.INTERMEDIATE_UNIT_ADMIN, UserRole.CHURCH_ADMIN, UserRole.TREASURER, UserRole.FINANCIAL_CONTROLLER)) {
                 IncomeScreen(viewModel, onAddIncome = { navController.navigate(Screen.AddIncome.route) }, onBack = { navController.popBackStack() })
             }
         }
@@ -183,7 +183,7 @@ fun NavGraph(
             }
         }
         composable(Screen.Expense.route) {
-            ProtectedRoute(navController, viewModel, listOf(UserRole.SYNOD_ADMIN, UserRole.DIOCESE_ADMIN, UserRole.CHURCH_ADMIN, UserRole.TREASURER, UserRole.AUDITOR)) {
+            ProtectedRoute(navController, viewModel, listOf(UserRole.SYNOD_ADMIN, UserRole.DIOCESE_ADMIN, UserRole.INTERMEDIATE_UNIT_ADMIN, UserRole.CHURCH_ADMIN, UserRole.TREASURER, UserRole.FINANCIAL_CONTROLLER)) {
                 ExpenseScreen(viewModel, onAddExpense = { navController.navigate(Screen.AddExpense.route) }, onBack = { navController.popBackStack() })
             }
         }
@@ -193,12 +193,12 @@ fun NavGraph(
             }
         }
         composable(Screen.Transactions.route) {
-            ProtectedRoute(navController, viewModel, listOf(UserRole.SYNOD_ADMIN, UserRole.DIOCESE_ADMIN, UserRole.CHURCH_ADMIN, UserRole.TREASURER, UserRole.APPROVER, UserRole.AUDITOR)) {
+            ProtectedRoute(navController, viewModel, listOf(UserRole.SYNOD_ADMIN, UserRole.DIOCESE_ADMIN, UserRole.INTERMEDIATE_UNIT_ADMIN, UserRole.CHURCH_ADMIN, UserRole.TREASURER, UserRole.FINANCIAL_CONTROLLER)) {
                 TransactionsListScreen(viewModel, onBack = { navController.popBackStack() })
             }
         }
         composable(Screen.Approvals.route) {
-            ProtectedRoute(navController, viewModel, listOf(UserRole.SYNOD_ADMIN, UserRole.DIOCESE_ADMIN, UserRole.CHURCH_ADMIN, UserRole.APPROVER)) {
+            ProtectedRoute(navController, viewModel, listOf(UserRole.SYNOD_ADMIN, UserRole.DIOCESE_ADMIN, UserRole.INTERMEDIATE_UNIT_ADMIN, UserRole.CHURCH_ADMIN, UserRole.FINANCIAL_CONTROLLER)) {
                 ApprovalsScreen(viewModel, onBack = { navController.popBackStack() }, onNavigate = { navController.navigate(it) })
             }
         }

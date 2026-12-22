@@ -36,11 +36,16 @@ public sealed class ApprovalWorkflowService : IApprovalWorkflowService
 {
     private readonly AppDbContext _context;
     private readonly IChurchScopeService _scopeService;
+    private readonly IPermissionService? _permissionService;
 
-    public ApprovalWorkflowService(AppDbContext context, IChurchScopeService scopeService)
+    public ApprovalWorkflowService(
+        AppDbContext context,
+        IChurchScopeService scopeService,
+        IPermissionService? permissionService = null)
     {
         _context = context;
         _scopeService = scopeService;
+        _permissionService = permissionService;
     }
 
     public async Task<WorkflowActionResult<Income>> SubmitIncomeAsync(long id, ClaimsPrincipal actor, CancellationToken ct = default)
@@ -167,10 +172,12 @@ public sealed class ApprovalWorkflowService : IApprovalWorkflowService
             return Fail<T>(403, "ROLE_FORBIDDEN", $"Your role is not authorized to approve {entityLabel}.");
         if (!await _scopeService.CanAccessChurchAsync(actor, churchId, ct))
             return Fail<T>(403, "CHURCH_SCOPE_FORBIDDEN", $"You are not authorized to approve {entityLabel} for this church.");
-        if (!string.Equals(currentStatus, TransactionStatuses.Submitted, StringComparison.OrdinalIgnoreCase))
-            return Fail<T>(409, "INVALID_TRANSACTION_STATE", $"Only SUBMITTED records can be approved. Current status: {currentStatus}.");
         if (createdBy == scope.UserId && scope.Role != AppRoles.SynodAdmin)
             return Fail<T>(403, "SELF_APPROVAL_NOT_ALLOWED", "Separation of duties violation: Creator cannot approve their own transaction.");
+        if (_permissionService != null && !await _permissionService.HasPermissionAsync(actor, AppPermissions.ApproveTransactions, ct))
+            return Fail<T>(403, "PERMISSION_DENIED", "APPROVE_TRANSACTIONS permission is required.");
+        if (!string.Equals(currentStatus, TransactionStatuses.Submitted, StringComparison.OrdinalIgnoreCase))
+            return Fail<T>(409, "INVALID_TRANSACTION_STATE", $"Only SUBMITTED records can be approved. Current status: {currentStatus}.");
 
         applyApprove(scope.UserId);
         return await PersistTransitionAsync(
@@ -192,6 +199,8 @@ public sealed class ApprovalWorkflowService : IApprovalWorkflowService
             return Fail<T>(403, "ROLE_FORBIDDEN", $"Your role is not authorized to reject {entityLabel}.");
         if (!await _scopeService.CanAccessChurchAsync(actor, churchId, ct))
             return Fail<T>(403, "CHURCH_SCOPE_FORBIDDEN", $"You are not authorized to reject {entityLabel} for this church.");
+        if (_permissionService != null && !await _permissionService.HasPermissionAsync(actor, AppPermissions.RejectTransactions, ct))
+            return Fail<T>(403, "PERMISSION_DENIED", "REJECT_TRANSACTIONS permission is required.");
         if (!string.Equals(currentStatus, TransactionStatuses.Submitted, StringComparison.OrdinalIgnoreCase))
             return Fail<T>(409, "INVALID_TRANSACTION_STATE", $"Only SUBMITTED records can be rejected. Current status: {currentStatus}.");
 

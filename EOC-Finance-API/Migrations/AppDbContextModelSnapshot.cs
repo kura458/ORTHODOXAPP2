@@ -786,10 +786,6 @@ namespace EOCFinanceAPI.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("ChurchId", "ClientTransactionId")
-                        .IsUnique()
-                        .HasFilter("[ClientTransactionId] IS NOT NULL");
-
                     b.HasIndex("ProviderEventId")
                         .IsUnique()
                         .HasFilter("[ProviderEventId] IS NOT NULL");
@@ -797,6 +793,10 @@ namespace EOCFinanceAPI.Migrations
                     b.HasIndex("ProviderTransactionId")
                         .IsUnique()
                         .HasFilter("[ProviderTransactionId] IS NOT NULL");
+
+                    b.HasIndex("ChurchId", "ClientTransactionId")
+                        .IsUnique()
+                        .HasFilter("[ClientTransactionId] IS NOT NULL");
 
                     b.HasIndex("ChurchId", "ReferenceNumber")
                         .IsUnique()
@@ -910,6 +910,39 @@ namespace EOCFinanceAPI.Migrations
                     b.HasIndex("IntermediateUnitId");
 
                     b.ToTable("Users");
+                });
+
+            modelBuilder.Entity("EOC.Finance.API.Models.UserPermission", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<long?>("GrantedByUserId")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("IsGranted")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Permission")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long>("UserId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "Permission")
+                        .IsUnique();
+
+                    b.ToTable("UserPermissions");
                 });
 
             modelBuilder.Entity("EOC.Finance.API.Models.AuditLog", b =>
@@ -1150,6 +1183,17 @@ namespace EOCFinanceAPI.Migrations
                     b.Navigation("Diocese");
 
                     b.Navigation("IntermediateUnit");
+                });
+
+            modelBuilder.Entity("EOC.Finance.API.Models.UserPermission", b =>
+                {
+                    b.HasOne("EOC.Finance.API.Models.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
                 });
 #pragma warning restore 612, 618
         }

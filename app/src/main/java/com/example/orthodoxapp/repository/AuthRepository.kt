@@ -20,7 +20,7 @@ class AuthRepository(
                     Result.failure(Exception("Authentication response was missing a valid token."))
                 } else {
                     val userEntity = body.user.toUserEntity()
-                    SecurityManager.authenticate(userEntity, body.token)
+                    SecurityManager.authenticate(userEntity, body.token, body.user.permissions)
                     runCatching { userDao.insertUser(userEntity) }
                     Result.success(body)
                 }

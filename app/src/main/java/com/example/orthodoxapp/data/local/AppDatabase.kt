@@ -18,7 +18,9 @@ import com.example.orthodoxapp.data.model.Certificate
         User::class,
         Role::class,
         Diocese::class,
+        IntermediateUnit::class,
         Church::class,
+        ChurchDepartment::class,
         Income::class,
         Expense::class,
         SyncQueue::class,
@@ -49,7 +51,7 @@ import com.example.orthodoxapp.data.model.Certificate
         ChurchAsset::class,
         FinancialApproval::class
     ],
-    version = 27,
+    version = 28,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -75,6 +77,46 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_27_28 = object : Migration(27, 28) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS intermediate_units (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        name TEXT NOT NULL,
+                        dioceseId INTEGER NOT NULL,
+                        administratorName TEXT,
+                        description TEXT,
+                        status TEXT NOT NULL DEFAULT 'ACTIVE',
+                        FOREIGN KEY(dioceseId) REFERENCES dioceses(id) ON DELETE CASCADE
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_intermediate_units_dioceseId ON intermediate_units(dioceseId)")
+
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS church_departments (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        name TEXT NOT NULL,
+                        churchId INTEGER NOT NULL,
+                        managerName TEXT,
+                        description TEXT,
+                        status TEXT NOT NULL DEFAULT 'ACTIVE',
+                        FOREIGN KEY(churchId) REFERENCES churches(id) ON DELETE CASCADE
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_church_departments_churchId ON church_departments(churchId)")
+
+                db.execSQL("ALTER TABLE churches ADD COLUMN intermediateUnitId INTEGER")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_churches_intermediateUnitId ON churches(intermediateUnitId)")
+
+                db.execSQL("ALTER TABLE users ADD COLUMN intermediateUnitId INTEGER")
+                db.execSQL("ALTER TABLE users ADD COLUMN departmentId INTEGER")
+
+                // Migrate legacy role IDs (6=AUDITOR -> 5=FINANCIAL_CONTROLLER, 9=DEPARTMENT_MANAGER -> 3=CHURCH_ADMIN)
+                db.execSQL("UPDATE users SET roleId = 5, role = 'FINANCIAL_CONTROLLER' WHERE roleId = 6")
+                db.execSQL("UPDATE users SET roleId = 3, role = 'CHURCH_ADMIN' WHERE roleId = 9")
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -82,7 +124,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "orthodox_database"
                 )
-                .addMigrations(MIGRATION_25_26, MIGRATION_26_27)
+                .addMigrations(MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28)
                 .fallbackToDestructiveMigration()
                 .build()
                 INSTANCE = instance

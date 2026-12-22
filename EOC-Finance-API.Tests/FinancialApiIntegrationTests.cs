@@ -125,11 +125,20 @@ public class TestApiFactory : WebApplicationFactory<Program>
             CreateUser(hasher, 3, "ChurchA Admin", "adminA@test.local", 3, 10, 1, true),
             CreateUser(hasher, 4, "ChurchA Treasurer", "treasurerA@test.local", 4, 10, 1, true),
             CreateUser(hasher, 5, "ChurchA Approver", "approverA@test.local", 5, 10, 1, true),
-            CreateUser(hasher, 6, "ChurchA Auditor", "auditorA@test.local", 6, 10, 1, true),
+            CreateUser(hasher, 6, "ChurchA Auditor", "auditorA@test.local", 5, 10, 1, true),
             CreateUser(hasher, 7, "ChurchB Approver", "approverB@test.local", 5, 20, 1, true),
             CreateUser(hasher, 8, "Inactive User", "inactive@test.local", 4, 10, 1, false),
         };
         db.Users.AddRange(users);
+
+        db.UserPermissions.AddRange(
+            new UserPermission { UserId = 5, Permission = EOC.Finance.API.Constants.AppPermissions.ApproveTransactions, IsGranted = true },
+            new UserPermission { UserId = 5, Permission = EOC.Finance.API.Constants.AppPermissions.RejectTransactions, IsGranted = true },
+            new UserPermission { UserId = 6, Permission = EOC.Finance.API.Constants.AppPermissions.AuditFinances, IsGranted = true },
+            new UserPermission { UserId = 6, Permission = EOC.Finance.API.Constants.AppPermissions.ViewAuditLogs, IsGranted = true },
+            new UserPermission { UserId = 7, Permission = EOC.Finance.API.Constants.AppPermissions.ApproveTransactions, IsGranted = true },
+            new UserPermission { UserId = 7, Permission = EOC.Finance.API.Constants.AppPermissions.RejectTransactions, IsGranted = true }
+        );
 
         // Seed pre-existing records across churches and statuses
         db.IncomeRecords.AddRange(
@@ -1084,8 +1093,8 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
         }
 
         var treasurerAPrincipal = BuildPrincipal(4, EOC.Finance.API.Constants.AppRoles.Treasurer, 10, 1);
-        var approverAPrincipal = BuildPrincipal(5, EOC.Finance.API.Constants.AppRoles.Approver, 10, 1);
-        var approverBPrincipal = BuildPrincipal(7, EOC.Finance.API.Constants.AppRoles.Approver, 20, 1);
+        var approverAPrincipal = BuildPrincipal(5, EOC.Finance.API.Constants.AppRoles.FinancialController, 10, 1);
+        var approverBPrincipal = BuildPrincipal(7, EOC.Finance.API.Constants.AppRoles.FinancialController, 20, 1);
 
         // 1. Cross-church approver cannot approve Church A expense -> 403 CHURCH_SCOPE_FORBIDDEN
         var crossChurch = await workflow.ApproveExpenseAsync(churchAExpenseId, approverBPrincipal);
@@ -1099,7 +1108,7 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
         Assert.Equal(403, nonApprover.StatusCode);
 
         // 3. Creator with approver role cannot self-approve -> 403 SELF_APPROVAL_NOT_ALLOWED
-        var selfCreatorApprover = BuildPrincipal(4, EOC.Finance.API.Constants.AppRoles.Approver, 10, 1);
+        var selfCreatorApprover = BuildPrincipal(4, EOC.Finance.API.Constants.AppRoles.FinancialController, 10, 1);
         var selfApproval = await workflow.ApproveExpenseAsync(churchAExpenseId, selfCreatorApprover);
         Assert.False(selfApproval.Succeeded);
         Assert.Equal(403, selfApproval.StatusCode);
@@ -1658,7 +1667,7 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
                     Id = 151L,
                     Name = "Sunday School Manager",
                     Email = "dept501@test.local",
-                    RoleId = 9L,
+                    RoleId = 3L,
                     DioceseId = 1L,
                     ChurchId = 10L,
                     DepartmentId = 501L,
@@ -1765,7 +1774,7 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
                 Id = 161L,
                 Name = "Sunday School Manager",
                 Email = "dept601@test.local",
-                RoleId = 9L,
+                RoleId = 3L,
                 DioceseId = 1L,
                 ChurchId = 10L,
                 DepartmentId = 601L,
