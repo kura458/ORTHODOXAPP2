@@ -27,7 +27,10 @@ sealed class ActionState {
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @Suppress("SpellCheckingInspection")
-class FinancialViewModel(private val repository: FinanceRepository) : ViewModel() {
+class FinancialViewModel(
+    private val repository: FinanceRepository,
+    private val onAuthenticated: () -> Unit = {}
+) : ViewModel() {
 
     private val _actionState = MutableStateFlow<ActionState>(ActionState.Idle)
     val actionState: StateFlow<ActionState> = _actionState
@@ -94,7 +97,7 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
             val receiptNumber: String,
             val checkoutUrl: String,
             val provider: String,
-            val amountEtb: Double
+            val amountEtb: java.math.BigDecimal
         ) : GatewayPaymentState()
         data class Verified(val receiptNumber: String) : GatewayPaymentState()
         data class Failed(val message: String) : GatewayPaymentState()
@@ -105,12 +108,13 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
 
     fun initiateGatewayPayment(
         paymentType: String,
-        originalAmount: Double,
+        originalAmount: java.math.BigDecimal,
         currencyCode: String,
         churchId: Long,
         paymentMethod: String,
         referenceNumber: String?
     ) {
+        if (_gatewayPaymentState.value is GatewayPaymentState.Initiating) return
         viewModelScope.launch {
             _gatewayPaymentState.value = GatewayPaymentState.Initiating
             val result = repository.initiateGatewayPayment(
@@ -314,6 +318,38 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
         user?.id?.let { repository.getNotificationsByUser(it) } ?: flowOf(emptyList())
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val reminders: StateFlow<List<Reminder>> = currentUser.flatMapLatest { user ->
+        user?.id?.let { repository.getRemindersByUser(it) } ?: flowOf(emptyList())
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun addReminder(title: String, description: String, dueDate: Long) {
+        viewModelScope.launch {
+            val user = currentUser.value ?: return@launch
+            val churchId = user.churchId ?: 1L
+            val reminder = Reminder(
+                userId = user.id,
+                churchId = churchId,
+                title = title,
+                description = description,
+                dueDate = dueDate,
+                isCompleted = false
+            )
+            repository.insertReminder(reminder)
+        }
+    }
+
+    fun toggleReminderCompleted(reminder: Reminder) {
+        viewModelScope.launch {
+            repository.updateReminder(reminder.copy(isCompleted = !reminder.isCompleted))
+        }
+    }
+
+    fun deleteReminder(reminder: Reminder) {
+        viewModelScope.launch {
+            repository.deleteReminder(reminder)
+        }
+    }
+
     val certificates: StateFlow<List<Certificate>> = currentUser.flatMapLatest { user ->
         user?.id?.let { repository.getCertificatesByUser(it) } ?: flowOf(emptyList())
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -322,8 +358,10 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
         viewModelScope.launch {
             _actionState.value = ActionState.Loading
             try {
-                val churchId = currentUser.value?.churchId ?: 1L
-                val issuerId = currentUser.value?.id ?: 1L
+                val churchId = currentUser.value?.churchId
+                    ?: throw IllegalStateException("Assigned churchId is required to issue a certificate.")
+                val issuerId = currentUser.value?.id
+                    ?: throw IllegalStateException("Authenticated user ID is required to issue a certificate.")
                 repository.addCertificate(userId, churchId, title, awardType, description, issuerId)
                 _actionState.value = ActionState.Success
             } catch (e: Exception) {
@@ -360,8 +398,12 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
         if (role != null) {
             currentRole.value = role
         }
-        val userId = SecurityManager.getStoredUserId()
+        val userId = SecurityManager.getAuthenticatedUser()?.id ?: SecurityManager.getStoredUserId()
+        val hasToken = !SecurityManager.getAuthToken().isNullOrBlank()
         if (userId != -1L) {
+            if (hasToken) {
+                onAuthenticated()
+            }
             viewModelScope.launch {
                 try {
                     repository.allUsers.first().find { it.id == userId }?.let {
@@ -422,7 +464,7 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
                 churchId = churchId,
                 customChurchName = customChurchName,
                 role = roleName.uppercase(),
-                roleId = 6L
+                roleId = com.example.orthodoxapp.utils.Constants.ROLE_MEMBER
             )
             
             try {
@@ -474,15 +516,10 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
         currentUser.value = user
         currentRole.value = user.roleId?.let { SecurityManager.getRoleFromId(it) } ?: UserRole.MEMBER
         SecurityManager.authenticate(user, token)
-        val roleString = when (user.roleId) {
-            1L -> "synod_admin"
-            2L -> "diocese_admin"
-            3L -> "church_admin"
-            4L -> "treasurer"
-            5L -> "approver"
-            6L -> "auditor"
-            else -> "member"
+        if (token.isNotBlank()) {
+            onAuthenticated()
         }
+        val roleString = user.roleId?.let { SecurityManager.getRoleFromId(it)?.name?.lowercase() } ?: "member"
         setRole(roleString)
         _loginState.value = LoginState.Success(roleString)
     }
@@ -554,6 +591,7 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
     }
 
     private fun seedInitialData() {
+        if (!com.example.orthodoxapp.BuildConfig.DEBUG) return
         viewModelScope.launch {
             try {
                 val existingUsers = repository.allUsers.first()
@@ -641,17 +679,22 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
     }.flatMapLatest { it }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun addIncome(
-        amount: Double, 
-        source: String, 
-        accountId: Long, 
-        churchId: Long, 
-        category: String? = null, 
-        description: String? = null, 
-        paymentMethod: String? = "Cash", 
+        amount: java.math.BigDecimal,
+        source: String,
+        accountId: Long,
+        churchId: Long,
+        category: String? = null,
+        description: String? = null,
+        paymentMethod: String? = "Cash",
         referenceNumber: String? = null,
-        originalAmount: Double? = null,
+        originalAmount: java.math.BigDecimal? = null,
         originalCurrency: String? = "ETB"
     ) {
+        val actorUserId = currentUser.value?.id
+        if (actorUserId == null) {
+            _actionState.value = ActionState.Error("Authenticated session required to record income.")
+            return
+        }
         val ref = referenceNumber ?: "INC-${System.currentTimeMillis().toString().takeLast(8)}"
         viewModelScope.launch { 
             val targetAccountId = if (accountId == 1L) {
@@ -664,7 +707,7 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
                 churchId, 
                 category ?: "Other", 
                 "PENDING", 
-                currentUser.value?.id ?: 1L, 
+                actorUserId, 
                 description, 
                 paymentMethod, 
                 ref,
@@ -674,13 +717,18 @@ class FinancialViewModel(private val repository: FinanceRepository) : ViewModel(
         }
     }
 
-    fun addExpense(amount: Double, recipient: String, accountId: Long, churchId: Long, category: String? = "Other", description: String? = null, paymentMethod: String? = "Cash", referenceNumber: String? = null) {
+    fun addExpense(amount: java.math.BigDecimal, recipient: String, accountId: Long, churchId: Long, category: String? = "Other", description: String? = null, paymentMethod: String? = "Cash", referenceNumber: String? = null) {
+        val actorUserId = currentUser.value?.id
+        if (actorUserId == null) {
+            _actionState.value = ActionState.Error("Authenticated session required to record expenses.")
+            return
+        }
         val ref = referenceNumber ?: "EXP-${System.currentTimeMillis().toString().takeLast(8)}"
         viewModelScope.launch { 
             val targetAccountId = if (accountId == 1L) {
                 repository.getAccountsByChurch(churchId).first().firstOrNull()?.id ?: 1L
             } else accountId
-            repository.addExpense(amount, recipient, targetAccountId, churchId, category ?: "Other", "PENDING", currentUser.value?.id ?: 1L, description, paymentMethod, ref) 
+            repository.addExpense(amount, recipient, targetAccountId, churchId, category ?: "Other", "PENDING", actorUserId, description, paymentMethod, ref) 
         }
     }
 

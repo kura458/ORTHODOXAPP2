@@ -31,7 +31,7 @@ fun MemberManagementScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
     val currentUser by viewModel.currentUser.collectAsState()
     val incomeRecords by viewModel.income.collectAsState()
     
-    val members = users.filter { it.roleId == 6L && it.churchId == currentUser?.churchId }
+    val members = users.filter { it.roleId == com.example.orthodoxapp.utils.Constants.ROLE_MEMBER && it.churchId == currentUser?.churchId }
 
     if (showAddDialog) {
         var newName by remember { mutableStateOf("") }
@@ -216,7 +216,7 @@ fun MemberManagementScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                 items(members.filter { it.name.contains(searchQuery, ignoreCase = true) }) { member ->
                     val totalContribution = incomeRecords
                         .filter { it.createdBy == member.id && it.status == "APPROVED" }
-                        .sumOf { it.amount }
+                        .sumOf { it.amount.toDouble() }
                     MemberRow(member, totalContribution, onAward = { selectedMemberForCert = member })
                 }
             }

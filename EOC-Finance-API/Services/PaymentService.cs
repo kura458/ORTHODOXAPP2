@@ -80,6 +80,44 @@ namespace EOC.Finance.API.Services
 
         public async Task<PaymentReceiptDto> ProcessPaymentAsync(PaymentCreateDto dto, long currentUserId)
         {
+            var normalizedClientTxId = string.IsNullOrWhiteSpace(dto.ClientTransactionId)
+                ? null
+                : dto.ClientTransactionId.Trim();
+
+            if (normalizedClientTxId == null || !Guid.TryParse(normalizedClientTxId, out _))
+            {
+                throw new PaymentOperationException(
+                    StatusCodes.Status400BadRequest,
+                    "INVALID_CLIENT_TRANSACTION_ID",
+                    "A valid UUID ClientTransactionId is required for payment processing.");
+            }
+
+            {
+                var existing = await _context.Payments
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(p => p.ChurchId == dto.ChurchId && p.ClientTransactionId == normalizedClientTxId);
+                if (existing != null)
+                {
+                    var existingChurch = await _context.Churches.FindAsync(existing.ChurchId);
+                    var existingMember = existing.MemberId.HasValue ? await _context.Users.FindAsync(existing.MemberId.Value) : null;
+                    var existingCreator = await _context.Users.FindAsync(existing.CreatedBy);
+                    return new PaymentReceiptDto
+                    {
+                        PaymentId = existing.Id,
+                        ReceiptNumber = existing.ReceiptNumber,
+                        ChurchName = existingChurch?.Name ?? "Unknown Church",
+                        MemberName = existingMember?.Name,
+                        Amount = existing.Amount,
+                        PaymentType = existing.PaymentType,
+                        PaymentMethod = existing.PaymentMethod,
+                        ReferenceNumber = existing.ReferenceNumber,
+                        PaymentDate = existing.PaymentDate,
+                        GeneratedBy = existingCreator?.Name ?? "System",
+                        VerificationUrl = BuildVerificationUrl(existing.ReceiptNumber)
+                    };
+                }
+            }
+
             var (normalizedCurrency, exchangeRate, finalEtbValue, normalizedRef) =
                 await ValidateAndResolveRateAsync(dto.OriginalAmount, dto.CurrencyCode, dto.ChurchId, dto.ReferenceNumber, CancellationToken.None);
 
@@ -99,24 +137,28 @@ namespace EOC.Finance.API.Services
                 MemberId = dto.MemberId,
                 PaymentMethod = dto.PaymentMethod.Trim(),
                 ReferenceNumber = normalizedRef,
+                ClientTransactionId = normalizedClientTxId,
                 Status = "Pending",
                 CreatedBy = currentUserId,
                 ReceiptNumber = receiptNo
             };
 
-            _context.Payments.Add(payment);
-            _context.AuditLogs.Add(new AuditLog
-            {
-                UserId = currentUserId,
-                Action = "PAYMENT_INITIATED",
-                TableName = "Payments",
-                RecordId = payment.ChurchId,
-                Details = $"Initiated {dto.OriginalAmount} {normalizedCurrency} ({finalEtbValue} ETB) via {payment.PaymentMethod}; Receipt={receiptNo}; Status=Pending",
-                Timestamp = DateTime.UtcNow
-            });
-
-            // Approved Income ledger entry is only created after verified gateway settlement (HandleProviderWebhookAsync).
-            await _context.SaveChangesAsync();
+            payment = await IdempotencyHelper.CreateAtomicWithIdempotencyAsync(
+                _context,
+                payment,
+                entity => new AuditLog
+                {
+                    UserId = currentUserId,
+                    Action = "PAYMENT_INITIATED",
+                    TableName = "Payments",
+                    RecordId = entity.ChurchId,
+                    Details = $"Initiated {dto.OriginalAmount} {normalizedCurrency} ({finalEtbValue} ETB) via {entity.PaymentMethod}; Receipt={entity.ReceiptNumber}; Status=Pending",
+                    Timestamp = DateTime.UtcNow
+                },
+                async () => normalizedClientTxId == null
+                    ? null
+                    : await _context.Payments.AsNoTracking()
+                        .FirstOrDefaultAsync(p => p.ChurchId == dto.ChurchId && p.ClientTransactionId == normalizedClientTxId));
 
             var church = await _context.Churches.FindAsync(dto.ChurchId);
             var member = dto.MemberId.HasValue ? await _context.Users.FindAsync(dto.MemberId.Value) : null;
@@ -292,18 +334,23 @@ namespace EOC.Finance.API.Services
                 ReceiptNumber = receiptNo
             };
 
-            _context.Payments.Add(payment);
-            _context.AuditLogs.Add(new AuditLog
-            {
-                UserId = currentUserId,
-                Action = "PAYMENT_INITIATED",
-                TableName = "Payments",
-                RecordId = payment.ChurchId,
-                Details = $"Initiated {dto.OriginalAmount} {payment.CurrencyCode} via {dto.PaymentMethod}; Receipt={receiptNo}; Status=Pending",
-                Timestamp = DateTime.UtcNow
-            });
-
-            await _context.SaveChangesAsync(ct);
+            payment = await IdempotencyHelper.CreateAtomicWithIdempotencyAsync(
+                _context,
+                payment,
+                entity => new AuditLog
+                {
+                    UserId = currentUserId,
+                    Action = "PAYMENT_INITIATED",
+                    TableName = "Payments",
+                    RecordId = entity.ChurchId,
+                    Details = $"Initiated {dto.OriginalAmount} {entity.CurrencyCode} via {dto.PaymentMethod}; Receipt={entity.ReceiptNumber}; Status=Pending",
+                    Timestamp = DateTime.UtcNow
+                },
+                async () => normalizedClientTxId == null
+                    ? null
+                    : await _context.Payments.AsNoTracking()
+                        .FirstOrDefaultAsync(p => p.ChurchId == dto.ChurchId && p.ClientTransactionId == normalizedClientTxId, ct),
+                ct);
 
             string checkoutUrl;
             string providerLabel = dto.PaymentMethod;
@@ -458,7 +505,7 @@ namespace EOC.Finance.API.Services
                     if (tx != null) await tx.CommitAsync(ct);
                     return new PaymentWebhookResult(true, 200, null, null, false);
                 }
-                catch (DbUpdateException)
+                catch (DbUpdateException ex) when (IdempotencyHelper.IsUniqueConstraintViolation(ex))
                 {
                     if (tx != null) await tx.RollbackAsync(ct);
                     return new PaymentWebhookResult(true, 200, null, null, true);

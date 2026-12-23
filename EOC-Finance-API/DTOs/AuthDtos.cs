@@ -30,13 +30,19 @@ namespace EOC.Finance.API.DTOs
         public string Email { get; set; } = string.Empty;
 
         [Required]
-        [Range(1, 9)]
         public long RoleId { get; set; }
 
         public long? ChurchId { get; set; }
         public long? DioceseId { get; set; }
         public long? IntermediateUnitId { get; set; }
         public long? DepartmentId { get; set; }
+        public List<string>? InitialPermissions { get; set; }
+    }
+
+    public class PermissionChangeDto
+    {
+        [Required]
+        public string Permission { get; set; } = string.Empty;
     }
 
     public class CreateAccountResponseDto

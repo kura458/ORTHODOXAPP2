@@ -3,6 +3,7 @@ package com.example.orthodoxapp.data.network
 import com.example.orthodoxapp.data.model.*
 import retrofit2.Response
 import retrofit2.http.*
+import java.math.BigDecimal
 
 /**
  * Authoritative v1 API Contract matching ASP.NET Core /api/v1 endpoints.
@@ -121,12 +122,15 @@ data class UserDto(
     val email: String = "",
     val phone: String? = null,
     val isActive: Boolean = true,
-    val roleId: Long = 7L,
-    val roleName: String = "MEMBER",
+    val roleId: Long = 0L,
+    val roleName: String = "",
     val churchId: Long? = null,
     val churchName: String? = null,
     val dioceseId: Long? = null,
-    val dioceseName: String? = null
+    val dioceseName: String? = null,
+    val intermediateUnitId: Long? = null,
+    val departmentId: Long? = null,
+    val permissions: List<String> = emptyList()
 ) {
     fun toUserEntity(): User = User(
         id = id,
@@ -136,7 +140,9 @@ data class UserDto(
         roleId = roleId,
         churchId = churchId,
         dioceseId = dioceseId,
-        role = roleName.ifBlank { "MEMBER" },
+        intermediateUnitId = intermediateUnitId,
+        departmentId = departmentId,
+        role = roleName,
         status = if (isActive) "ACTIVE" else "INACTIVE"
     )
 }
@@ -145,7 +151,10 @@ data class CreateAccountRequest(
     val email: String,
     val roleId: Long,
     val churchId: Long? = null,
-    val dioceseId: Long? = null
+    val dioceseId: Long? = null,
+    val intermediateUnitId: Long? = null,
+    val departmentId: Long? = null,
+    val initialPermissions: List<String>? = null
 )
 data class CreateAccountResponse(
     val user: UserDto,
@@ -163,13 +172,14 @@ data class VerifyPasswordResetOtpResponse(val resetToken: String, val expiresAtU
 data class ConfirmPasswordResetDto(val email: String, val resetToken: String, val newPassword: String)
 data class UpdateProfileRequestDto(val name: String, val phone: String? = null)
 data class AuthResponse(val token: String, val user: UserDto)
-data class FinancialSummary(val totalIncome: Double, val totalExpense: Double, val balance: Double)
+data class FinancialSummary(val totalIncome: BigDecimal, val totalExpense: BigDecimal, val balance: BigDecimal)
 
 data class CreateIncomeRequestDto(
     val churchId: Long,
-    val amount: Double,
+    val departmentId: Long? = null,
+    val amount: BigDecimal,
     val currency: String = "ETB",
-    val originalAmount: Double? = null,
+    val originalAmount: BigDecimal? = null,
     val originalCurrency: String? = "ETB",
     val source: String,
     val category: String = "Tithe",
@@ -182,7 +192,8 @@ data class CreateIncomeRequestDto(
 
 data class CreateExpenseRequestDto(
     val churchId: Long,
-    val amount: Double,
+    val departmentId: Long? = null,
+    val amount: BigDecimal,
     val currency: String = "ETB",
     val recipient: String,
     val category: String = "Maintenance",
@@ -197,16 +208,16 @@ data class RejectTransactionRequestDto(val reason: String)
 
 data class ApprovedTotalsResponseDto(
     val currency: String,
-    val approvedIncome: Double,
-    val approvedExpenses: Double,
-    val approvedBalance: Double
+    val approvedIncome: BigDecimal,
+    val approvedExpenses: BigDecimal,
+    val approvedBalance: BigDecimal
 )
 
 data class MemberContributionDto(
     val id: Long,
     val churchId: Long,
     val memberId: Long,
-    val amount: Double,
+    val amount: BigDecimal,
     val currency: String,
     val category: String,
     val status: String,
@@ -215,13 +226,13 @@ data class MemberContributionDto(
 
 data class ContributionSummaryResponseDto(
     val currency: String,
-    val approvedContributions: Double,
+    val approvedContributions: BigDecimal,
     val count: Int
 )
 
 data class GatewayPaymentInitiateRequest(
     val paymentType: String,
-    val originalAmount: Double,
+    val originalAmount: BigDecimal,
     val currencyCode: String = "ETB",
     val churchId: Long,
     val memberId: Long? = null,
@@ -236,7 +247,7 @@ data class GatewayPaymentInitiateResponse(
     val status: String,
     val provider: String,
     val checkoutUrl: String,
-    val amountEtb: Double
+    val amountEtb: BigDecimal
 )
 
 data class GatewayPaymentStatusResponse(
@@ -244,7 +255,7 @@ data class GatewayPaymentStatusResponse(
     val receiptNumber: String,
     val status: String,
     val paymentMethod: String,
-    val amountEtb: Double,
+    val amountEtb: BigDecimal,
     val verifiedAtUtc: String? = null
 )
 
@@ -252,9 +263,9 @@ data class ChurchFinancialReportResponse(
     val churchId: Long,
     val churchName: String,
     val period: String,
-    val totalIncome: Double,
-    val totalExpenses: Double,
-    val netBalance: Double,
+    val totalIncome: BigDecimal,
+    val totalExpenses: BigDecimal,
+    val netBalance: BigDecimal,
     val generatedAt: String
 )
 

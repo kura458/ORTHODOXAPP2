@@ -102,7 +102,7 @@ fun AccountantDashboardScreen(viewModel: FinancialViewModel, onNavigate: (String
                             data = listOf(totalIncome.toFloat(), totalExpense.toFloat()),
                             colors = listOf(SuccessGreen, ErrorRed),
                             modifier = Modifier.size(160.dp),
-                            centerText = "${if (totalIncome > 0) (totalExpense/totalIncome * 100).toInt() else 0}%",
+                            centerText = "${if (totalIncome > java.math.BigDecimal.ZERO) (totalExpense.toDouble() / totalIncome.toDouble() * 100).toInt() else 0}%",
                             centerSubText = "Spent"
                         )
                     }
@@ -118,10 +118,10 @@ fun AccountantDashboardScreen(viewModel: FinancialViewModel, onNavigate: (String
             }
 
             items(incomeRecords.take(3)) { item ->
-                EntryRow(item.source, item.amount, "INCOME", item.status)
+                EntryRow(item.source, item.amount.toDouble(), "INCOME", item.status)
             }
             items(expenseRecords.take(3)) { item ->
-                EntryRow(item.recipient ?: "Church Expense", item.amount, "EXPENSE", item.status)
+                EntryRow(item.recipient ?: "Church Expense", item.amount.toDouble(), "EXPENSE", item.status)
             }
         }
     }

@@ -148,7 +148,7 @@ fun DashboardScreen(viewModel: FinancialViewModel, onNavigate: (String) -> Unit 
                         
                         // Monthly Progress Bar
                         val monthlyGoal = 5000.0
-                        val progress = (thisMonthGiving / monthlyGoal).coerceIn(0.0, 1.0).toFloat()
+                        val progress = (thisMonthGiving.toDouble() / monthlyGoal).coerceIn(0.0, 1.0).toFloat()
                         Column {
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text("Monthly Goal Progress", color = PureLinen.copy(alpha = 0.6f), fontSize = 11.sp)
@@ -173,15 +173,15 @@ fun DashboardScreen(viewModel: FinancialViewModel, onNavigate: (String) -> Unit 
                     Spacer(Modifier.height(16.dp))
                     
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        ContributionMetricCard("Total Tithe", totalTithe, OrthodoxBlue, Modifier.weight(1f))
-                        ContributionMetricCard("Total Offering", totalOffering, InfoBlue, Modifier.weight(1f))
+                        ContributionMetricCard("Total Tithe", totalTithe.toDouble(), OrthodoxBlue, Modifier.weight(1f))
+                        ContributionMetricCard("Total Offering", totalOffering.toDouble(), InfoBlue, Modifier.weight(1f))
                     }
                     
                     Spacer(Modifier.height(12.dp))
                     
                     ContributionMetricCard(
                         "This Month Giving", 
-                        thisMonthGiving, 
+                        thisMonthGiving.toDouble(), 
                         SuccessGreen, 
                         Modifier.fillMaxWidth(),
                         isFullWidth = true

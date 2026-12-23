@@ -111,9 +111,8 @@ namespace EOC.Finance.API.Controllers
             if (scope == null) return Unauthorized();
 
             var query = _context.ChurchDepartments.AsNoTracking();
-            if (scope.Role == AppRoles.DepartmentManager)
+            if (scope.DepartmentId.HasValue)
             {
-                if (!scope.DepartmentId.HasValue) return Ok(Array.Empty<object>());
                 return Ok(await query.Where(d => d.Id == scope.DepartmentId.Value).OrderBy(d => d.Name).ToListAsync(ct));
             }
 

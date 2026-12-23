@@ -137,8 +137,8 @@ fun ChurchDetailScreen(
 
             item {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    FinancialStatCard("Total Income", churchIncome.sumOf { it.amount }, Color(0xFF10B981), Modifier.weight(1f))
-                    FinancialStatCard("Total Expenses", churchExpenses.sumOf { it.amount }, Color(0xFFEF4444), Modifier.weight(1f))
+                    FinancialStatCard("Total Income", churchIncome.sumOf { it.amount.toDouble() }, Color(0xFF10B981), Modifier.weight(1f))
+                    FinancialStatCard("Total Expenses", churchExpenses.sumOf { it.amount.toDouble() }, Color(0xFFEF4444), Modifier.weight(1f))
                 }
             }
 
@@ -147,7 +147,7 @@ fun ChurchDetailScreen(
             }
 
             items(churchMembers) { member ->
-                val memberContribution = churchIncome.filter { it.createdBy == member.id }.sumOf { it.amount }
+                val memberContribution = churchIncome.filter { it.createdBy == member.id }.sumOf { it.amount.toDouble() }
                 MemberFinancialCard(member = member, contribution = memberContribution, onEditClick = { memberToEdit = member })
             }
         }

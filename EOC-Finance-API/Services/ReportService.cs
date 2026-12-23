@@ -8,9 +8,9 @@ namespace EOC.Finance.API.Services
 {
     public interface IReportService
     {
-        Task<ChurchFinancialReportDto> GenerateChurchReportAsync(long churchId, string period = "ALL", CancellationToken ct = default);
+        Task<ChurchFinancialReportDto> GenerateChurchReportAsync(long churchId, string period = "ALL", CancellationToken ct = default, string currency = "ETB");
         Task<IntermediateUnitFinancialReportDto> GenerateIntermediateUnitReportAsync(long unitId, string period = "ALL", CancellationToken ct = default);
-        Task<DepartmentFinancialReportDto> GenerateDepartmentReportAsync(long departmentId, string period = "ALL", CancellationToken ct = default);
+        Task<DepartmentFinancialReportDto> GenerateDepartmentReportAsync(long departmentId, string period = "ALL", CancellationToken ct = default, string currency = "ETB");
         Task<DioceseFinancialReportDto> GenerateDioceseReportAsync(long dioceseId, string period = "ALL", CancellationToken ct = default);
         Task<NationalFinancialReportDto> GenerateNationalReportAsync(string period = "ALL", CancellationToken ct = default);
         Task<IEnumerable<ReportDto>> GetReportsByChurchAsync(long churchId);
@@ -40,17 +40,18 @@ namespace EOC.Finance.API.Services
             return (cutoff.HasValue ? normalized : "ALL", cutoff);
         }
 
-        public async Task<ChurchFinancialReportDto> GenerateChurchReportAsync(long churchId, string period = "ALL", CancellationToken ct = default)
+        public async Task<ChurchFinancialReportDto> GenerateChurchReportAsync(long churchId, string period = "ALL", CancellationToken ct = default, string currency = "ETB")
         {
             var church = await _context.Churches.FindAsync(new object[] { churchId }, ct)
                 ?? throw new Exception("Church not found");
 
             var (normalizedPeriod, cutoff) = ResolvePeriodCutoff(period);
+            var normalizedCurrency = string.IsNullOrWhiteSpace(currency) ? "ETB" : currency.Trim().ToUpperInvariant();
 
             var incomeQuery = _context.IncomeRecords
-                .Where(i => i.ChurchId == churchId && i.Status == "APPROVED");
+                .Where(i => i.ChurchId == churchId && i.Status == "APPROVED" && i.Currency == normalizedCurrency);
             var expenseQuery = _context.Expenses
-                .Where(e => e.ChurchId == churchId && e.Status == "APPROVED");
+                .Where(e => e.ChurchId == churchId && e.Status == "APPROVED" && e.Currency == normalizedCurrency);
 
             if (cutoff.HasValue)
             {
@@ -58,8 +59,8 @@ namespace EOC.Finance.API.Services
                 expenseQuery = expenseQuery.Where(e => e.Date >= cutoff.Value);
             }
 
-            var totalIncome = await incomeQuery.SumAsync(i => (decimal)i.Amount, ct);
-            var totalExpenses = await expenseQuery.SumAsync(e => (decimal)e.Amount, ct);
+            var totalIncome = (await incomeQuery.Select(i => i.Amount).ToListAsync(ct)).Sum();
+            var totalExpenses = (await expenseQuery.Select(e => e.Amount).ToListAsync(ct)).Sum();
 
             return new ChurchFinancialReportDto
             {
@@ -107,20 +108,18 @@ namespace EOC.Finance.API.Services
             };
         }
 
-        public async Task<DepartmentFinancialReportDto> GenerateDepartmentReportAsync(long departmentId, string period = "ALL", CancellationToken ct = default)
+        public async Task<DepartmentFinancialReportDto> GenerateDepartmentReportAsync(long departmentId, string period = "ALL", CancellationToken ct = default, string currency = "ETB")
         {
             var dept = await _context.ChurchDepartments.FindAsync(new object[] { departmentId }, ct)
                 ?? throw new Exception("Department not found");
 
             var (normalizedPeriod, cutoff) = ResolvePeriodCutoff(period);
-            var deptTag = $"[DEPT:{dept.Id}]";
+            var normalizedCurrency = string.IsNullOrWhiteSpace(currency) ? "ETB" : currency.Trim().ToUpperInvariant();
 
             var incomeQuery = _context.IncomeRecords
-                .Where(i => i.ChurchId == dept.ChurchId && i.Status == "APPROVED" &&
-                            ((i.Description != null && i.Description.Contains(deptTag)) || i.Category == dept.Name));
+                .Where(i => i.ChurchId == dept.ChurchId && i.Status == "APPROVED" && i.DepartmentId == dept.Id && i.Currency == normalizedCurrency);
             var expenseQuery = _context.Expenses
-                .Where(e => e.ChurchId == dept.ChurchId && e.Status == "APPROVED" &&
-                            ((e.Description != null && e.Description.Contains(deptTag)) || e.Category == dept.Name));
+                .Where(e => e.ChurchId == dept.ChurchId && e.Status == "APPROVED" && e.DepartmentId == dept.Id && e.Currency == normalizedCurrency);
 
             if (cutoff.HasValue)
             {
@@ -128,8 +127,8 @@ namespace EOC.Finance.API.Services
                 expenseQuery = expenseQuery.Where(e => e.Date >= cutoff.Value);
             }
 
-            var totalIncome = await incomeQuery.SumAsync(i => (decimal)i.Amount, ct);
-            var totalExpenses = await expenseQuery.SumAsync(e => (decimal)e.Amount, ct);
+            var totalIncome = (await incomeQuery.Select(i => i.Amount).ToListAsync(ct)).Sum();
+            var totalExpenses = (await expenseQuery.Select(e => e.Amount).ToListAsync(ct)).Sum();
 
             return new DepartmentFinancialReportDto
             {

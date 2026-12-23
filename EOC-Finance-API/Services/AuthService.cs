@@ -36,17 +36,20 @@ namespace EOC.Finance.API.Services
         private readonly IConfiguration _config;
         private readonly IPasswordHasher<User> _passwordHasher;
         private readonly IEmailSender? _emailSender;
+        private readonly IPermissionService? _permissionService;
 
         public AuthService(
             AppDbContext context,
             IConfiguration config,
             IPasswordHasher<User> passwordHasher,
-            IEmailSender? emailSender = null)
+            IEmailSender? emailSender = null,
+            IPermissionService? permissionService = null)
         {
             _context = context;
             _config = config;
             _passwordHasher = passwordHasher;
             _emailSender = emailSender;
+            _permissionService = permissionService;
         }
 
         public async Task<AuthResponseDto?> LoginAsync(
@@ -125,18 +128,36 @@ namespace EOC.Finance.API.Services
                     _passwordHasher.HashPassword(user, password);
             }
 
+            if (!AppRoles.TryFromRoleId(user.RoleId, out var roleName) || roleName == null)
+            {
+                _context.AuditLogs.Add(new AuditLog
+                {
+                    UserId = user.Id,
+                    Action = "LOGIN_UNKNOWN_ROLE",
+                    TableName = "Users",
+                    RecordId = user.Id,
+                    Details = $"Rejected login for unknown RoleId={user.RoleId}",
+                    Timestamp = DateTime.UtcNow
+                });
+                await _context.SaveChangesAsync();
+                return null;
+            }
+
             _context.AuditLogs.Add(new AuditLog
             {
                 UserId = user.Id,
                 Action = "LOGIN_SUCCESS",
                 TableName = "Users",
                 RecordId = user.Id,
-                Details = $"Role={AppRoles.FromRoleId(user.RoleId)}; ChurchId={user.ChurchId}",
+                Details = $"Role={roleName}; ChurchId={user.ChurchId}",
                 Timestamp = DateTime.UtcNow
             });
             await _context.SaveChangesAsync();
 
             var token = GenerateJwtToken(user);
+            var permissions = _permissionService != null
+                ? (await _permissionService.GetEffectivePermissionsAsync(user.Id, roleName)).OrderBy(p => p).ToList()
+                : AppPermissions.GetDefaultPermissionsForRole(roleName).OrderBy(p => p).ToList();
 
             var userDto = new UserDto
             {
@@ -146,12 +167,14 @@ namespace EOC.Finance.API.Services
                 Phone = user.Phone,
                 IsActive = user.IsActive,
                 RoleId = user.RoleId,
+                RoleName = roleName,
                 ChurchId = user.ChurchId,
                 ChurchName = user.Church?.Name,
                 DioceseId = user.DioceseId,
                 DioceseName = user.Diocese?.Name,
                 IntermediateUnitId = user.IntermediateUnitId,
-                DepartmentId = user.DepartmentId
+                DepartmentId = user.DepartmentId,
+                Permissions = permissions
             };
 
             return new AuthResponseDto
@@ -183,7 +206,8 @@ namespace EOC.Finance.API.Services
                     "JWT signing key must contain at least 32 bytes.");
             }
 
-            var roleName = AppRoles.FromRoleId(user.RoleId);
+            var roleName = AppRoles.FromRoleId(user.RoleId)
+                ?? throw new InvalidOperationException($"Unknown role ID {user.RoleId}.");
 
             var claimsList = new List<Claim>
             {
@@ -239,14 +263,19 @@ namespace EOC.Finance.API.Services
             CancellationToken ct = default)
         {
             var normalizedEmail = dto.Email.Trim().ToLowerInvariant();
-            var targetRole = AppRoles.FromRoleId(dto.RoleId);
+            if (!AppRoles.TryFromRoleId(dto.RoleId, out var targetRole) || targetRole == null)
+            {
+                return new AccountCreationResult(false, 400, "INVALID_ROLE_ID",
+                    $"Unknown RoleId '{dto.RoleId}'.", null);
+            }
 
             // Enforce role-creation hierarchy (prevent privilege escalation)
             var allowed = actorScope.Role switch
             {
                 AppRoles.SynodAdmin => true,
-                AppRoles.DioceseAdmin => targetRole is AppRoles.ChurchAdmin or AppRoles.Treasurer or AppRoles.Approver or AppRoles.Auditor or AppRoles.Member,
-                AppRoles.ChurchAdmin => targetRole is AppRoles.Treasurer or AppRoles.Approver or AppRoles.Auditor or AppRoles.Member,
+                AppRoles.DioceseAdmin => targetRole is AppRoles.IntermediateUnitAdmin or AppRoles.ChurchAdmin or AppRoles.Treasurer or AppRoles.FinancialController or AppRoles.Member,
+                AppRoles.IntermediateUnitAdmin => targetRole is AppRoles.ChurchAdmin or AppRoles.Treasurer or AppRoles.FinancialController or AppRoles.Member,
+                AppRoles.ChurchAdmin => targetRole is AppRoles.Treasurer or AppRoles.FinancialController or AppRoles.Member,
                 _ => false
             };
 
@@ -258,6 +287,7 @@ namespace EOC.Finance.API.Services
 
             long? effectiveChurchId = dto.ChurchId;
             long? effectiveDioceseId = dto.DioceseId;
+            long? effectiveIntermediateUnitId = dto.IntermediateUnitId;
 
             if (actorScope.Role == AppRoles.ChurchAdmin)
             {
@@ -268,22 +298,79 @@ namespace EOC.Finance.API.Services
                 }
                 effectiveChurchId = actorScope.ChurchId.Value;
                 effectiveDioceseId = actorScope.DioceseId;
+                effectiveIntermediateUnitId = actorScope.IntermediateUnitId;
             }
-            else if (actorScope.Role == AppRoles.DioceseAdmin)
+            else if (actorScope.Role == AppRoles.IntermediateUnitAdmin)
             {
-                if (!actorScope.DioceseId.HasValue || !dto.ChurchId.HasValue)
+                if (!actorScope.IntermediateUnitId.HasValue || !dto.ChurchId.HasValue)
                 {
                     return new AccountCreationResult(false, 400, "CHURCH_REQUIRED",
                         "Target ChurchId is required.", null);
                 }
-                var inDiocese = await _context.Churches.AnyAsync(
-                    c => c.Id == dto.ChurchId.Value && c.DioceseId == actorScope.DioceseId.Value, ct);
-                if (!inDiocese)
+                var inUnit = await _context.Churches.AnyAsync(
+                    c => c.Id == dto.ChurchId.Value && c.IntermediateUnitId == actorScope.IntermediateUnitId.Value, ct);
+                if (!inUnit)
+                {
+                    return new AccountCreationResult(false, 403, "INTERMEDIATE_UNIT_SCOPE_FORBIDDEN",
+                        "Target church is outside your assigned intermediate unit.", null);
+                }
+                effectiveIntermediateUnitId = actorScope.IntermediateUnitId.Value;
+                effectiveDioceseId = actorScope.DioceseId;
+            }
+            else if (actorScope.Role == AppRoles.DioceseAdmin)
+            {
+                if (!actorScope.DioceseId.HasValue)
                 {
                     return new AccountCreationResult(false, 403, "DIOCESE_SCOPE_FORBIDDEN",
-                        "Target church is outside your assigned diocese.", null);
+                        "Diocese scope is required.", null);
                 }
-                effectiveDioceseId = actorScope.DioceseId.Value;
+
+                if (targetRole == AppRoles.IntermediateUnitAdmin)
+                {
+                    if (!dto.IntermediateUnitId.HasValue)
+                    {
+                        return new AccountCreationResult(false, 400, "INTERMEDIATE_UNIT_REQUIRED",
+                            "Target IntermediateUnitId is required for INTERMEDIATE_UNIT_ADMIN.", null);
+                    }
+                    var unitInDiocese = await _context.IntermediateUnits.AnyAsync(
+                        u => u.Id == dto.IntermediateUnitId.Value && u.DioceseId == actorScope.DioceseId.Value, ct);
+                    if (!unitInDiocese)
+                    {
+                        return new AccountCreationResult(false, 403, "DIOCESE_SCOPE_FORBIDDEN",
+                            "Target intermediate unit is outside your assigned diocese.", null);
+                    }
+                    effectiveIntermediateUnitId = dto.IntermediateUnitId.Value;
+                    effectiveChurchId = null;
+                    effectiveDioceseId = actorScope.DioceseId.Value;
+                }
+                else
+                {
+                    if (!dto.ChurchId.HasValue)
+                    {
+                        return new AccountCreationResult(false, 400, "CHURCH_REQUIRED",
+                            "Target ChurchId is required.", null);
+                    }
+                    var inDiocese = await _context.Churches.AnyAsync(
+                        c => c.Id == dto.ChurchId.Value && c.DioceseId == actorScope.DioceseId.Value, ct);
+                    if (!inDiocese)
+                    {
+                        return new AccountCreationResult(false, 403, "DIOCESE_SCOPE_FORBIDDEN",
+                            "Target church is outside your assigned diocese.", null);
+                    }
+                    effectiveDioceseId = actorScope.DioceseId.Value;
+                }
+            }
+
+            if (dto.DepartmentId.HasValue)
+            {
+                var dept = await _context.ChurchDepartments
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(d => d.Id == dto.DepartmentId.Value, ct);
+                if (dept == null || (effectiveChurchId.HasValue && dept.ChurchId != effectiveChurchId.Value))
+                {
+                    return new AccountCreationResult(false, 400, "INVALID_DEPARTMENT_ID",
+                        "Department does not exist or does not belong to the assigned church.", null);
+                }
             }
 
             if (await _context.Users.AnyAsync(u => u.Email.ToLower() == normalizedEmail, ct))
@@ -312,12 +399,23 @@ namespace EOC.Finance.API.Services
                 RoleId = dto.RoleId,
                 ChurchId = effectiveChurchId,
                 DioceseId = effectiveDioceseId,
-                IntermediateUnitId = dto.IntermediateUnitId,
+                IntermediateUnitId = effectiveIntermediateUnitId,
                 DepartmentId = dto.DepartmentId
             };
 
             _context.Users.Add(user);
             await _context.SaveChangesAsync(ct);
+
+            if (dto.InitialPermissions != null && dto.InitialPermissions.Count > 0 && _permissionService != null)
+            {
+                foreach (var perm in dto.InitialPermissions.Distinct(StringComparer.Ordinal))
+                {
+                    if (AppPermissions.IsKnownPermission(perm))
+                    {
+                        await _permissionService.GrantPermissionAsync(user.Id, perm, actorScope.UserId, ct);
+                    }
+                }
+            }
 
             _context.AuditLogs.Add(new AuditLog
             {
@@ -636,7 +734,7 @@ namespace EOC.Finance.API.Services
                 Phone = user.Phone,
                 IsActive = user.IsActive,
                 RoleId = user.RoleId,
-                RoleName = AppRoles.FromRoleId(user.RoleId),
+                RoleName = AppRoles.FromRoleId(user.RoleId) ?? string.Empty,
                 ChurchId = user.ChurchId,
                 ChurchName = user.Church?.Name,
                 DioceseId = user.DioceseId,

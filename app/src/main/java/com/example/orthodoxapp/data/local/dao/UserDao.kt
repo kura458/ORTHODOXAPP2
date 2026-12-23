@@ -35,4 +35,16 @@ interface UserDao {
 
     @Query("SELECT * FROM churches WHERE dioceseId = :dioceseId ORDER BY name ASC")
     fun getChurchesByDiocese(dioceseId: Long): Flow<List<Church>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertIntermediateUnit(unit: IntermediateUnit): Long
+
+    @Query("SELECT * FROM intermediate_units WHERE dioceseId = :dioceseId ORDER BY name ASC")
+    fun getIntermediateUnitsByDiocese(dioceseId: Long): Flow<List<IntermediateUnit>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertChurchDepartment(department: ChurchDepartment): Long
+
+    @Query("SELECT * FROM church_departments WHERE churchId = :churchId ORDER BY name ASC")
+    fun getDepartmentsByChurch(churchId: Long): Flow<List<ChurchDepartment>>
 }

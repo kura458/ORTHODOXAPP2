@@ -64,7 +64,7 @@ fun ChurchDashboardScreen(
 
 
     val users by viewModel.users.collectAsState()
-    val memberCount = users.filter { it.roleId == 6L }.size
+    val memberCount = users.filter { it.roleId == com.example.orthodoxapp.utils.Constants.ROLE_MEMBER }.size
     val pendingRecords = incomeRecords.filter { it.status == "PENDING" }
 
     Scaffold(

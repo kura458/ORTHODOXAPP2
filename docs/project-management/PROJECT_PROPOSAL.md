@@ -206,4 +206,13 @@ In compliance with course requirements for balanced and proportional student con
 
 ---
 
+## **10. Current Implementation Status & Limitations (Preserving Original Objectives)**
+
+- **Implemented**: 7-role RBAC + 13 centralized permissions (`AppRoles`, `AppPermissions`, `PermissionService`), 5-level ecclesiastical hierarchy with structured `DepartmentId` FKs, creator/approver/auditor separation of duties, backend `decimal(18,2)` + Android `BigDecimal` synced transaction storage (`MoneyTypeConverters`), UUID `ClientTransactionId` payment/sync idempotency, 20-table encrypted backup/restore, CSV report export, SignalR `/liveDashboardHub` auth/scope, and **52** backend + **17** Android unit tests passing.
+- **Partially Implemented**: Secondary local-only Room tables (`Account`, `Budget`, `Employee`, `Salary`, `ChureGroup`, `ChurchAsset`) still use `Double`; Android UI forms for Intermediate Units/Departments are minimal; `DatabaseKeyManager` is not yet wired to SQLCipher in `AppDatabase`.
+- **Not Implemented**: Server-side PDF report generation (CSV export is implemented), JWT refresh endpoint, and live emulator execution of `connectedDebugAndroidTest` in the current environment.
+- **Planned Improvements**: Full SQLCipher Room encryption, 15+ Ethiopian languages (English + Amharic `values-am` implemented), and stakeholder-validated *Chure* mutual aid rollout.
+
+---
+
 *Submitted by **Group 4** — Modernizing Ecclesiastical Management with Faith, Integrity, and Technology.*

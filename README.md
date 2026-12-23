@@ -34,7 +34,7 @@ This graduation MVP improves the existing **ORTHODOXAPP2** Android application a
 
 | Team Member | GitHub Username | Assigned Module & Verified Responsibilities | GitHub Fork Repository | Active Branch |
 | :--- | :--- | :--- | :--- | :--- |
-| **Kura** | `kura458` | **Security, Auth, RBAC & Release Hardening**: 6-role ecclesiastical RBAC (`AppRoles`), server-side `ChurchScopeService` isolation, JWT auth & login rate limiting (`429`), login audit logging, `/api/v1/` versioning, non-blocking `BackgroundLogService`, `ProblemDetails` exception handling, Android `EncryptedSharedPreferences`, HTTPS-only release config, R8 & signing config, API contract & runbook docs | [kura458/ORTHODOXAPP2](https://github.com/kura458/ORTHODOXAPP2) | `feature/member1-rbac-auth` |
+| **Kura** | `kura458` | **Security, Auth, RBAC & Release Hardening**: Initial 6-role (later expanded to 7-role) ecclesiastical RBAC (`AppRoles`), server-side `ChurchScopeService` isolation, JWT auth & login rate limiting (`429`), login audit logging, `/api/v1/` versioning, non-blocking `BackgroundLogService`, `ProblemDetails` exception handling, Android `EncryptedSharedPreferences`, HTTPS-only release config, R8 & signing config, API contract & runbook docs | [kura458/ORTHODOXAPP2](https://github.com/kura458/ORTHODOXAPP2) | `feature/member1-rbac-auth` |
 | **Biniyam** | `biniyamagegnehu` | **Financial Ledger, Workflows & Offline Sync**: Income, Expense & `MemberContribution` APIs, request DTOs (`Create*Request`), `decimal(18,2)` precision, `RowVersion` optimistic concurrency, `SUBMITTED`-only approval/rejection with separation of duties, `ClientTransactionId` idempotency, church-scoped `audit-logs`, EF Core migrations, Room `MIGRATION_25_26`, and durable `WorkManager` offline sync (`SyncManager`, `SyncWorker`, `FinancialSyncService`) | [biniyamagegnehu/ORTHODOXAPP2](https://github.com/biniyamagegnehu/ORTHODOXAPP2) | `feature/member2-ledger-sync` |
 | **Ruhama** | `Ruhama27` | **Automated Testing, QA & Localization/Cleanup**: `EOC-Finance-API.Tests` xUnit integration suite (12 tests covering auth, 6 roles, church/diocese isolation, state guards, separation of duties, idempotency, contributions, rate limiting & audit logs), Android unit/ViewModel/sync tests (`AuthViewModelUnitTest`, `SyncExtendedUnitTest`, `SecurityAndSyncUnitTest`, `AppDatabaseAndModelUnitTest`), Room instrumented & migration tests (`RoomInstrumentedTest`, `RoomMigrationTest`), duplicate package/repo cleanup, and Amharic localization resources (`values-am`) | [Ruhama27/ORTHODOXAPP2](https://github.com/Ruhama27/ORTHODOXAPP2) | `feature/member3-chure-localization` |
 
@@ -92,17 +92,27 @@ graph LR
 
 ## ✨ Key Features & Scope Status
 
-### Implemented & Verified (Graduation MVP)
-- **Focused Improvement of Existing Code**: Incrementally hardened existing Room DAOs, Retrofit services, Compose screens, and ASP.NET Core controllers without synthetic bloat.
-- **6-Role Ecclesiastical Authorization & Isolation**: Server-enforced `SYNOD_ADMIN`, `DIOCESE_ADMIN`, `CHURCH_ADMIN`, `TREASURER`, `APPROVER`, and `AUDITOR` policies with `ChurchId`/`DioceseId` ownership checks.
-- **Financial Ledger & Approval Integrity**: Income, Expense, and `MemberContribution` workflows (`DRAFT` → `SUBMITTED` → `APPROVED` / `REJECTED`) with creator/approver separation of duties, mandatory rejection reasons, `RowVersion` concurrency, and `ClientTransactionId` idempotency.
-- **Audit Trail & Non-Blocking Logging**: Append-oriented `AuditLogs` for login and financial actions (viewable by `AUDITOR` and admins) plus bounded `Channel<SystemLog>` background operational logging.
-- **Secure Android Client & Durable Sync**: Keystore-backed `EncryptedSharedPreferences`, HTTPS-only release transport, R8 minification, Room `MIGRATION_25_26`, and `WorkManager` (`SyncWorker`) offline queue processing.
-- **Automated Verification**: 12 xUnit API integration tests, Android JVM unit tests (`AuthViewModel`, `SyncManager`, `SecurityManager`, `AppDatabase`), and Room instrumented tests.
+### Implemented (Verified in Current Codebase)
+- **7-Role RBAC & Centralized Permissions**: Server-enforced `SYNOD_ADMIN`, `DIOCESE_ADMIN`, `INTERMEDIATE_UNIT_ADMIN`, `CHURCH_ADMIN`, `TREASURER`, `FINANCIAL_CONTROLLER`, and `MEMBER` roles (`AppRoles.cs`) with 13 centralized permissions (`AppPermissions.cs`), DB-backed `UserPermissions` grant/revocation evaluated per request, and fail-closed unknown role ID handling.
+- **5-Level Organizational Hierarchy**: `Holy Synod` → `Diocese` → `IntermediateUnit` → `Church` → `ChurchDepartment` modeled in EF Core (`Hierarchy.cs`) and Android Room v29 (`Entities.kt`), with structured `DepartmentId` foreign keys on `Income`, `Expense`, and `Budget`.
+- **Financial Ledger, Exact Decimal & Separation of Duties**: Backend `decimal(18,2)` and Android `BigDecimal` Room/DTO representation for `Income`, `Expense`, and `Payment` (`MoneyTypeConverters`, `MoneyUtils`), `DRAFT` → `SUBMITTED` → `APPROVED` / `REJECTED` workflow, creator/approver/auditor separation of duties, and `DRAFT`/`REJECTED`-only editing.
+- **Payment Idempotency & Durable Offline Sync**: Persisted UUID `ClientTransactionId` queuing in `FinanceRepository` + `SyncManager` + `SyncWorker` (`WorkManager`), with server-side `(ChurchId, ClientTransactionId)` uniqueness.
+- **Backup, Reporting & SignalR**: Encrypted 20-table JSON backup/restore (`BackupService.cs`), scoped daily/monthly/yearly/department/hierarchy reports + CSV export (`/api/v1/report/church/{churchId}/export`), and scope-checked SignalR `/liveDashboardHub`.
+- **Automated Verification**: **59/59** xUnit backend integration tests (`EOC-Finance-API.Tests`) and **24/24** Android JVM unit tests (`testDebugUnitTest`).
 
-### Planned / Future Production Scope
+### Partially Implemented
+- **Android Monetary Representation**: Core synced tables (`Income`, `Expense`, `Payment`) and API DTOs use `BigDecimal`, while secondary local-only Room tables (`Account`, `Budget`, `Employee`, `Salary`, `ChureGroup`, `ChurchAsset`) still use `Double`.
+- **Android Hierarchy UI**: Room entities, DAOs, and API models support `IntermediateUnit` and `ChurchDepartment`, while dedicated UI management/dropdowns for Intermediate Units and Departments remain minimal.
+- **Android Database Encryption**: `DatabaseKeyManager` exists, while `AppDatabase` currently uses standard SQLite without active SQLCipher linkage.
+
+### Not Implemented / Blocked / Untested in Current Environment
+- **Downloadable PDF Report Files**: `/api/v1/report/church/{churchId}/export` outputs CSV; server-side PDF file generation is not implemented.
+- **Emulator Instrumentation & Live Gateway Testing**: `connectedDebugAndroidTest` was not performed because no Android emulator or physical device (`adb`) was available in this environment, and live external payment gateway sandbox callbacks were not executed.
+- **Android Release APK (`assembleRelease`)**: Executed (`compileReleaseKotlin` and `compileReleaseJavaWithJavac` passed), but stalled during `:app:minifyReleaseWithR8` / `:app:lintVitalAnalyzeRelease` (R8, shrinking, and lint remain enabled).
+
+### Planned Improvements
 - **Traditional *Chure* Mutual Aid & National Analytics**: Deferred pending church stakeholder policy validation.
-- **Full Two-Way Multi-Device Sync, Biometric/2FA & 15+ Language Expansion**: Planned for post-MVP phases (English + Amharic `values-am` foundation included).
+- **Full SQLCipher Integration, Multi-Device Conflict UI & 15+ Language Expansion**: Planned for post-MVP production phases (English + Amharic `values-am` included).
 
 ---
 

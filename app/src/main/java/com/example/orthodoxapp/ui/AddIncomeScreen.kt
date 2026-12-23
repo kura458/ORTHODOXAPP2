@@ -171,18 +171,20 @@ fun AddIncomeScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
 
             Button(
                 onClick = {
-                    val amtRaw = amount.toDoubleOrNull() ?: 0.0
-                    if (amtRaw > 0) {
-                        val finalAmount = if (selectedCurrency.code == "ETB") amtRaw else amtRaw * selectedCurrency.rateToEtb
+                    val exactAmount = com.example.orthodoxapp.util.MoneyUtils.parseExactOrNull(amount)
+                    val assignedChurchId = currentUser?.churchId
+                    if (exactAmount != null && exactAmount > java.math.BigDecimal.ZERO && assignedChurchId != null) {
+                        val rate = java.math.BigDecimal.valueOf(selectedCurrency.rateToEtb)
+                        val finalAmount = if (selectedCurrency.code == "ETB") exactAmount else com.example.orthodoxapp.util.MoneyUtils.convertExact(exactAmount, rate)
                         viewModel.addIncome(
                             amount = finalAmount,
                             source = source,
-                            accountId = 1L, // Default account
-                            churchId = currentUser?.churchId ?: 1L,
+                            accountId = 1L,
+                            churchId = assignedChurchId,
                             category = category,
                             description = "Manual Entry",
                             referenceNumber = referenceNumber,
-                            originalAmount = amtRaw,
+                            originalAmount = exactAmount,
                             originalCurrency = selectedCurrency.code
                         )
                         onBack()

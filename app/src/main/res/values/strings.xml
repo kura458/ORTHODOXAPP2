@@ -12,8 +12,11 @@
     <!-- Church Hierarchy -->
     <string name="synod">Holy Synod</string>
     <string name="diocese">Diocese</string>
+    <string name="intermediate_unit">Intermediate Unit</string>
     <string name="church">Church</string>
+    <string name="department">Department</string>
     <string name="member">Member</string>
+    <string name="role_financial_controller">Financial Controller</string>
 
     <!-- Financial Terms -->
     <string name="tithe">Tithe</string>

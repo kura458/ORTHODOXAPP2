@@ -58,15 +58,58 @@ class AuthViewModelUnitTest {
             } else null
         } as ApiService
 
-        val viewModel = AuthViewModel(AuthRepository(userDao, apiService))
+        var authResumedCount = 0
+        val viewModel = AuthViewModel(AuthRepository(userDao, apiService) { authResumedCount++ })
 
         viewModel.login("t@church.org", "valid")
         assertTrue(viewModel.loginState.value?.isSuccess == true)
         assertEquals("eyJreal.server.jwt", com.example.orthodoxapp.security.SecurityManager.getAuthToken())
+        assertEquals(1, authResumedCount)
 
         com.example.orthodoxapp.security.SecurityManager.logout()
         viewModel.login("t@church.org", "wrong")
         assertTrue(viewModel.loginState.value?.isFailure == true)
         assertNull(com.example.orthodoxapp.security.SecurityManager.getAuthToken())
+        assertEquals(1, authResumedCount)
+    }
+
+    @Test
+    fun financialViewModel_restoreSession_resumesSyncOnlyWhenTokenPresent() = runTest {
+        val unsafeClass = Class.forName("sun.misc.Unsafe")
+        val unsafe = unsafeClass.getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null)
+        val fakeDb = unsafeClass.getMethod("allocateInstance", Class::class.java)
+            .invoke(unsafe, Class.forName("com.example.orthodoxapp.data.local.AppDatabase_Impl")) as com.example.orthodoxapp.data.local.AppDatabase
+        val financeDao = Proxy.newProxyInstance(
+            com.example.orthodoxapp.data.local.dao.FinanceDao::class.java.classLoader,
+            arrayOf(com.example.orthodoxapp.data.local.dao.FinanceDao::class.java)
+        ) { _, method, _ ->
+            if (method.returnType == kotlinx.coroutines.flow.Flow::class.java) kotlinx.coroutines.flow.emptyFlow<Any>() else null
+        } as com.example.orthodoxapp.data.local.dao.FinanceDao
+        val syncDao = Proxy.newProxyInstance(
+            com.example.orthodoxapp.data.local.dao.SyncDao::class.java.classLoader,
+            arrayOf(com.example.orthodoxapp.data.local.dao.SyncDao::class.java)
+        ) { _, _, _ -> null } as com.example.orthodoxapp.data.local.dao.SyncDao
+        val api = Proxy.newProxyInstance(
+            ApiService::class.java.classLoader,
+            arrayOf(ApiService::class.java)
+        ) { _, _, _ -> null } as ApiService
+        val fxApi = Proxy.newProxyInstance(
+            com.example.orthodoxapp.data.network.ExchangeRateApiService::class.java.classLoader,
+            arrayOf(com.example.orthodoxapp.data.network.ExchangeRateApiService::class.java)
+        ) { _, _, _ -> null } as com.example.orthodoxapp.data.network.ExchangeRateApiService
+        val repo = com.example.orthodoxapp.data.repository.FinanceRepository(fakeDb, financeDao, syncDao, api, fxApi)
+
+        com.example.orthodoxapp.security.SecurityManager.logout()
+        var resumeCalls = 0
+        com.example.orthodoxapp.ui.FinancialViewModel(repo) { resumeCalls++ }
+        assertEquals(0, resumeCalls)
+
+        val user = com.example.orthodoxapp.data.model.User(
+            id = 4L, name = "Treasurer", email = "t@church.org", passwordHash = "h", roleId = 4L, role = "TREASURER", churchId = 10L
+        )
+        com.example.orthodoxapp.security.SecurityManager.authenticate(user, "eyJrestored.jwt.token")
+        com.example.orthodoxapp.ui.FinancialViewModel(repo) { resumeCalls++ }
+        assertEquals(1, resumeCalls)
+        com.example.orthodoxapp.security.SecurityManager.logout()
     }
 }
