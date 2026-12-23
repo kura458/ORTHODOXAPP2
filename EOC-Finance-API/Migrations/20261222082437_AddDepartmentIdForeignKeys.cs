@@ -49,7 +49,7 @@ namespace EOCFinanceAPI.Migrations
                 column: "DepartmentId",
                 principalTable: "ChurchDepartments",
                 principalColumn: "Id",
-                onDelete: ReferentialAction.SetNull);
+                onDelete: ReferentialAction.NoAction);
 
             migrationBuilder.AddForeignKey(
                 name: "FK_Expenses_ChurchDepartments_DepartmentId",
@@ -57,7 +57,7 @@ namespace EOCFinanceAPI.Migrations
                 column: "DepartmentId",
                 principalTable: "ChurchDepartments",
                 principalColumn: "Id",
-                onDelete: ReferentialAction.SetNull);
+                onDelete: ReferentialAction.NoAction);
 
             migrationBuilder.AddForeignKey(
                 name: "FK_IncomeRecords_ChurchDepartments_DepartmentId",
@@ -65,7 +65,7 @@ namespace EOCFinanceAPI.Migrations
                 column: "DepartmentId",
                 principalTable: "ChurchDepartments",
                 principalColumn: "Id",
-                onDelete: ReferentialAction.SetNull);
+                onDelete: ReferentialAction.NoAction);
 
             // Preserve existing department-attributed records that used [DEPT:{id}] tags in Description
             if (ActiveProvider == "Microsoft.EntityFrameworkCore.SqlServer")

@@ -223,6 +223,12 @@ class FinanceRepository(
     fun getSalariesByChurch(churchId: Long) = dao.getSalariesByChurch(churchId)
     fun getUsersByChurch(churchId: Long) = dao.getUsersByChurch(churchId)
     fun getUsersByDiocese(dioceseId: Long) = dao.getUsersByDiocese(dioceseId)
+    fun getRemindersByUser(userId: Long) = dao.getRemindersByUser(userId)
+    fun getRemindersByChurch(churchId: Long) = dao.getRemindersByChurch(churchId)
+
+    suspend fun insertReminder(reminder: Reminder) = dao.insertReminder(reminder)
+    suspend fun updateReminder(reminder: Reminder) = dao.updateReminder(reminder)
+    suspend fun deleteReminder(reminder: Reminder) = dao.deleteReminder(reminder)
 
     suspend fun insertAuditLog(log: AuditLog) {
         dao.insertAuditLog(log)

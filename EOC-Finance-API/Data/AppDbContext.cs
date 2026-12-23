@@ -75,19 +75,19 @@ namespace EOC.Finance.API.Data
                 .HasOne(i => i.Department)
                 .WithMany()
                 .HasForeignKey(i => i.DepartmentId)
-                .OnDelete(DeleteBehavior.SetNull);
+                .OnDelete(DeleteBehavior.NoAction);
 
             modelBuilder.Entity<Expense>()
                 .HasOne(e => e.Department)
                 .WithMany()
                 .HasForeignKey(e => e.DepartmentId)
-                .OnDelete(DeleteBehavior.SetNull);
+                .OnDelete(DeleteBehavior.NoAction);
 
             modelBuilder.Entity<Budget>()
                 .HasOne(b => b.Department)
                 .WithMany()
                 .HasForeignKey(b => b.DepartmentId)
-                .OnDelete(DeleteBehavior.SetNull);
+                .OnDelete(DeleteBehavior.NoAction);
 
             // Enforce idempotency key uniqueness per church when ClientTransactionId is provided
             modelBuilder.Entity<Income>()
@@ -99,6 +99,12 @@ namespace EOC.Finance.API.Data
                 .HasIndex(e => new { e.ChurchId, e.ClientTransactionId })
                 .IsUnique()
                 .HasFilter("[ClientTransactionId] IS NOT NULL");
+
+            modelBuilder.Entity<MemberContribution>()
+                .HasOne(c => c.Member)
+                .WithMany()
+                .HasForeignKey(c => c.MemberId)
+                .OnDelete(DeleteBehavior.NoAction);
 
             modelBuilder.Entity<MemberContribution>()
                 .HasIndex(c => new { c.ChurchId, c.ClientTransactionId })

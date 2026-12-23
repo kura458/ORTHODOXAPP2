@@ -318,6 +318,38 @@ class FinancialViewModel(
         user?.id?.let { repository.getNotificationsByUser(it) } ?: flowOf(emptyList())
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val reminders: StateFlow<List<Reminder>> = currentUser.flatMapLatest { user ->
+        user?.id?.let { repository.getRemindersByUser(it) } ?: flowOf(emptyList())
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun addReminder(title: String, description: String, dueDate: Long) {
+        viewModelScope.launch {
+            val user = currentUser.value ?: return@launch
+            val churchId = user.churchId ?: 1L
+            val reminder = Reminder(
+                userId = user.id,
+                churchId = churchId,
+                title = title,
+                description = description,
+                dueDate = dueDate,
+                isCompleted = false
+            )
+            repository.insertReminder(reminder)
+        }
+    }
+
+    fun toggleReminderCompleted(reminder: Reminder) {
+        viewModelScope.launch {
+            repository.updateReminder(reminder.copy(isCompleted = !reminder.isCompleted))
+        }
+    }
+
+    fun deleteReminder(reminder: Reminder) {
+        viewModelScope.launch {
+            repository.deleteReminder(reminder)
+        }
+    }
+
     val certificates: StateFlow<List<Certificate>> = currentUser.flatMapLatest { user ->
         user?.id?.let { repository.getCertificatesByUser(it) } ?: flowOf(emptyList())
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())

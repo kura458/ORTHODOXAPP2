@@ -77,9 +77,14 @@ fun NavGraph(
         modifier = modifier
     ) {
         composable(Screen.Splash.route) {
-            SplashScreen(onGetStarted = {
-                navController.navigate(Screen.Login.route) { popUpTo(Screen.Splash.route) { inclusive = true } }
-            })
+            SplashScreen(
+                onGetStarted = {
+                    navController.navigate(Screen.Register.route)
+                },
+                onLoginClick = {
+                    navController.navigate(Screen.Login.route) { popUpTo(Screen.Splash.route) { inclusive = true } }
+                }
+            )
         }
 
         composable(Screen.Login.route) {

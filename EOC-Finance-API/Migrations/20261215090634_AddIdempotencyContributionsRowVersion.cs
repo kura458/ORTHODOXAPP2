@@ -190,7 +190,7 @@ namespace EOCFinanceAPI.Migrations
                         column: x => x.MemberId,
                         principalTable: "Users",
                         principalColumn: "Id",
-                        onDelete: ReferentialAction.Cascade);
+                        onDelete: ReferentialAction.NoAction);
                 });
 
             migrationBuilder.CreateIndex(

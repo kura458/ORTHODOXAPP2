@@ -1,9 +1,12 @@
 package com.example.orthodoxapp.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.*
 import androidx.compose.material.icons.filled.*
@@ -12,47 +15,66 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.orthodoxapp.ui.theme.*
-import androidx.compose.foundation.clickable
 import com.example.orthodoxapp.data.model.*
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
+import com.example.orthodoxapp.ui.theme.*
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NotificationsScreen(viewModel: FinancialViewModel, filter: String = "", onBack: () -> Unit) {
     val allNotifications by viewModel.notifications.collectAsState()
+    val reminders by viewModel.reminders.collectAsState()
+
     val notifications = remember(allNotifications, filter) {
         if (filter.isEmpty()) allNotifications
         else allNotifications.filter { it.title.startsWith("[$filter]") }
     }
+
     val incomeList by viewModel.income.collectAsState()
     val churches by viewModel.churches.collectAsState()
     val users by viewModel.users.collectAsState()
+
+    var selectedTab by remember { mutableIntStateOf(0) }
     var selectedNotification by remember { mutableStateOf<Notification?>(null) }
+    var showAddReminderDialog by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { 
+                title = {
                     Column {
-                        Text("Updates", style = MaterialTheme.typography.labelSmall, color = OrthodoxGold)
-                        Text("Notifications", fontWeight = FontWeight.Bold, color = PureLinen)
+                        Text("Updates & Schedule", style = MaterialTheme.typography.labelSmall, color = OrthodoxGold)
+                        Text("Notifications & Reminders", fontWeight = FontWeight.Bold, color = PureLinen)
                     }
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        androidx.compose.material3.Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = PureLinen)
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = PureLinen)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = OrthodoxBlue)
             )
+        },
+        floatingActionButton = {
+            if (selectedTab == 1) {
+                FloatingActionButton(
+                    onClick = { showAddReminderDialog = true },
+                    containerColor = OrthodoxGold,
+                    contentColor = OrthodoxBlue
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = "Add Reminder")
+                }
+            }
         }
     ) { padding ->
+        // Detail Dialog for Notifications
         if (selectedNotification != null) {
             val relatedIncome = incomeList.find { income -> income.id == selectedNotification?.entityId }
             val relatedChurch = churches.find { church -> church.id == relatedIncome?.churchId }
@@ -61,7 +83,7 @@ fun NotificationsScreen(viewModel: FinancialViewModel, filter: String = "", onBa
             AlertDialog(
                 onDismissRequest = { selectedNotification = null },
                 icon = {
-                    androidx.compose.material3.Icon(
+                    Icon(
                         imageVector = when(selectedNotification?.type) {
                             "APPROVAL" -> Icons.Default.CheckCircle
                             "PAYMENT" -> Icons.Default.Receipt
@@ -84,19 +106,17 @@ fun NotificationsScreen(viewModel: FinancialViewModel, filter: String = "", onBa
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         if (selectedNotification?.type == "PAYMENT" || selectedNotification?.type == "APPROVAL") {
-                            // Show detailed fields
                             NotificationDetailRow("User Name", relatedUser?.name ?: "Unknown Member")
                             NotificationDetailRow("Ref Number", relatedIncome?.referenceNumber ?: "N/A")
                             NotificationDetailRow("Church", relatedChurch?.name ?: "Local Parish")
                             NotificationDetailRow("Amount", "ETB ${String.format("%,.2f", relatedIncome?.amount ?: 0.0)}")
-                            
                             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = Color.LightGray.copy(alpha = 0.5f))
                         }
-                        
+
                         Text(selectedNotification?.message ?: "", style = MaterialTheme.typography.bodyMedium)
-                        
+
                         Text(
-                            text = java.text.SimpleDateFormat("MMM dd, yyyy HH:mm", java.util.Locale.getDefault()).format(java.util.Date(selectedNotification?.date ?: 0L)),
+                            text = SimpleDateFormat("MMM dd, yyyy HH:mm", Locale.getDefault()).format(Date(selectedNotification?.date ?: 0L)),
                             style = MaterialTheme.typography.labelSmall,
                             color = Color.Gray
                         )
@@ -105,9 +125,9 @@ fun NotificationsScreen(viewModel: FinancialViewModel, filter: String = "", onBa
                 confirmButton = {
                     if (selectedNotification?.type == "APPROVAL" && selectedNotification?.entityId != null) {
                         Button(
-                            onClick = { 
+                            onClick = {
                                 viewModel.approveIncome(selectedNotification!!.entityId!!)
-                                selectedNotification = null 
+                                selectedNotification = null
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen)
                         ) {
@@ -122,9 +142,9 @@ fun NotificationsScreen(viewModel: FinancialViewModel, filter: String = "", onBa
                 dismissButton = {
                     if (selectedNotification?.type == "APPROVAL" && selectedNotification?.entityId != null) {
                         TextButton(
-                            onClick = { 
+                            onClick = {
                                 viewModel.rejectIncome(selectedNotification!!.entityId!!, "Rejected from notifications review")
-                                selectedNotification = null 
+                                selectedNotification = null
                             },
                             colors = ButtonDefaults.textButtonColors(contentColor = ErrorRed)
                         ) {
@@ -135,87 +155,196 @@ fun NotificationsScreen(viewModel: FinancialViewModel, filter: String = "", onBa
             )
         }
 
-        LazyColumn(
+        // Add Reminder Dialog
+        if (showAddReminderDialog) {
+            var reminderTitle by remember { mutableStateOf("") }
+            var reminderDesc by remember { mutableStateOf("") }
+
+            AlertDialog(
+                onDismissRequest = { showAddReminderDialog = false },
+                title = { Text("Create Personal Reminder", fontWeight = FontWeight.Bold) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        OutlinedTextField(
+                            value = reminderTitle,
+                            onValueChange = { reminderTitle = it },
+                            label = { Text("Title") },
+                            placeholder = { Text("e.g., Review Tithe Register") },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = reminderDesc,
+                            onValueChange = { reminderDesc = it },
+                            label = { Text("Description") },
+                            placeholder = { Text("e.g., Audit parish monthly contribution books") },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            if (reminderTitle.isNotBlank()) {
+                                viewModel.addReminder(
+                                    title = reminderTitle.trim(),
+                                    description = reminderDesc.trim(),
+                                    dueDate = System.currentTimeMillis() + 86400000L
+                                )
+                                showAddReminderDialog = false
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = OrthodoxBlue)
+                    ) {
+                        Text("Save Reminder")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showAddReminderDialog = false }) {
+                        Text("Cancel")
+                    }
+                }
+            )
+        }
+
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .background(BackgroundLight)
-                .padding(padding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(padding)
         ) {
-            if (notifications.isEmpty()) {
-                item {
-                    Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            androidx.compose.material3.Icon(Icons.Default.NotificationsNone, contentDescription = null, modifier = Modifier.size(48.dp), tint = Color.LightGray)
-                            Spacer(Modifier.height(8.dp))
-                            Text("No new notifications.", color = TextSecondary)
+            // Tab Header
+            TabRow(
+                selectedTabIndex = selectedTab,
+                containerColor = OrthodoxBlue,
+                contentColor = PureLinen
+            ) {
+                Tab(
+                    selected = selectedTab == 0,
+                    onClick = { selectedTab = 0 },
+                    text = { Text("System Notifications (${notifications.size})", fontWeight = FontWeight.Bold) }
+                )
+                Tab(
+                    selected = selectedTab == 1,
+                    onClick = { selectedTab = 1 },
+                    text = { Text("Reminders (${reminders.size})", fontWeight = FontWeight.Bold) }
+                )
+            }
+
+            if (selectedTab == 0) {
+                // Notifications List
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (notifications.isEmpty()) {
+                        item {
+                            Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Icon(Icons.Default.NotificationsNone, contentDescription = null, modifier = Modifier.size(48.dp), tint = Color.Gray)
+                                    Spacer(Modifier.height(8.dp))
+                                    Text("No new notifications.", color = TextSecondary)
+                                }
+                            }
+                        }
+                    } else {
+                        items(notifications) { notification: Notification ->
+                            AlertRow(
+                                title = notification.title,
+                                subtitle = notification.message,
+                                icon = when(notification.type) {
+                                    "APPROVAL" -> Icons.Default.CheckCircle
+                                    "PAYMENT" -> Icons.Default.Receipt
+                                    "DONATION" -> Icons.Default.Favorite
+                                    "ALERT" -> Icons.Default.Warning
+                                    else -> Icons.Default.Notifications
+                                },
+                                color = when(notification.type) {
+                                    "APPROVAL" -> SuccessGreen
+                                    "PAYMENT" -> InfoBlue
+                                    "DONATION" -> OrthodoxGoldDark
+                                    "ALERT" -> ErrorRed
+                                    else -> Color.Gray
+                                },
+                                onClick = { selectedNotification = notification }
+                            )
                         }
                     }
                 }
             } else {
-                items(notifications) { notification: Notification ->
-                    AlertRow(
-                        title = notification.title,
-                        subtitle = notification.message,
-                        icon = when(notification.type) {
-                            "APPROVAL" -> Icons.Default.CheckCircle
-                            "PAYMENT" -> Icons.Default.Receipt
-                            "DONATION" -> Icons.Default.Favorite
-                            "ALERT" -> Icons.Default.Warning
-                            else -> Icons.Default.Notifications
-                        },
-                        color = when(notification.type) {
-                            "APPROVAL" -> SuccessGreen
-                            "PAYMENT" -> InfoBlue
-                            "DONATION" -> OrthodoxGoldDark
-                            "ALERT" -> ErrorRed
-                            else -> Color.Gray
-                        },
-                        onClick = { selectedNotification = notification }
-                    )
+                // Reminders List
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (reminders.isEmpty()) {
+                        item {
+                            Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Icon(Icons.AutoMirrored.Filled.EventNote, contentDescription = null, modifier = Modifier.size(48.dp), tint = Color.Gray)
+                                    Spacer(Modifier.height(8.dp))
+                                    Text("No personal reminders scheduled.", color = TextSecondary)
+                                    Spacer(Modifier.height(8.dp))
+                                    Button(
+                                        onClick = { showAddReminderDialog = true },
+                                        colors = ButtonDefaults.buttonColors(containerColor = OrthodoxGold)
+                                    ) {
+                                        Text("Add First Reminder", color = OrthodoxBlue, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        items(reminders) { reminder ->
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = CardDefaults.cardColors(containerColor = Color.White),
+                                elevation = CardDefaults.cardElevation(2.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        modifier = Modifier.weight(1f),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Checkbox(
+                                            checked = reminder.isCompleted,
+                                            onCheckedChange = { viewModel.toggleReminderCompleted(reminder) }
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Column {
+                                            Text(
+                                                text = reminder.title,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 16.sp,
+                                                textDecoration = if (reminder.isCompleted) TextDecoration.LineThrough else TextDecoration.None
+                                            )
+                                            if (reminder.description.isNotBlank()) {
+                                                Text(text = reminder.description, fontSize = 13.sp, color = TextSecondary)
+                                            }
+                                            Text(
+                                                text = "Due: " + SimpleDateFormat("MMM dd, yyyy", Locale.getDefault()).format(Date(reminder.dueDate)),
+                                                fontSize = 11.sp,
+                                                color = OrthodoxGoldDark,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                    }
+
+                                    IconButton(onClick = { viewModel.deleteReminder(reminder) }) {
+                                        Icon(Icons.Default.Delete, contentDescription = "Delete Reminder", tint = ErrorRed)
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
-        }
-    }
-}
-
-@Composable
-fun AlertRow(
-    title: String, 
-    subtitle: String, 
-    icon: androidx.compose.ui.graphics.vector.ImageVector, 
-    color: Color,
-    onClick: () -> Unit = {}
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth().clickable { onClick() },
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        elevation = CardDefaults.cardElevation(2.dp)
-    ) {
-        Row(
-            modifier = Modifier.padding(16.dp),
-            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-        ) {
-            Surface(
-                modifier = Modifier.size(40.dp),
-                shape = androidx.compose.foundation.shape.CircleShape,
-                color = color.copy(alpha = 0.1f)
-            ) {
-                androidx.compose.material3.Icon(
-                    imageVector = icon, 
-                    contentDescription = null, 
-                    modifier = Modifier.padding(8.dp),
-                    tint = color
-                )
-            }
-            Spacer(Modifier.width(16.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(title, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = 14.sp)
-                Text(subtitle, fontSize = 12.sp, color = Color.Gray, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            }
-            androidx.compose.material3.Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(12.dp), tint = Color.LightGray)
         }
     }
 }
@@ -227,8 +356,48 @@ private fun NotificationDetailRow(label: String, value: String) {
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, fontSize = 12.sp, color = Color.Gray, fontWeight = FontWeight.Medium)
-        Text(value, fontSize = 13.sp, color = TextPrimary, fontWeight = FontWeight.Bold)
+        Text(text = label, fontWeight = FontWeight.Bold, color = TextSecondary, fontSize = 13.sp)
+        Text(text = value, fontWeight = FontWeight.SemiBold, color = TextPrimary, fontSize = 14.sp)
     }
 }
 
+@Composable
+private fun AlertRow(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    color: Color,
+    onClick: () -> Unit
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onClick() },
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        elevation = CardDefaults.cardElevation(2.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = color.copy(alpha = 0.15f),
+                modifier = Modifier.size(44.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(imageVector = icon, contentDescription = null, tint = color, modifier = Modifier.size(24.dp))
+                }
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(text = title, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = TextPrimary)
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(text = subtitle, fontSize = 13.sp, color = TextSecondary)
+            }
+        }
+    }
+}

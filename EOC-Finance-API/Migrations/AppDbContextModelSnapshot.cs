@@ -980,7 +980,7 @@ namespace EOCFinanceAPI.Migrations
                     b.HasOne("EOC.Finance.API.Models.ChurchDepartment", "Department")
                         .WithMany()
                         .HasForeignKey("DepartmentId")
-                        .OnDelete(DeleteBehavior.SetNull);
+                        .OnDelete(DeleteBehavior.NoAction);
 
                     b.Navigation("Church");
 
@@ -1068,7 +1068,7 @@ namespace EOCFinanceAPI.Migrations
                     b.HasOne("EOC.Finance.API.Models.ChurchDepartment", "Department")
                         .WithMany()
                         .HasForeignKey("DepartmentId")
-                        .OnDelete(DeleteBehavior.SetNull);
+                        .OnDelete(DeleteBehavior.NoAction);
 
                     b.HasOne("EOC.Finance.API.Models.User", "Requester")
                         .WithMany()
@@ -1106,7 +1106,7 @@ namespace EOCFinanceAPI.Migrations
                     b.HasOne("EOC.Finance.API.Models.ChurchDepartment", "Department")
                         .WithMany()
                         .HasForeignKey("DepartmentId")
-                        .OnDelete(DeleteBehavior.SetNull);
+                        .OnDelete(DeleteBehavior.NoAction);
 
                     b.Navigation("Approver");
 
@@ -1160,7 +1160,7 @@ namespace EOCFinanceAPI.Migrations
                     b.HasOne("EOC.Finance.API.Models.User", "Member")
                         .WithMany()
                         .HasForeignKey("MemberId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
 
                     b.Navigation("Approver");
