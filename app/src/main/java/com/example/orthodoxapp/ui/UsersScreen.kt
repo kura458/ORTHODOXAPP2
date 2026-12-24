@@ -24,9 +24,25 @@ import com.example.orthodoxapp.ui.theme.*
 @Composable
 fun UsersScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
     val users by viewModel.users.collectAsState()
+    val actionState by viewModel.actionState.collectAsState()
+    val resetResult by viewModel.adminResetResult.collectAsState()
     var showAddUserDialog by remember { mutableStateOf(false) }
+    var userToReset by remember { mutableStateOf<User?>(null) }
+    var resetPasswordInput by remember { mutableStateOf("123456") }
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(actionState) {
+        if (actionState is ActionState.Error) {
+            snackbarHostState.showSnackbar((actionState as ActionState.Error).message)
+            viewModel.resetActionState()
+        } else if (actionState is ActionState.Success && resetResult == null) {
+            snackbarHostState.showSnackbar("User updated.")
+            viewModel.resetActionState()
+        }
+    }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { 
@@ -92,7 +108,13 @@ fun UsersScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 items(filteredUsers) { user ->
-                    UserCard(user)
+                    UserCard(
+                        user = user,
+                        onResetPasswordClick = {
+                            resetPasswordInput = "123456"
+                            userToReset = user
+                        }
+                    )
                 }
             }
         }
@@ -126,10 +148,70 @@ fun UsersScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
             }
         )
     }
+
+    if (userToReset != null) {
+        val target = userToReset!!
+        AlertDialog(
+            onDismissRequest = { userToReset = null },
+            title = { Text("Reset Password") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Reset password for ${target.name} (${target.email}):", fontSize = 13.sp, color = TextSecondary)
+                    OutlinedTextField(
+                        value = resetPasswordInput,
+                        onValueChange = { resetPasswordInput = it },
+                        label = { Text("New Password (min 6 chars)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.adminResetPassword(target.id, resetPasswordInput)
+                        userToReset = null
+                    },
+                    enabled = resetPasswordInput.trim().length >= 6
+                ) {
+                    Text("Reset Password")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { userToReset = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (resetResult != null) {
+        val res = resetResult!!
+        AlertDialog(
+            onDismissRequest = {
+                viewModel.clearAdminResetResult()
+                viewModel.resetActionState()
+            },
+            title = { Text("New Login Credentials") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Share these credentials with ${res.name}:", fontSize = 13.sp, color = TextSecondary)
+                    Text("Email: ${res.email}", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text("Password: ${res.temporaryPassword}", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = OrthodoxBlue)
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    viewModel.clearAdminResetResult()
+                    viewModel.resetActionState()
+                }) {
+                    Text("Done")
+                }
+            }
+        )
+    }
 }
 
 @Composable
-fun UserCard(user: User) {
+fun UserCard(user: User, onResetPasswordClick: () -> Unit = {}) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
@@ -161,9 +243,12 @@ fun UserCard(user: User) {
                 Spacer(Modifier.height(4.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val roleName = when(user.roleId) {
-                        1L -> "Super Admin"
+                        1L -> "Synod Admin"
                         2L -> "Diocese Admin"
+                        8L -> "Unit Admin"
                         3L -> "Church Admin"
+                        4L -> "Treasurer"
+                        5L -> "Controller"
                         else -> "Member"
                     }
                     Surface(
@@ -189,10 +274,10 @@ fun UserCard(user: User) {
                 }
             }
             Column(horizontalAlignment = Alignment.End) {
-                IconButton(onClick = { /* View Contributions */ }) {
-                    Icon(Icons.Default.Payments, contentDescription = "View Contributions", tint = SuccessGreen)
+                IconButton(onClick = onResetPasswordClick) {
+                    Icon(Icons.Default.LockReset, contentDescription = "Reset Password", tint = OrthodoxBlue)
                 }
-                Text("Contributions", fontSize = 10.sp, color = TextSecondary, fontWeight = FontWeight.Medium)
+                Text("Reset Pass", fontSize = 10.sp, color = TextSecondary, fontWeight = FontWeight.Medium)
             }
         }
     }
@@ -211,6 +296,25 @@ fun AddUserDialog(
     
     val dioceses by viewModel.dioceses.collectAsState()
     val churches by viewModel.churches.collectAsState()
+    val currentRole by viewModel.currentRole.collectAsState()
+    val availableRoles = remember(currentRole) {
+        when (currentRole) {
+            com.example.orthodoxapp.data.model.UserRole.SYNOD_ADMIN -> listOf(
+                "Member", "Treasurer", "Financial Controller", "Church Admin",
+                "Intermediate Unit Admin", "Diocese Admin", "Synod Admin"
+            )
+            com.example.orthodoxapp.data.model.UserRole.DIOCESE_ADMIN -> listOf(
+                "Member", "Treasurer", "Financial Controller", "Church Admin", "Intermediate Unit Admin"
+            )
+            com.example.orthodoxapp.data.model.UserRole.INTERMEDIATE_UNIT_ADMIN -> listOf(
+                "Member", "Treasurer", "Financial Controller", "Church Admin"
+            )
+            com.example.orthodoxapp.data.model.UserRole.CHURCH_ADMIN -> listOf(
+                "Member", "Treasurer", "Financial Controller"
+            )
+            else -> listOf("Member")
+        }
+    }
     
     var selectedDioceseId by remember { mutableStateOf<Long?>(null) }
     var selectedChurchId by remember { mutableStateOf<Long?>(null) }
@@ -250,15 +354,7 @@ fun AddUserDialog(
                         shape = RoundedCornerShape(12.dp)
                     )
                     ExposedDropdownMenu(expanded = expandedRole, onDismissRequest = { expandedRole = false }) {
-                        listOf(
-                            "Member",
-                            "Treasurer",
-                            "Financial Controller",
-                            "Church Admin",
-                            "Intermediate Unit Admin",
-                            "Diocese Admin",
-                            "Synod Admin"
-                        ).forEach { role ->
+                        availableRoles.forEach { role ->
                             DropdownMenuItem(
                                 text = { Text(role) },
                                 onClick = { selectedRole = role; expandedRole = false }

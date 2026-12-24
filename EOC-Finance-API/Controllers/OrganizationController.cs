@@ -1,5 +1,7 @@
 using EOC.Finance.API.Constants;
 using EOC.Finance.API.Data;
+using EOC.Finance.API.DTOs;
+using EOC.Finance.API.Models;
 using EOC.Finance.API.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -124,6 +126,172 @@ namespace EOC.Finance.API.Controllers
             }
 
             return Ok(await query.OrderBy(d => d.Name).ToListAsync(ct));
+        }
+
+        [Authorize(Roles = AppRoles.SynodAdmin)]
+        [HttpPost("dioceses")]
+        public async Task<IActionResult> CreateDiocese([FromBody] DioceseDto dto, CancellationToken ct = default)
+        {
+            if (string.IsNullOrWhiteSpace(dto.Name))
+                return BadRequest(new { message = "Diocese name is required." });
+
+            var diocese = new Diocese
+            {
+                Name = dto.Name.Trim(),
+                BishopName = dto.BishopName?.Trim(),
+                Description = dto.Description?.Trim()
+            };
+            _context.Dioceses.Add(diocese);
+            await _context.SaveChangesAsync(ct);
+            return Ok(diocese);
+        }
+
+        [Authorize(Roles = AppRoles.SynodAdmin)]
+        [HttpPut("dioceses/{id:long}")]
+        public async Task<IActionResult> UpdateDiocese(long id, [FromBody] DioceseDto dto, CancellationToken ct = default)
+        {
+            var diocese = await _context.Dioceses.FirstOrDefaultAsync(d => d.Id == id, ct);
+            if (diocese == null)
+                return NotFound(new { message = "Diocese not found." });
+
+            if (!string.IsNullOrWhiteSpace(dto.Name))
+                diocese.Name = dto.Name.Trim();
+            if (dto.BishopName != null)
+                diocese.BishopName = dto.BishopName.Trim();
+            if (dto.Description != null)
+                diocese.Description = dto.Description.Trim();
+
+            await _context.SaveChangesAsync(ct);
+            return Ok(diocese);
+        }
+
+        [Authorize(Roles = $"{AppRoles.SynodAdmin},{AppRoles.DioceseAdmin}")]
+        [HttpPost("churches")]
+        public async Task<IActionResult> CreateChurch([FromBody] ChurchDto dto, CancellationToken ct = default)
+        {
+            var scope = _scopeService.GetUserScope(User);
+            if (scope == null) return Unauthorized();
+            if (string.IsNullOrWhiteSpace(dto.Name))
+                return BadRequest(new { message = "Church name is required." });
+
+            var targetDioceseId = scope.Role == AppRoles.DioceseAdmin
+                ? scope.DioceseId ?? dto.DioceseId
+                : dto.DioceseId;
+
+            if (scope.Role == AppRoles.DioceseAdmin && scope.DioceseId.HasValue && dto.DioceseId != scope.DioceseId.Value)
+                return StatusCode(StatusCodes.Status403Forbidden, new { message = "You can only create churches in your assigned diocese." });
+
+            if (!await _context.Dioceses.AnyAsync(d => d.Id == targetDioceseId, ct))
+                return BadRequest(new { message = "Target diocese does not exist." });
+
+            var church = new Church
+            {
+                Name = dto.Name.Trim(),
+                Location = dto.Location?.Trim(),
+                Latitude = dto.Latitude,
+                Longitude = dto.Longitude,
+                DioceseId = targetDioceseId,
+                IntermediateUnitId = dto.IntermediateUnitId,
+                Status = string.IsNullOrWhiteSpace(dto.Status) ? "ACTIVE" : dto.Status.Trim()
+            };
+            _context.Churches.Add(church);
+            await _context.SaveChangesAsync(ct);
+            return Ok(church);
+        }
+
+        [Authorize(Roles = $"{AppRoles.SynodAdmin},{AppRoles.DioceseAdmin}")]
+        [HttpPut("churches/{id:long}")]
+        public async Task<IActionResult> UpdateChurch(long id, [FromBody] ChurchDto dto, CancellationToken ct = default)
+        {
+            var scope = _scopeService.GetUserScope(User);
+            if (scope == null) return Unauthorized();
+
+            var church = await _context.Churches.FirstOrDefaultAsync(c => c.Id == id, ct);
+            if (church == null)
+                return NotFound(new { message = "Church not found." });
+
+            if (scope.Role == AppRoles.DioceseAdmin && (!scope.DioceseId.HasValue || church.DioceseId != scope.DioceseId.Value))
+                return StatusCode(StatusCodes.Status403Forbidden, new { message = "You can only update churches in your assigned diocese." });
+
+            if (!string.IsNullOrWhiteSpace(dto.Name))
+                church.Name = dto.Name.Trim();
+            if (dto.Location != null)
+                church.Location = dto.Location.Trim();
+            if (dto.DioceseId > 0 && scope.Role == AppRoles.SynodAdmin)
+            {
+                if (!await _context.Dioceses.AnyAsync(d => d.Id == dto.DioceseId, ct))
+                    return BadRequest(new { message = "Target diocese does not exist." });
+                church.DioceseId = dto.DioceseId;
+            }
+            if (dto.IntermediateUnitId.HasValue)
+                church.IntermediateUnitId = dto.IntermediateUnitId;
+
+            await _context.SaveChangesAsync(ct);
+            return Ok(church);
+        }
+
+        [Authorize(Roles = $"{AppRoles.SynodAdmin},{AppRoles.DioceseAdmin}")]
+        [HttpPost("intermediate-units")]
+        public async Task<IActionResult> CreateIntermediateUnit([FromBody] IntermediateUnitDto dto, CancellationToken ct = default)
+        {
+            var scope = _scopeService.GetUserScope(User);
+            if (scope == null) return Unauthorized();
+            if (string.IsNullOrWhiteSpace(dto.Name))
+                return BadRequest(new { message = "Intermediate unit name is required." });
+
+            var targetDioceseId = scope.Role == AppRoles.DioceseAdmin
+                ? scope.DioceseId ?? dto.DioceseId
+                : dto.DioceseId;
+
+            if (scope.Role == AppRoles.DioceseAdmin && scope.DioceseId.HasValue && dto.DioceseId != scope.DioceseId.Value)
+                return StatusCode(StatusCodes.Status403Forbidden, new { message = "You can only create intermediate units in your assigned diocese." });
+
+            if (!await _context.Dioceses.AnyAsync(d => d.Id == targetDioceseId, ct))
+                return BadRequest(new { message = "Target diocese does not exist." });
+
+            var unit = new IntermediateUnit
+            {
+                Name = dto.Name.Trim(),
+                DioceseId = targetDioceseId,
+                AdministratorName = dto.AdministratorName?.Trim(),
+                Description = dto.Description?.Trim(),
+                Status = string.IsNullOrWhiteSpace(dto.Status) ? "ACTIVE" : dto.Status.Trim()
+            };
+            _context.IntermediateUnits.Add(unit);
+            await _context.SaveChangesAsync(ct);
+            return Ok(unit);
+        }
+
+        [Authorize(Roles = $"{AppRoles.SynodAdmin},{AppRoles.DioceseAdmin},{AppRoles.IntermediateUnitAdmin},{AppRoles.ChurchAdmin}")]
+        [HttpPost("departments")]
+        public async Task<IActionResult> CreateDepartment([FromBody] ChurchDepartmentDto dto, CancellationToken ct = default)
+        {
+            var scope = _scopeService.GetUserScope(User);
+            if (scope == null) return Unauthorized();
+            if (string.IsNullOrWhiteSpace(dto.Name))
+                return BadRequest(new { message = "Department name is required." });
+
+            var targetChurchId = scope.Role == AppRoles.ChurchAdmin
+                ? scope.ChurchId ?? dto.ChurchId
+                : dto.ChurchId;
+
+            if (scope.Role == AppRoles.ChurchAdmin && scope.ChurchId.HasValue && dto.ChurchId != scope.ChurchId.Value)
+                return StatusCode(StatusCodes.Status403Forbidden, new { message = "You can only create departments in your assigned church." });
+
+            if (!await _context.Churches.AnyAsync(c => c.Id == targetChurchId, ct))
+                return BadRequest(new { message = "Target church does not exist." });
+
+            var dept = new ChurchDepartment
+            {
+                Name = dto.Name.Trim(),
+                ChurchId = targetChurchId,
+                ManagerName = dto.ManagerName?.Trim(),
+                Description = dto.Description?.Trim(),
+                Status = string.IsNullOrWhiteSpace(dto.Status) ? "ACTIVE" : dto.Status.Trim()
+            };
+            _context.ChurchDepartments.Add(dept);
+            await _context.SaveChangesAsync(ct);
+            return Ok(dept);
         }
     }
 }

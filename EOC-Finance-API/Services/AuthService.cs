@@ -17,6 +17,7 @@ namespace EOC.Finance.API.Services
     public record AccountSetupResult(bool Succeeded, string? ErrorCode, string? ErrorMessage);
     public record VerifyOtpResult(bool Succeeded, string? ErrorCode, string? ErrorMessage, VerifyPasswordResetOtpResponseDto? Response);
     public record PasswordResetConfirmResult(bool Succeeded, string? ErrorCode, string? ErrorMessage);
+    public record AdminResetPasswordResult(bool Succeeded, int StatusCode, string? ErrorCode, string? ErrorMessage, AdminResetPasswordResponseDto? Response);
 
     public interface IAuthService
     {
@@ -28,6 +29,7 @@ namespace EOC.Finance.API.Services
         Task<VerifyOtpResult> VerifyPasswordResetOtpAsync(VerifyPasswordResetOtpDto dto, CancellationToken ct = default);
         Task<PasswordResetConfirmResult> ConfirmPasswordResetAsync(ConfirmPasswordResetDto dto, CancellationToken ct = default);
         Task<UserDto?> UpdateOwnProfileAsync(long userId, UpdateProfileDto dto, CancellationToken ct = default);
+        Task<AdminResetPasswordResult> AdminResetPasswordAsync(long targetUserId, string? newPassword, UserScope actorScope, CancellationToken ct = default);
     }
 
     public class AuthService : IAuthService
@@ -784,6 +786,75 @@ namespace EOC.Finance.API.Services
         {
             var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(rawToken));
             return Convert.ToHexString(bytes);
+        }
+
+        public async Task<AdminResetPasswordResult> AdminResetPasswordAsync(
+            long targetUserId,
+            string? newPassword,
+            UserScope actorScope,
+            CancellationToken ct = default)
+        {
+            var user = await _context.Users.FirstOrDefaultAsync(u => u.Id == targetUserId, ct);
+            if (user == null)
+            {
+                return new AdminResetPasswordResult(false, 404, "USER_NOT_FOUND", "User account not found.", null);
+            }
+
+            var targetRole = AppRoles.FromRoleId(user.RoleId);
+            var inScope = actorScope.Role switch
+            {
+                AppRoles.SynodAdmin => true,
+                AppRoles.DioceseAdmin => actorScope.DioceseId.HasValue &&
+                                         user.DioceseId == actorScope.DioceseId.Value &&
+                                         targetRole != AppRoles.SynodAdmin,
+                AppRoles.IntermediateUnitAdmin => actorScope.IntermediateUnitId.HasValue &&
+                                                    user.IntermediateUnitId == actorScope.IntermediateUnitId.Value &&
+                                                    targetRole is not AppRoles.SynodAdmin and not AppRoles.DioceseAdmin,
+                AppRoles.ChurchAdmin => actorScope.ChurchId.HasValue &&
+                                        user.ChurchId == actorScope.ChurchId.Value &&
+                                        targetRole is AppRoles.Treasurer or AppRoles.FinancialController or AppRoles.Member,
+                _ => false
+            };
+
+            if (!inScope)
+            {
+                return new AdminResetPasswordResult(false, 403, "SCOPE_FORBIDDEN",
+                    "You are not permitted to reset the password for this user.", null);
+            }
+
+            var tempPassword = string.IsNullOrWhiteSpace(newPassword) ? "123456" : newPassword.Trim();
+            if (tempPassword.Length < 6)
+            {
+                return new AdminResetPasswordResult(false, 400, "PASSWORD_TOO_SHORT",
+                    "Password must be at least 6 characters.", null);
+            }
+
+            user.PasswordHash = _passwordHasher.HashPassword(user, tempPassword);
+            user.IsActive = true;
+            user.MustSetPassword = false;
+            user.PasswordSetupTokenHash = null;
+            user.PasswordSetupExpiresAtUtc = null;
+            user.TokenVersion += 1;
+
+            _context.AuditLogs.Add(new AuditLog
+            {
+                UserId = actorScope.UserId,
+                Action = "ADMIN_PASSWORD_RESET",
+                TableName = "Users",
+                RecordId = user.Id,
+                Details = $"Admin {actorScope.Role} reset password for UserId={user.Id}",
+                Timestamp = DateTime.UtcNow
+            });
+
+            await _context.SaveChangesAsync(ct);
+
+            return new AdminResetPasswordResult(true, 200, null, null, new AdminResetPasswordResponseDto
+            {
+                UserId = user.Id,
+                Name = user.Name,
+                Email = user.Email,
+                TemporaryPassword = tempPassword
+            });
         }
     }
 }

@@ -112,4 +112,18 @@ namespace EOC.Finance.API.DTOs
 
         public string? Phone { get; set; }
     }
+
+    public class AdminResetPasswordDto
+    {
+        [MinLength(6)]
+        public string? NewPassword { get; set; }
+    }
+
+    public class AdminResetPasswordResponseDto
+    {
+        public long UserId { get; set; }
+        public string Name { get; set; } = string.Empty;
+        public string Email { get; set; } = string.Empty;
+        public string TemporaryPassword { get; set; } = string.Empty;
+    }
 }

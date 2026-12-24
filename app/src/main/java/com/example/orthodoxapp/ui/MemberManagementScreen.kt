@@ -28,10 +28,30 @@ fun MemberManagementScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
     var selectedMemberForCert by remember { mutableStateOf<User?>(null) }
 
     val users by viewModel.users.collectAsState()
+    val churches by viewModel.churches.collectAsState()
     val currentUser by viewModel.currentUser.collectAsState()
     val incomeRecords by viewModel.income.collectAsState()
-    
-    val members = users.filter { it.roleId == com.example.orthodoxapp.utils.Constants.ROLE_MEMBER && it.churchId == currentUser?.churchId }
+    val actionState by viewModel.actionState.collectAsState()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(actionState) {
+        when (actionState) {
+            is ActionState.Success -> {
+                snackbarHostState.showSnackbar("Member added successfully.")
+                viewModel.resetActionState()
+            }
+            is ActionState.Error -> {
+                snackbarHostState.showSnackbar((actionState as ActionState.Error).message)
+                viewModel.resetActionState()
+            }
+            else -> {}
+        }
+    }
+
+    val members = users.filter {
+        it.roleId == com.example.orthodoxapp.utils.Constants.ROLE_MEMBER &&
+            (currentUser?.churchId == null || it.churchId == currentUser?.churchId)
+    }
 
     if (showAddDialog) {
         var newName by remember { mutableStateOf("") }
@@ -57,12 +77,21 @@ fun MemberManagementScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    currentUser?.churchId?.let { cid ->
-                        viewModel.addUser(newName, newEmail, 6L, cid)
-                    }
-                    showAddDialog = false
-                }) {
+                Button(
+                    onClick = {
+                        val targetChurchId = currentUser?.churchId ?: churches.firstOrNull()?.id
+                        if (targetChurchId != null) {
+                            viewModel.addUser(
+                                name = newName,
+                                email = newEmail,
+                                roleId = com.example.orthodoxapp.utils.Constants.ROLE_MEMBER,
+                                churchId = targetChurchId
+                            )
+                        }
+                        showAddDialog = false
+                    },
+                    enabled = newName.isNotBlank() && newEmail.isNotBlank()
+                ) {
                     Text("Add Member")
                 }
             },
@@ -159,6 +188,7 @@ fun MemberManagementScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { 

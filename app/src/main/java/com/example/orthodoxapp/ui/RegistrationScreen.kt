@@ -34,10 +34,6 @@ fun RegistrationScreen(
     var emailOrPhone by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var confirmPassword by remember { mutableStateOf("") }
-    var otpCode by remember { mutableStateOf("") }
-    
-    var isOtpSent by remember { mutableStateOf(false) }
-    var isOtpVerified by remember { mutableStateOf(false) }
     
     var emailError by remember { mutableStateOf<String?>(null) }
     var passwordError by remember { mutableStateOf<String?>(null) }

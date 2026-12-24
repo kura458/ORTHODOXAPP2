@@ -331,6 +331,178 @@ class FinanceRepository(
     }
 
 
+    suspend fun syncOrganizationsFromServer() {
+        runCatching {
+            val dResp = api.getDioceses()
+            if (dResp.isSuccessful) {
+                val serverDioceses = dResp.body().orEmpty()
+                if (serverDioceses.isNotEmpty()) {
+                    serverDioceses.forEach { dao.insertDiocese(it) }
+                    dao.deleteDiocesesNotIn(serverDioceses.map { it.id })
+                }
+            }
+        }
+        runCatching {
+            val cResp = api.getChurches()
+            if (cResp.isSuccessful) {
+                val serverChurches = cResp.body().orEmpty()
+                if (serverChurches.isNotEmpty()) {
+                    serverChurches.forEach { dao.insertChurch(it) }
+                    dao.deleteChurchesNotIn(serverChurches.map { it.id })
+                }
+            }
+        }
+    }
+
+    suspend fun createDioceseOnServer(name: String, bishopName: String? = null, description: String? = null): Result<Diocese> {
+        return try {
+            val response = api.createDiocese(
+                com.example.orthodoxapp.data.network.SaveDioceseRequestDto(
+                    name = name.trim(),
+                    bishopName = bishopName?.trim()?.takeIf { it.isNotEmpty() },
+                    description = description?.trim()?.takeIf { it.isNotEmpty() }
+                )
+            )
+            val body = response.body()
+            if (response.isSuccessful && body != null) {
+                runCatching { dao.insertDiocese(body) }
+                Result.success(body)
+            } else {
+                val serverMessage = runCatching {
+                    response.errorBody()?.string()?.let { org.json.JSONObject(it).optString("message").takeIf { m -> m.isNotBlank() } }
+                }.getOrNull()
+                Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(response.code(), serverMessage)))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(e)))
+        }
+    }
+
+    suspend fun updateDioceseOnServer(diocese: Diocese): Result<Diocese> {
+        return try {
+            val response = api.updateDiocese(
+                diocese.id,
+                com.example.orthodoxapp.data.network.SaveDioceseRequestDto(
+                    name = diocese.name.trim(),
+                    bishopName = diocese.bishopName?.trim(),
+                    description = diocese.description?.trim()
+                )
+            )
+            val body = response.body()
+            if (response.isSuccessful && body != null) {
+                runCatching { dao.insertDiocese(body) }
+                Result.success(body)
+            } else {
+                val serverMessage = runCatching {
+                    response.errorBody()?.string()?.let { org.json.JSONObject(it).optString("message").takeIf { m -> m.isNotBlank() } }
+                }.getOrNull()
+                Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(response.code(), serverMessage)))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(e)))
+        }
+    }
+
+    suspend fun createChurchOnServer(name: String, location: String?, dioceseId: Long): Result<Church> {
+        return try {
+            val response = api.createChurch(
+                com.example.orthodoxapp.data.network.SaveChurchRequestDto(
+                    name = name.trim(),
+                    location = location?.trim()?.takeIf { it.isNotEmpty() },
+                    dioceseId = dioceseId
+                )
+            )
+            val body = response.body()
+            if (response.isSuccessful && body != null) {
+                runCatching { dao.insertChurch(body) }
+                Result.success(body)
+            } else {
+                val serverMessage = runCatching {
+                    response.errorBody()?.string()?.let { org.json.JSONObject(it).optString("message").takeIf { m -> m.isNotBlank() } }
+                }.getOrNull()
+                Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(response.code(), serverMessage)))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(e)))
+        }
+    }
+
+    suspend fun updateChurchOnServer(church: Church): Result<Church> {
+        return try {
+            val response = api.updateChurch(
+                church.id,
+                com.example.orthodoxapp.data.network.SaveChurchRequestDto(
+                    name = church.name.trim(),
+                    location = church.location?.trim(),
+                    dioceseId = church.dioceseId ?: 0L,
+                    intermediateUnitId = church.intermediateUnitId
+                )
+            )
+            val body = response.body()
+            if (response.isSuccessful && body != null) {
+                runCatching { dao.insertChurch(body) }
+                Result.success(body)
+            } else {
+                val serverMessage = runCatching {
+                    response.errorBody()?.string()?.let { org.json.JSONObject(it).optString("message").takeIf { m -> m.isNotBlank() } }
+                }.getOrNull()
+                Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(response.code(), serverMessage)))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(e)))
+        }
+    }
+
+    suspend fun createIntermediateUnitOnServer(name: String, dioceseId: Long, adminName: String? = null, description: String? = null): Result<IntermediateUnit> {
+        return try {
+            val response = api.createIntermediateUnit(
+                com.example.orthodoxapp.data.network.SaveIntermediateUnitRequestDto(
+                    name = name.trim(),
+                    dioceseId = dioceseId,
+                    administratorName = adminName?.trim()?.takeIf { it.isNotEmpty() },
+                    description = description?.trim()?.takeIf { it.isNotEmpty() }
+                )
+            )
+            val body = response.body()
+            if (response.isSuccessful && body != null) {
+                runCatching { db.userDao().insertIntermediateUnit(body) }
+                Result.success(body)
+            } else {
+                val serverMessage = runCatching {
+                    response.errorBody()?.string()?.let { org.json.JSONObject(it).optString("message").takeIf { m -> m.isNotBlank() } }
+                }.getOrNull()
+                Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(response.code(), serverMessage)))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(e)))
+        }
+    }
+
+    suspend fun createDepartmentOnServer(name: String, churchId: Long, managerName: String? = null, description: String? = null): Result<ChurchDepartment> {
+        return try {
+            val response = api.createDepartment(
+                com.example.orthodoxapp.data.network.SaveDepartmentRequestDto(
+                    name = name.trim(),
+                    churchId = churchId,
+                    managerName = managerName?.trim()?.takeIf { it.isNotEmpty() },
+                    description = description?.trim()?.takeIf { it.isNotEmpty() }
+                )
+            )
+            val body = response.body()
+            if (response.isSuccessful && body != null) {
+                runCatching { db.userDao().insertChurchDepartment(body) }
+                Result.success(body)
+            } else {
+                val serverMessage = runCatching {
+                    response.errorBody()?.string()?.let { org.json.JSONObject(it).optString("message").takeIf { m -> m.isNotBlank() } }
+                }.getOrNull()
+                Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(response.code(), serverMessage)))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(e)))
+        }
+    }
+
     suspend fun updateDiocese(diocese: Diocese) = dao.updateDiocese(diocese)
     suspend fun updateChurch(church: Church) = dao.updateChurch(church)
     suspend fun updateChurchStatus(id: Long, status: String) {
@@ -343,6 +515,28 @@ class FinanceRepository(
 
     suspend fun updateUser(user: User) {
         dao.updateUser(user)
+    }
+
+    suspend fun adminResetPasswordOnServer(userId: Long, newPassword: String?): Result<com.example.orthodoxapp.data.network.AdminResetPasswordResponseDto> {
+        return try {
+            val response = api.adminResetPassword(
+                userId,
+                com.example.orthodoxapp.data.network.AdminResetPasswordRequestDto(
+                    newPassword = newPassword?.trim()?.takeIf { it.isNotEmpty() }
+                )
+            )
+            val body = response.body()
+            if (response.isSuccessful && body != null) {
+                Result.success(body)
+            } else {
+                val serverMessage = runCatching {
+                    response.errorBody()?.string()?.let { org.json.JSONObject(it).optString("message").takeIf { m -> m.isNotBlank() } }
+                }.getOrNull()
+                Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(response.code(), serverMessage)))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(e)))
+        }
     }
 
     suspend fun updateProfileOnServer(name: String, phone: String?): Result<User> {
@@ -675,21 +869,6 @@ class FinanceRepository(
     }
 
     suspend fun seedDatabase() {
-        val dioceses = listOf("Addis Ababa", "Amhara", "Oromia", "Tigray", "Somali", "Afar", "Sidama", "Harar")
-        dioceses.forEach { name -> dao.insertDiocese(Diocese(name = name)) }
-        dao.insertChurch(Church(name = "St. George Cathedral", location = "Addis Ababa", dioceseId = 1L))
-        // Do not seed hardcoded user credentials or mock passwords into the client APK.
-        dao.insertAccount(Account(name = "Main Fund", churchId = 1L, balance = 100000.0))
-        
-        // Seed some initial clergy
-        dao.insertEmployee(Employee(fullName = "Abba Gebre Selassie", role = "Head Priest", churchId = 1L, salary = 8500.0))
-
-        // Seed Chure Groups
-        dao.insertChureGroup(ChureGroup(name = "St. Mary Mutual Aid", contributionAmount = 1000.0, frequency = "Monthly", churchId = 1L))
-        dao.insertChureGroup(ChureGroup(name = "Youth Spiritual Fund", contributionAmount = 500.0, frequency = "Weekly", churchId = 1L))
-
-        // Seed Notifications
-        dao.insertNotification(Notification(userId = 1, title = "System Initialized", message = "The Tewahedo Connect ERP system has been successfully configured.", type = "INFO"))
-        dao.insertNotification(Notification(userId = 1, title = "Welcome Admin", message = "You have full access to the Holy Synod National Dashboard.", type = "APPROVAL"))
+        // Authoritative dioceses, churches, and users are synced from EOC-Finance-API.
     }
 }

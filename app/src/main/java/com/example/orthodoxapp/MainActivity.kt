@@ -76,21 +76,7 @@ class MainActivity : ComponentActivity() {
                 val currentLanguage by viewModel.currentLanguage.collectAsState()
                 val strings = when (currentLanguage) {
                     com.example.orthodoxapp.util.Language.AMHARIC -> com.example.orthodoxapp.util.AmharicStrings
-                    com.example.orthodoxapp.util.Language.OROMOO -> com.example.orthodoxapp.util.OromooStrings
-                    com.example.orthodoxapp.util.Language.TIGRINYA -> com.example.orthodoxapp.util.TigrinyaStrings
-                    com.example.orthodoxapp.util.Language.GEEZ -> com.example.orthodoxapp.util.GeezStrings
-                    com.example.orthodoxapp.util.Language.SOMALI -> com.example.orthodoxapp.util.SomaliStrings
-                    com.example.orthodoxapp.util.Language.AFAR -> com.example.orthodoxapp.util.AfarStrings
-                    com.example.orthodoxapp.util.Language.SIDAMO -> com.example.orthodoxapp.util.SidamoStrings
-                    com.example.orthodoxapp.util.Language.WOLAYTTA -> com.example.orthodoxapp.util.WolayttaStrings
-                    com.example.orthodoxapp.util.Language.GURAGE -> com.example.orthodoxapp.util.GurageStrings
-                    com.example.orthodoxapp.util.Language.HADIYISA -> com.example.orthodoxapp.util.HadiyisaStrings
-                    com.example.orthodoxapp.util.Language.GAMO -> com.example.orthodoxapp.util.GamoStrings
-                    com.example.orthodoxapp.util.Language.KAFA -> com.example.orthodoxapp.util.KafaStrings
-                    com.example.orthodoxapp.util.Language.AGEW -> com.example.orthodoxapp.util.AgewStrings
-                    com.example.orthodoxapp.util.Language.BERTA -> com.example.orthodoxapp.util.BertaStrings
-                    com.example.orthodoxapp.util.Language.ANYUAK -> com.example.orthodoxapp.util.AnyuakStrings
-                    else -> com.example.orthodoxapp.util.EnglishStrings
+                    com.example.orthodoxapp.util.Language.ENGLISH -> com.example.orthodoxapp.util.EnglishStrings
                 }
 
                 ORTHODOXAPPTheme(darkTheme = isDarkMode) {
@@ -120,33 +106,43 @@ class MainActivity : ComponentActivity() {
                         )
                         when (role) {
                             UserRole.SYNOD_ADMIN -> {
-                                baseItems.add(Triple(Screen.OrgManagement, "Dioceses", Icons.Default.LocationCity))
-                                baseItems.add(Triple(Screen.Approvals, "Approvals", Icons.AutoMirrored.Filled.FactCheck))
-                                baseItems.add(Triple(Screen.Reports, "Reports", Icons.Default.Assessment))
-                                baseItems.add(Triple(Screen.Profile, "Profile", Icons.Default.Person))
+                                baseItems.add(Triple(Screen.OrgManagement, strings.dioceses, Icons.Default.LocationCity))
+                                baseItems.add(Triple(Screen.Approvals, strings.approvals, Icons.AutoMirrored.Filled.FactCheck))
+                                baseItems.add(Triple(Screen.Reports, strings.reports, Icons.Default.Assessment))
+                                baseItems.add(Triple(Screen.Profile, strings.profile, Icons.Default.Person))
                             }
                             UserRole.DIOCESE_ADMIN -> {
-                                baseItems.add(Triple(Screen.OrgManagement, "Churches", Icons.Default.AccountBalance))
-                                baseItems.add(Triple(Screen.Approvals, "Approvals", Icons.AutoMirrored.Filled.FactCheck))
-                                baseItems.add(Triple(Screen.Reports, "Reports", Icons.Default.Assessment))
-                                baseItems.add(Triple(Screen.Profile, "Profile", Icons.Default.Person))
+                                baseItems.add(Triple(Screen.OrgManagement, strings.churches, Icons.Default.AccountBalance))
+                                baseItems.add(Triple(Screen.Approvals, strings.approvals, Icons.AutoMirrored.Filled.FactCheck))
+                                baseItems.add(Triple(Screen.Reports, strings.reports, Icons.Default.Assessment))
+                                baseItems.add(Triple(Screen.Profile, strings.profile, Icons.Default.Person))
+                            }
+                            UserRole.INTERMEDIATE_UNIT_ADMIN -> {
+                                baseItems.add(Triple(Screen.Hierarchy, "Hierarchy", Icons.Default.AccountTree))
+                                baseItems.add(Triple(Screen.Approvals, strings.approvals, Icons.AutoMirrored.Filled.FactCheck))
+                                baseItems.add(Triple(Screen.Reports, strings.reports, Icons.Default.Assessment))
+                                baseItems.add(Triple(Screen.Profile, strings.profile, Icons.Default.Person))
+                            }
+                            UserRole.FINANCIAL_CONTROLLER -> {
+                                baseItems.add(Triple(Screen.Approvals, strings.approvals, Icons.AutoMirrored.Filled.FactCheck))
+                                baseItems.add(Triple(Screen.Reports, strings.reports, Icons.Default.Assessment))
+                                baseItems.add(Triple(Screen.Profile, strings.profile, Icons.Default.Person))
                             }
                             UserRole.CHURCH_ADMIN -> {
                                 baseItems.add(Triple(Screen.Income, strings.income, Icons.Default.AccountBalanceWallet))
                                 baseItems.add(Triple(Screen.Expense, strings.expenses, Icons.Default.Payments))
                                 baseItems.add(Triple(Screen.Chure, strings.chure, Icons.Default.Groups))
-                                baseItems.add(Triple(Screen.NationalMap, strings.map, Icons.Default.Map))
+                                baseItems.add(Triple(Screen.Profile, strings.profile, Icons.Default.Person))
                             }
                             UserRole.MEMBER -> {
                                 baseItems.add(Triple(Screen.Chure, strings.chure, Icons.Default.Groups))
-                                baseItems.add(Triple(Screen.NationalMap, strings.map, Icons.Default.Map))
-                                baseItems.add(Triple(Screen.Profile, "Profile", Icons.Default.Person))
+                                baseItems.add(Triple(Screen.Profile, strings.profile, Icons.Default.Person))
                             }
                             else -> {
                                 baseItems.add(Triple(Screen.Income, strings.income, Icons.Default.AccountBalanceWallet))
                                 baseItems.add(Triple(Screen.Expense, strings.expenses, Icons.Default.Payments))
                                 baseItems.add(Triple(Screen.Chure, strings.chure, Icons.Default.Groups))
-                                baseItems.add(Triple(Screen.Profile, "Profile", Icons.Default.Person))
+                                baseItems.add(Triple(Screen.Profile, strings.profile, Icons.Default.Person))
                             }
                         }
                         baseItems

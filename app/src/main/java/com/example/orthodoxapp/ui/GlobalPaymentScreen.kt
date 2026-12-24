@@ -1,4 +1,4 @@
-package com.example.orthodoxapp.ui
+﻿package com.example.orthodoxapp.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -47,12 +47,12 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GlobalPaymentScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
-    val donationTypes = listOf("Tithe (áŠ áˆµáˆ«á‰µ)", "Building Fund (áˆ…áŠ•áŒ»)", "Monthly Payment (á‹ˆáˆ­áˆƒá‹Š)", "Vow (áˆµáˆˆá‰µ)", "St. George (á‰…á‹±áˆµ áŒŠá‹®áˆ­áŒŠáˆµ)", "St. Mary (áˆ›áˆ­á‹«áˆ)", "Offering (á‰áˆ­á‰£áŠ•)", "Other (áˆŒáˆ‹)")
+    val donationTypes = listOf("Tithe", "Building Fund", "Monthly Offering", "Vow", "Donation", "Charity", "Other")
     var selectedDonationType by remember { mutableStateOf(donationTypes.first()) }
     
     val currencies = remember {
         listOf(
-            com.example.orthodoxapp.data.model.Currency("ETB", "🇪🇹", 1.0)
+            com.example.orthodoxapp.data.model.Currency("ETB", "ðŸ‡ªðŸ‡¹", 1.0)
         )
     }
     var selectedCurrency by remember(currencies) { mutableStateOf<com.example.orthodoxapp.data.model.Currency>(currencies.first()) }
@@ -337,7 +337,7 @@ fun GlobalPaymentScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                         if (selectedCurrency.code != "ETB" && enteredAmount > 0) {
                             val convertedAmount = enteredAmount * selectedCurrency.rateToEtb
                             Text(
-                                text = "â‰ˆ ETB ${String.format("%,.2f", convertedAmount)}",
+                                text = "Ã¢â€°Ë† ETB ${String.format("%,.2f", convertedAmount)}",
                                 fontSize = 12.sp,
                                 color = SuccessGreen,
                                 fontWeight = FontWeight.Bold,

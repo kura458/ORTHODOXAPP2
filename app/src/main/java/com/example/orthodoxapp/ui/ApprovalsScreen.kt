@@ -138,7 +138,46 @@ fun ApprovalsScreen(viewModel: FinancialViewModel, onBack: () -> Unit, @Suppress
             )
         }
     ) { padding ->
+        var correctionTarget by remember { mutableStateOf<String?>(null) }
+        var correctionNote by remember { mutableStateOf("") }
+        val snackbarHostState = remember { SnackbarHostState() }
+
+        if (correctionTarget != null) {
+            AlertDialog(
+                onDismissRequest = { correctionTarget = null; correctionNote = "" },
+                title = { Text("Suggest Correction") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Send a read-only audit correction note for \"${correctionTarget}\" to approvers:", fontSize = 13.sp, color = TextSecondary)
+                        OutlinedTextField(
+                            value = correctionNote,
+                            onValueChange = { correctionNote = it },
+                            label = { Text("Correction Suggestion") },
+                            minLines = 2,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            viewModel.pushAnnouncement("Audit Correction: $correctionTarget", correctionNote.trim())
+                            correctionTarget = null
+                            correctionNote = ""
+                        },
+                        enabled = correctionNote.isNotBlank()
+                    ) {
+                        Text("Send Suggestion")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { correctionTarget = null; correctionNote = "" }) { Text("Cancel") }
+                }
+            )
+        }
+
         Column(modifier = Modifier.fillMaxSize().padding(padding).background(BackgroundLight)) {
+            SnackbarHost(hostState = snackbarHostState)
             TabRow(
                 selectedTabIndex = selectedTab,
                 containerColor = OrthodoxBlue,
@@ -168,7 +207,8 @@ fun ApprovalsScreen(viewModel: FinancialViewModel, onBack: () -> Unit, @Suppress
                     canApprove = canApprove,
                     canReject = canReject,
                     onApprove = { inc -> pendingDialog = PendingApprovalAction(inc.id, inc.source, isIncome = true, isApprove = true) },
-                    onReject = { inc -> pendingDialog = PendingApprovalAction(inc.id, inc.source, isIncome = true, isApprove = false) }
+                    onReject = { inc -> pendingDialog = PendingApprovalAction(inc.id, inc.source, isIncome = true, isApprove = false) },
+                    onSuggestCorrection = { inc -> correctionTarget = inc.source }
                 )
             } else {
                 PendingExpenseList(
@@ -176,7 +216,8 @@ fun ApprovalsScreen(viewModel: FinancialViewModel, onBack: () -> Unit, @Suppress
                     canApprove = canApprove,
                     canReject = canReject,
                     onApprove = { exp -> pendingDialog = PendingApprovalAction(exp.id, exp.recipient ?: exp.category, isIncome = false, isApprove = true) },
-                    onReject = { exp -> pendingDialog = PendingApprovalAction(exp.id, exp.recipient ?: exp.category, isIncome = false, isApprove = false) }
+                    onReject = { exp -> pendingDialog = PendingApprovalAction(exp.id, exp.recipient ?: exp.category, isIncome = false, isApprove = false) },
+                    onSuggestCorrection = { exp -> correctionTarget = exp.recipient ?: exp.category }
                 )
             }
         }
@@ -189,7 +230,8 @@ fun PendingIncomeList(
     canApprove: Boolean,
     canReject: Boolean,
     onApprove: (Income) -> Unit,
-    onReject: (Income) -> Unit
+    onReject: (Income) -> Unit,
+    onSuggestCorrection: (Income) -> Unit = {}
 ) {
     if (items.isEmpty()) {
         EmptyState("No submitted income records waiting for approval.")
@@ -206,6 +248,7 @@ fun PendingIncomeList(
                     canReject = canReject,
                     onApprove = { onApprove(income) },
                     onReject = { onReject(income) },
+                    onSuggestCorrection = { onSuggestCorrection(income) },
                     color = SuccessGreen
                 )
             }
@@ -219,7 +262,8 @@ fun PendingExpenseList(
     canApprove: Boolean,
     canReject: Boolean,
     onApprove: (Expense) -> Unit,
-    onReject: (Expense) -> Unit
+    onReject: (Expense) -> Unit,
+    onSuggestCorrection: (Expense) -> Unit = {}
 ) {
     if (items.isEmpty()) {
         EmptyState("No submitted expense requests waiting for approval.")
@@ -236,6 +280,7 @@ fun PendingExpenseList(
                     canReject = canReject,
                     onApprove = { onApprove(expense) },
                     onReject = { onReject(expense) },
+                    onSuggestCorrection = { onSuggestCorrection(expense) },
                     color = ErrorRed
                 )
             }
@@ -254,6 +299,7 @@ fun ApprovalCard(
     canReject: Boolean,
     onApprove: () -> Unit,
     onReject: () -> Unit,
+    onSuggestCorrection: () -> Unit = {},
     color: Color
 ) {
     Card(
@@ -305,11 +351,23 @@ fun ApprovalCard(
                     }
                 }
             } else {
-                Text(
-                    text = "Read-only view (approval/rejection permission not granted)",
-                    fontSize = 12.sp,
-                    color = TextSecondary
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Read-only audit view",
+                        fontSize = 12.sp,
+                        color = TextSecondary
+                    )
+                    OutlinedButton(
+                        onClick = onSuggestCorrection,
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text("Suggest Correction", fontSize = 12.sp)
+                    }
+                }
             }
         }
     }

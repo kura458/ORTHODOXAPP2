@@ -106,6 +106,8 @@ public static class AppPermissions
         {
             ViewFinancialRecords,
             ViewFinancialReports,
+            ApproveTransactions,
+            RejectTransactions,
             ViewAuditLogs
         },
         AppRoles.Member => new HashSet<string>(StringComparer.Ordinal),

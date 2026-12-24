@@ -8,24 +8,10 @@ This graduation MVP improves the existing **ORTHODOXAPP2** Android application a
 
 ---
 
-## 📁 Project Documentation (`docs/`)
+## 📁 Project Documents (`docs/`)
 
-- 📑 **Project Management**: [`docs/project-management/`](docs/project-management/)
-  - [`15_DAY_ACCELERATED_PLAN.md`](docs/project-management/15_DAY_ACCELERATED_PLAN.md)
-  - [`GROUP_AGILE_WORKFLOW.md`](docs/project-management/GROUP_AGILE_WORKFLOW.md)
-  - [`PROJECT_PROPOSAL.md`](docs/project-management/PROJECT_PROPOSAL.md)
-- 🏗️ **Architecture**: [`docs/architecture/`](docs/architecture/)
-  - [`SYSTEM_ARCHITECTURE.md`](docs/architecture/SYSTEM_ARCHITECTURE.md)
-- ⚙️ **Setup & Installation**: [`docs/setup/`](docs/setup/)
-  - [`SETUP_AND_RUN_GUIDE.md`](docs/setup/SETUP_AND_RUN_GUIDE.md)
-- 🔐 **Technical & Security**: [`docs/technical/`](docs/technical/)
-  - [`SECURITY_AND_RBAC_POLICY.md`](docs/technical/SECURITY_AND_RBAC_POLICY.md)
-  - [`API_CONTRACT.md`](docs/technical/API_CONTRACT.md)
-  - [`PRODUCTION_READINESS_AND_RUNBOOK.md`](docs/technical/PRODUCTION_READINESS_AND_RUNBOOK.md)
-- ✨ **Features & Modules**: [`docs/features/`](docs/features/)
-  - [`MODULES_OVERVIEW.md`](docs/features/MODULES_OVERVIEW.md)
-- ✅ **Quality & Testing**: [`docs/quality/`](docs/quality/)
-  - [`TESTING_AND_ACCEPTANCE_PLAN.md`](docs/quality/TESTING_AND_ACCEPTANCE_PLAN.md)
+- 📊 **Presentation**: [`docs/Presentation.pptx`](docs/Presentation.pptx)
+- 📄 **Project Report**: [`docs/Project_Report.docx`](docs/Project_Report.docx)
 - 📸 **Media & Screenshots**: [`image/`](image/)
 
 ---

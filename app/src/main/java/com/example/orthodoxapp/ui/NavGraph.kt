@@ -209,7 +209,19 @@ fun NavGraph(
         }
         composable(Screen.Settings.route) { SettingsScreen(viewModel, onBack = { navController.popBackStack() }, onNavigate = { navController.navigate(it) }) }
         composable(Screen.Language.route) { LanguageScreen(viewModel, onBack = { navController.popBackStack() }) }
-        composable(Screen.Profile.route) { ProfileScreen(viewModel, onBack = { navController.popBackStack() }) }
+        composable(Screen.Profile.route) {
+            ProfileScreen(
+                viewModel = viewModel,
+                onBack = { navController.popBackStack() },
+                onNavigate = { route -> navController.navigate(route) },
+                onLogout = {
+                    viewModel.logout()
+                    navController.navigate(Screen.Login.route) {
+                        popUpTo(0) { inclusive = true }
+                    }
+                }
+            )
+        }
         composable(Screen.Hierarchy.route) { 
             ProtectedRoute(navController, viewModel, allowedRolesForHierarchyRoute()) {
                 HierarchyTreeViewScreen(viewModel, onBack = { navController.popBackStack() }, onNavigate = { navController.navigate(it) })

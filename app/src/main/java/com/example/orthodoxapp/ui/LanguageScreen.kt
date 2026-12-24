@@ -18,36 +18,24 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.orthodoxapp.util.Language
+import com.example.orthodoxapp.util.LocalAppStrings
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LanguageScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
     val currentLang by viewModel.currentLanguage.collectAsState()
-    
-    val languages = listOf(
-        LanguageItem(com.example.orthodoxapp.util.Language.AMHARIC, "አማርኛ", "ET"),
-        LanguageItem(com.example.orthodoxapp.util.Language.ENGLISH, "English", "US"),
-        LanguageItem(com.example.orthodoxapp.util.Language.OROMOO, "Afaan Oromoo", "ET"),
-        LanguageItem(com.example.orthodoxapp.util.Language.TIGRINYA, "ትግርኛ", "ET"),
-        LanguageItem(com.example.orthodoxapp.util.Language.SOMALI, "Soomaali", "SO"),
-        LanguageItem(com.example.orthodoxapp.util.Language.AFAR, "Qafaraf", "ET"),
-        LanguageItem(com.example.orthodoxapp.util.Language.SIDAMO, "Sidaamu Afoo", "ET"),
-        LanguageItem(com.example.orthodoxapp.util.Language.WOLAYTTA, "Wolayttattuwa", "ET"),
-        LanguageItem(com.example.orthodoxapp.util.Language.GURAGE, "ጉራጌ", "ET"),
-        LanguageItem(com.example.orthodoxapp.util.Language.HADIYISA, "Hadiyisa", "ET"),
-        LanguageItem(com.example.orthodoxapp.util.Language.GAMO, "Gamo-Kello", "ET"),
-        LanguageItem(com.example.orthodoxapp.util.Language.KAFA, "Kafficho", "ET"),
-        LanguageItem(com.example.orthodoxapp.util.Language.AGEW, "Agewigna", "ET"),
-        LanguageItem(com.example.orthodoxapp.util.Language.BERTA, "Berta", "ET"),
-        LanguageItem(com.example.orthodoxapp.util.Language.ANYUAK, "Anyuak", "ET"),
-        LanguageItem(com.example.orthodoxapp.util.Language.GEEZ, "ግዕዝ (Liturgical)", "ET")
-    )
+    val strings = LocalAppStrings.current
 
+    val languages = listOf(
+        LanguageItem(Language.AMHARIC, "አማርኛ", "Amharic"),
+        LanguageItem(Language.ENGLISH, "English", "English")
+    )
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Language Settings", fontWeight = FontWeight.Bold, color = Color.White) },
+                title = { Text(strings.languageSettings, fontWeight = FontWeight.Bold, color = Color.White) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = Color.White)
@@ -65,23 +53,21 @@ fun LanguageScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
         ) {
             item {
                 Text(
-                    "Choose System Language",
+                    strings.chooseLanguage,
                     modifier = Modifier.padding(16.dp),
                     fontWeight = FontWeight.Bold,
                     color = Color.Gray,
                     fontSize = 14.sp
                 )
             }
-            
+
             items(languages) { item ->
-                val isSelected = (item.language != null && currentLang == item.language)
+                val isSelected = currentLang == item.language
                 LanguageRow(
                     label = item.label,
-                    secondary = item.language?.name ?: "Coming Soon",
+                    secondary = item.secondary,
                     isSelected = isSelected,
-                    onClick = { 
-                        item.language?.let { viewModel.setLanguage(it) }
-                    }
+                    onClick = { viewModel.setLanguage(item.language) }
                 )
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), thickness = 0.5.dp, color = Color.LightGray)
             }
@@ -89,7 +75,7 @@ fun LanguageScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
     }
 }
 
-data class LanguageItem(val language: com.example.orthodoxapp.util.Language?, val label: String, val countryCode: String)
+data class LanguageItem(val language: Language, val label: String, val secondary: String)
 
 @Composable
 fun LanguageRow(label: String, secondary: String, isSelected: Boolean, onClick: () -> Unit) {
@@ -117,7 +103,7 @@ fun LanguageRow(label: String, secondary: String, isSelected: Boolean, onClick: 
                 Text(secondary, fontSize = 12.sp, color = Color.Gray)
             }
         }
-        
+
         if (isSelected) {
             Icon(Icons.Default.Check, contentDescription = null, tint = Color(0xFF3F3D89))
         }

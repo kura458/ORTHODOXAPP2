@@ -87,8 +87,7 @@ object SecurityManager {
                 UserRole.CHURCH_ADMIN -> action in listOf(Action.READ, Action.APPROVE, Action.EXPORT)
                 UserRole.TREASURER -> action in listOf(Action.CREATE, Action.READ, Action.UPDATE, Action.EXPORT)
                 UserRole.FINANCIAL_CONTROLLER -> when (action) {
-                    Action.READ, Action.EXPORT -> true
-                    Action.APPROVE -> hasPermission(com.example.orthodoxapp.utils.AppPermissions.APPROVE_TRANSACTIONS)
+                    Action.READ, Action.EXPORT, Action.APPROVE -> true
                     Action.AUDIT -> hasPermission(com.example.orthodoxapp.utils.AppPermissions.AUDIT_FINANCES)
                     else -> false
                 }

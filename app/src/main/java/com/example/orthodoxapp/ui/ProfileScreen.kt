@@ -1,16 +1,16 @@
 package com.example.orthodoxapp.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Email
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Phone
-import androidx.compose.material.icons.filled.Badge
-import androidx.compose.material.icons.filled.Church
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -20,36 +20,68 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.orthodoxapp.ui.theme.*
 import com.example.orthodoxapp.data.model.UserRole
+import com.example.orthodoxapp.ui.theme.*
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ProfileScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
+fun ProfileScreen(
+    viewModel: FinancialViewModel,
+    onBack: () -> Unit,
+    onNavigate: (String) -> Unit = {},
+    onLogout: () -> Unit = { viewModel.logout(); onBack() }
+) {
     val currentUser by viewModel.currentUser.collectAsState()
     val role by viewModel.currentRole.collectAsState()
+    val churches by viewModel.churches.collectAsState(initial = emptyList())
+    val dioceses by viewModel.dioceses.collectAsState(initial = emptyList())
     val actionState by viewModel.actionState.collectAsState()
-    val scaffoldState = remember { SnackbarHostState() }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val strings = com.example.orthodoxapp.util.LocalAppStrings.current
 
     var showEditDialog by remember { mutableStateOf(false) }
-    var editName by remember { mutableStateOf(currentUser?.name ?: "") }
-    var editEmail by remember { mutableStateOf(currentUser?.email ?: "") }
-    
-    val roleName = when(role) {
+    var editName by remember(currentUser) { mutableStateOf(currentUser?.name ?: "") }
+    var editPhone by remember(currentUser) { mutableStateOf(currentUser?.phone ?: "") }
+
+    LaunchedEffect(actionState) {
+        when (actionState) {
+            is ActionState.Success -> {
+                snackbarHostState.showSnackbar("Profile updated.")
+                viewModel.resetActionState()
+            }
+            is ActionState.Error -> {
+                snackbarHostState.showSnackbar((actionState as ActionState.Error).message)
+                viewModel.resetActionState()
+            }
+            else -> {}
+        }
+    }
+
+    val roleName = when (role) {
         UserRole.SYNOD_ADMIN -> "Holy Synod Admin"
         UserRole.DIOCESE_ADMIN -> "Diocese Admin"
+        UserRole.INTERMEDIATE_UNIT_ADMIN -> "Intermediate Unit Admin"
         UserRole.CHURCH_ADMIN -> "Parish Admin"
+        UserRole.TREASURER -> "Treasurer"
+        UserRole.FINANCIAL_CONTROLLER -> "Financial Controller"
         UserRole.MEMBER -> "Church Member"
-        else -> "Guest"
+    }
+
+    val assignedLocation = when {
+        role == UserRole.SYNOD_ADMIN -> "Holy Synod National Council"
+        currentUser?.churchId != null -> churches.find { it.id == currentUser?.churchId }?.name ?: "Assigned Parish"
+        currentUser?.dioceseId != null -> dioceses.find { it.id == currentUser?.dioceseId }?.name ?: "Assigned Diocese"
+        else -> "Not Assigned"
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
-                title = { 
+                title = {
                     Column {
-                        Text("Personal Identity", style = MaterialTheme.typography.labelSmall, color = OrthodoxGold)
-                        Text("Profile Settings", fontWeight = FontWeight.Bold, color = PureLinen)
+                        Text(strings.personalIdentity, style = MaterialTheme.typography.labelSmall, color = OrthodoxGold)
+                        Text(strings.profileSettings, fontWeight = FontWeight.Bold, color = PureLinen)
                     }
                 },
                 navigationIcon = {
@@ -65,61 +97,113 @@ fun ProfileScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .background(BackgroundLight),
+                .background(BackgroundLight)
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = 32.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(modifier = Modifier.height(32.dp))
-            
-    
+            Spacer(modifier = Modifier.height(24.dp))
+
             Surface(
-                modifier = Modifier.size(110.dp),
+                modifier = Modifier.size(96.dp),
                 shape = CircleShape,
                 color = OrthodoxBlue.copy(alpha = 0.1f),
                 border = androidx.compose.foundation.BorderStroke(2.dp, OrthodoxGold)
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(Icons.Default.Person, contentDescription = null, tint = OrthodoxBlue, modifier = Modifier.size(56.dp))
+                    Icon(Icons.Default.Person, contentDescription = null, tint = OrthodoxBlue, modifier = Modifier.size(48.dp))
                 }
             }
-            
-            Spacer(modifier = Modifier.height(20.dp))
-            
-            Text(currentUser?.name ?: "Unknown User", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = TextPrimary)
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Text(currentUser?.name ?: "Unknown User", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = TextPrimary)
             Text(roleName, fontSize = 14.sp, color = OrthodoxGold, fontWeight = FontWeight.Bold)
-            
-            Spacer(modifier = Modifier.height(32.dp))
-            
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            // Account Details Card
             Card(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(20.dp),
                 colors = CardDefaults.cardColors(containerColor = SurfaceWhite),
                 elevation = CardDefaults.cardElevation(2.dp)
             ) {
-                Column(modifier = Modifier.padding(24.dp)) {
-                    ProfileInfoRow(Icons.Default.Email, "Email Address", currentUser?.email ?: "Not set")
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 16.dp), thickness = 0.5.dp, color = Color.LightGray.copy(alpha = 0.3f))
-                    ProfileInfoRow(Icons.Default.Badge, "Ecclesiastical Role", roleName)
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 16.dp), thickness = 0.5.dp, color = Color.LightGray.copy(alpha = 0.3f))
-                    
-                    val churchName = if (role == UserRole.SYNOD_ADMIN) "Holy Synod National Council" else "St. Mary Parish"
-                    ProfileInfoRow(Icons.Default.Church, "Assigned Parish", churchName)
+                Column(modifier = Modifier.padding(20.dp)) {
+                    ProfileInfoRow(Icons.Default.Email, strings.emailLabel, currentUser?.email ?: "Not set")
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), thickness = 0.5.dp, color = Color.LightGray.copy(alpha = 0.3f))
+                    ProfileInfoRow(Icons.Default.Phone, strings.phoneLabel, currentUser?.phone?.takeIf { it.isNotBlank() } ?: "Not set")
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), thickness = 0.5.dp, color = Color.LightGray.copy(alpha = 0.3f))
+                    ProfileInfoRow(Icons.Default.Badge, strings.roleLabel, roleName)
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), thickness = 0.5.dp, color = Color.LightGray.copy(alpha = 0.3f))
+                    ProfileInfoRow(Icons.Default.Church, strings.scopeLabel, assignedLocation)
                 }
             }
-            
-            Spacer(modifier = Modifier.height(32.dp))
-            
+
+            Spacer(modifier = Modifier.height(16.dp))
+
             Button(
-                onClick = { showEditDialog = true },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).height(56.dp),
+                onClick = {
+                    editName = currentUser?.name ?: ""
+                    editPhone = currentUser?.phone ?: ""
+                    showEditDialog = true
+                },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).height(52.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = OrthodoxBlue),
                 shape = RoundedCornerShape(16.dp),
                 enabled = actionState !is ActionState.Loading
             ) {
                 if (actionState is ActionState.Loading) {
-                    CircularProgressIndicator(color = Color.White, modifier = Modifier.size(24.dp))
+                    CircularProgressIndicator(color = Color.White, modifier = Modifier.size(22.dp))
                 } else {
-                    Text("Edit Profile Information", fontWeight = FontWeight.Bold, color = PureLinen)
+                    Text(strings.editProfile, fontWeight = FontWeight.Bold, color = PureLinen)
                 }
+            }
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            // Profile & App Settings Card
+            Card(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = SurfaceWhite),
+                elevation = CardDefaults.cardElevation(2.dp)
+            ) {
+                Column(modifier = Modifier.padding(vertical = 8.dp)) {
+                    ProfileSettingRow(
+                        icon = Icons.Default.Language,
+                        title = strings.languageLabel,
+                        subtitle = "English / አማርኛ",
+                        onClick = { onNavigate(Screen.Language.route) }
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp), thickness = 0.5.dp, color = Color.LightGray.copy(alpha = 0.3f))
+                    ProfileSettingRow(
+                        icon = Icons.Default.Notifications,
+                        title = strings.notifications,
+                        subtitle = "Alerts and approval updates",
+                        onClick = { onNavigate(Screen.Notifications.createRoute()) }
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp), thickness = 0.5.dp, color = Color.LightGray.copy(alpha = 0.3f))
+                    ProfileSettingRow(
+                        icon = Icons.Default.Settings,
+                        title = strings.systemSettings,
+                        subtitle = "Local server URL and connection preferences",
+                        onClick = { onNavigate(Screen.Settings.route) }
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            OutlinedButton(
+                onClick = onLogout,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).height(52.dp),
+                shape = RoundedCornerShape(16.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, ErrorRed.copy(alpha = 0.5f))
+            ) {
+                Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, tint = ErrorRed, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(strings.signOut, color = ErrorRed, fontWeight = FontWeight.Bold)
             }
 
             if (showEditDialog) {
@@ -127,30 +211,35 @@ fun ProfileScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                     onDismissRequest = { showEditDialog = false },
                     title = { Text("Edit Profile") },
                     text = {
-                        Column {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             OutlinedTextField(
                                 value = editName,
                                 onValueChange = { editName = it },
-                                label = { Text("Name") },
+                                label = { Text("Full Name") },
                                 modifier = Modifier.fillMaxWidth()
                             )
-                            Spacer(modifier = Modifier.height(8.dp))
                             OutlinedTextField(
-                                value = editEmail,
-                                onValueChange = { editEmail = it },
-                                label = { Text("Email") },
+                                value = editPhone,
+                                onValueChange = { editPhone = it },
+                                label = { Text("Phone Number") },
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
                     },
                     confirmButton = {
-                        TextButton(onClick = {
-                            val updatedUser = currentUser?.copy(name = editName, email = editEmail)
-                            if (updatedUser != null) {
-                                viewModel.updateUser(updatedUser)
-                            }
-                            showEditDialog = false
-                        }) {
+                        TextButton(
+                            onClick = {
+                                val updatedUser = currentUser?.copy(
+                                    name = editName.trim(),
+                                    phone = editPhone.trim().takeIf { it.isNotEmpty() }
+                                )
+                                if (updatedUser != null) {
+                                    viewModel.updateUser(updatedUser)
+                                }
+                                showEditDialog = false
+                            },
+                            enabled = editName.isNotBlank()
+                        ) {
                             Text("Save")
                         }
                     },
@@ -160,20 +249,6 @@ fun ProfileScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                         }
                     }
                 )
-            }
-
-            if (actionState is ActionState.Error) {
-                LaunchedEffect(scaffoldState) {
-                    scaffoldState.showSnackbar((actionState as ActionState.Error).message)
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-            
-            TextButton(
-                onClick = { viewModel.logout(); onBack() }
-            ) {
-                Text("Sign Out of Account", color = ErrorRed, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -188,7 +263,33 @@ fun ProfileInfoRow(icon: ImageVector, label: String, value: String) {
         Spacer(modifier = Modifier.width(16.dp))
         Column {
             Text(label, fontSize = 11.sp, color = TextSecondary, fontWeight = FontWeight.Bold)
-            Text(value, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+            Text(value, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
         }
+    }
+}
+
+@Composable
+private fun ProfileSettingRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Surface(shape = RoundedCornerShape(10.dp), color = OrthodoxBlue.copy(alpha = 0.08f)) {
+            Icon(icon, contentDescription = null, tint = OrthodoxBlue, modifier = Modifier.padding(8.dp).size(20.dp))
+        }
+        Spacer(modifier = Modifier.width(16.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+            Text(subtitle, fontSize = 12.sp, color = TextSecondary)
+        }
+        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = Color.Gray)
     }
 }

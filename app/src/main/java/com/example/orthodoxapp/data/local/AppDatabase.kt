@@ -235,9 +235,6 @@ abstract class AppDatabase : RoomDatabase() {
                     "orthodox_database"
                 )
                 .addMigrations(MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29)
-                if (com.example.orthodoxapp.BuildConfig.DEBUG) {
-                    builder.fallbackToDestructiveMigration()
-                }
                 val instance = builder.build()
                 INSTANCE = instance
                 instance

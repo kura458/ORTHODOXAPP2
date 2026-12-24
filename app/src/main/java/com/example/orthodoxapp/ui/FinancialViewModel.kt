@@ -510,6 +510,28 @@ class FinancialViewModel(
         }
     }
 
+    private val _adminResetResult = MutableStateFlow<com.example.orthodoxapp.data.network.AdminResetPasswordResponseDto?>(null)
+    val adminResetResult: StateFlow<com.example.orthodoxapp.data.network.AdminResetPasswordResponseDto?> = _adminResetResult
+
+    fun clearAdminResetResult() {
+        _adminResetResult.value = null
+    }
+
+    fun adminResetPassword(userId: Long, newPassword: String?) {
+        viewModelScope.launch {
+            _actionState.value = ActionState.Loading
+            val result = repository.adminResetPasswordOnServer(userId, newPassword)
+            if (result.isSuccess) {
+                _adminResetResult.value = result.getOrThrow()
+                _actionState.value = ActionState.Success
+            } else {
+                _actionState.value = ActionState.Error(
+                    result.exceptionOrNull()?.message ?: "Failed to reset password."
+                )
+            }
+        }
+    }
+
     fun confirmPasswordReset(email: String, newPasswordRaw: String) {
         viewModelScope.launch {
             val resetToken = _serverResetToken
@@ -552,6 +574,7 @@ class FinancialViewModel(
         SecurityManager.authenticate(user, token)
         if (token.isNotBlank()) {
             onAuthenticated()
+            viewModelScope.launch { repository.syncOrganizationsFromServer() }
         }
         val roleString = user.roleId?.let { SecurityManager.getRoleFromId(it)?.name?.lowercase() } ?: "member"
         setRole(roleString)
@@ -618,6 +641,12 @@ class FinancialViewModel(
         currentUser.value = null
         currentRole.value = UserRole.MEMBER
         _loginState.value = LoginState.Idle
+    }
+
+    fun refreshOrganizations() {
+        viewModelScope.launch {
+            repository.syncOrganizationsFromServer()
+        }
     }
 
     fun resetLoginState() {
@@ -772,11 +801,21 @@ class FinancialViewModel(
         }
     }
 
-    fun addDiocese(name: String, location: String? = null, @Suppress("UNUSED_PARAMETER") bishopName: String? = null, adminName: String? = null, adminEmail: String? = null, @Suppress("UNUSED_PARAMETER") adminPassword: String? = null) {
+    fun addDiocese(name: String, location: String? = null, bishopName: String? = null, adminName: String? = null, adminEmail: String? = null, @Suppress("UNUSED_PARAMETER") adminPassword: String? = null) {
         viewModelScope.launch {
             try {
                 _actionState.value = ActionState.Loading
                 val cleanName = name.trim()
+                val effectiveBishop = bishopName?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: adminName?.trim()?.takeIf { it.isNotEmpty() }
+                val dioceseResult = repository.createDioceseOnServer(cleanName, effectiveBishop, location)
+                if (dioceseResult.isFailure) {
+                    _actionState.value = ActionState.Error(
+                        dioceseResult.exceptionOrNull()?.message ?: "Failed to create diocese on server"
+                    )
+                    return@launch
+                }
+                val serverDiocese = dioceseResult.getOrThrow()
                 val actualAdminEmail = if (adminEmail.isNullOrBlank())
                     "admin.${cleanName.replace(" ", ".").replace("'", "").lowercase()}@church.com"
                     else adminEmail.trim().lowercase()
@@ -784,12 +823,11 @@ class FinancialViewModel(
                     com.example.orthodoxapp.data.network.CreateAccountRequest(
                         name = adminName?.takeIf { it.isNotBlank() } ?: "Admin of $cleanName",
                         email = actualAdminEmail,
-                        roleId = com.example.orthodoxapp.utils.Constants.ROLE_DIOCESE_ADMIN
+                        roleId = com.example.orthodoxapp.utils.Constants.ROLE_DIOCESE_ADMIN,
+                        dioceseId = serverDiocese.id
                     )
                 )
                 if (created.isSuccess) {
-                    val resp = created.getOrThrow()
-                    repository.addOrganizationWithAdmin("Diocese", cleanName, location ?: "", null, resp.user.toUserEntity())
                     _actionState.value = ActionState.Success
                 } else {
                     _actionState.value = ActionState.Error(created.exceptionOrNull()?.message ?: "Failed to create diocese admin account")
@@ -805,6 +843,14 @@ class FinancialViewModel(
             _actionState.value = ActionState.Loading
             try {
                 val cleanName = name.trim()
+                val churchResult = repository.createChurchOnServer(cleanName, location, dioceseId)
+                if (churchResult.isFailure) {
+                    _actionState.value = ActionState.Error(
+                        churchResult.exceptionOrNull()?.message ?: "Failed to create church on server"
+                    )
+                    return@launch
+                }
+                val serverChurch = churchResult.getOrThrow()
                 val actualAdminEmail = if (adminEmail.isNullOrBlank())
                     "admin.${cleanName.replace(" ", ".").replace("'", "").lowercase()}@church.com"
                     else adminEmail.trim().lowercase()
@@ -813,18 +859,41 @@ class FinancialViewModel(
                         name = adminName?.takeIf { it.isNotBlank() } ?: "Admin of $cleanName",
                         email = actualAdminEmail,
                         roleId = com.example.orthodoxapp.utils.Constants.ROLE_CHURCH_ADMIN,
-                        dioceseId = dioceseId
+                        dioceseId = dioceseId,
+                        churchId = serverChurch.id
                     )
                 )
                 if (created.isSuccess) {
-                    val resp = created.getOrThrow()
-                    repository.addOrganizationWithAdmin("Church", cleanName, location, dioceseId, resp.user.toUserEntity())
                     _actionState.value = ActionState.Success
                 } else {
                     _actionState.value = ActionState.Error(created.exceptionOrNull()?.message ?: "Failed to create church admin account")
                 }
             } catch (e: Exception) {
                 _actionState.value = ActionState.Error(e.message ?: "Failed to add church")
+            }
+        }
+    }
+
+    fun addIntermediateUnit(name: String, dioceseId: Long, adminName: String? = null, description: String? = null) {
+        viewModelScope.launch {
+            _actionState.value = ActionState.Loading
+            val res = repository.createIntermediateUnitOnServer(name, dioceseId, adminName, description)
+            if (res.isSuccess) {
+                _actionState.value = ActionState.Success
+            } else {
+                _actionState.value = ActionState.Error(res.exceptionOrNull()?.message ?: "Failed to create intermediate unit")
+            }
+        }
+    }
+
+    fun addDepartment(name: String, churchId: Long, managerName: String? = null, description: String? = null) {
+        viewModelScope.launch {
+            _actionState.value = ActionState.Loading
+            val res = repository.createDepartmentOnServer(name, churchId, managerName, description)
+            if (res.isSuccess) {
+                _actionState.value = ActionState.Success
+            } else {
+                _actionState.value = ActionState.Error(res.exceptionOrNull()?.message ?: "Failed to create department")
             }
         }
     }
@@ -872,13 +941,18 @@ class FinancialViewModel(
                     }
                 }
 
-                repository.updateDiocese(
-                    existing.copy(
-                        name = cleanName,
-                        location = cleanLocation,
-                        bishopName = cleanBishop
-                    )
+                val updatedDiocese = existing.copy(
+                    name = cleanName,
+                    location = cleanLocation,
+                    bishopName = cleanBishop
                 )
+                val serverUpdate = repository.updateDioceseOnServer(updatedDiocese)
+                if (serverUpdate.isFailure) {
+                    _actionState.value = ActionState.Error(
+                        serverUpdate.exceptionOrNull()?.message ?: "Failed to update diocese on server"
+                    )
+                    return@launch
+                }
                 _actionState.value = ActionState.Success
             } catch (e: Exception) {
                 _actionState.value = ActionState.Error(e.message ?: "Failed to update diocese")
@@ -900,13 +974,18 @@ class FinancialViewModel(
                     _actionState.value = ActionState.Error("Church not found.")
                     return@launch
                 }
-                repository.updateChurch(
-                    existing.copy(
-                        name = name.trim(),
-                        location = location.trim(),
-                        dioceseId = dioceseId
-                    )
+                val updatedChurch = existing.copy(
+                    name = name.trim(),
+                    location = location.trim(),
+                    dioceseId = dioceseId
                 )
+                val serverUpdate = repository.updateChurchOnServer(updatedChurch)
+                if (serverUpdate.isFailure) {
+                    _actionState.value = ActionState.Error(
+                        serverUpdate.exceptionOrNull()?.message ?: "Failed to update church on server"
+                    )
+                    return@launch
+                }
                 _actionState.value = ActionState.Success
             } catch (e: Exception) {
                 _actionState.value = ActionState.Error(e.message ?: "Failed to update church")

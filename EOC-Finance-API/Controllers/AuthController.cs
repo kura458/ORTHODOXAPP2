@@ -149,4 +149,25 @@ public class AuthController : ControllerBase
 
         return Ok(updated);
     }
+
+    [Authorize(Roles = $"{AppRoles.SynodAdmin},{AppRoles.DioceseAdmin},{AppRoles.IntermediateUnitAdmin},{AppRoles.ChurchAdmin}")]
+    [HttpPost("users/{userId:long}/reset-password")]
+    public async Task<IActionResult> AdminResetPassword(long userId, [FromBody] AdminResetPasswordDto? dto, CancellationToken ct = default)
+    {
+        var scope = _scopeService.GetUserScope(User);
+        if (scope == null) return Unauthorized();
+
+        if (!await _permissionService.HasPermissionAsync(User, AppPermissions.ManageUsers, ct))
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { code = "PERMISSION_DENIED", message = "MANAGE_USERS permission is required." });
+        }
+
+        var result = await _authService.AdminResetPasswordAsync(userId, dto?.NewPassword, scope, ct);
+        if (!result.Succeeded)
+        {
+            return StatusCode(result.StatusCode, new { code = result.ErrorCode, message = result.ErrorMessage });
+        }
+
+        return Ok(result.Response);
+    }
 }

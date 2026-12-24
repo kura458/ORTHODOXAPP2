@@ -31,12 +31,13 @@ fun AddOrganizationScreen(
     var name by remember { mutableStateOf("") }
     var location by remember { mutableStateOf("") }
     var selectedDioceseId by remember { mutableStateOf<Long?>(null) }
+    var selectedChurchId by remember { mutableStateOf<Long?>(null) }
     var orgType by remember { mutableStateOf(initialType ?: "Church") }
     var adminName by remember { mutableStateOf("") }
     var adminEmail by remember { mutableStateOf("") }
     var adminPassword by remember { mutableStateOf("") }
     var confirmAdminPassword by remember { mutableStateOf("") }
-    
+
     val dioceses by viewModel.dioceses.collectAsState()
     val churches by viewModel.churches.collectAsState()
     val users by viewModel.users.collectAsState()
@@ -46,6 +47,7 @@ fun AddOrganizationScreen(
 
     var typeExpanded by remember { mutableStateOf(false) }
     var dioceseExpanded by remember { mutableStateOf(false) }
+    var churchExpanded by remember { mutableStateOf(false) }
     val actionState by viewModel.actionState.collectAsState()
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -149,13 +151,27 @@ fun AddOrganizationScreen(
                                 typeExpanded = false
                             }
                         )
+                        DropdownMenuItem(
+                            text = { Text("Intermediate Unit (Wereda)") },
+                            onClick = {
+                                orgType = "Intermediate Unit"
+                                typeExpanded = false
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Church Department") },
+                            onClick = {
+                                orgType = "Department"
+                                typeExpanded = false
+                            }
+                        )
                     }
                 }
                 Spacer(modifier = Modifier.height(16.dp))
             }
 
-            // Diocese Selector (Only for Church)
-            if (orgType == "Church") {
+            // Diocese Selector (For Church and Intermediate Unit)
+            if (orgType == "Church" || orgType == "Intermediate Unit") {
                 ExposedDropdownMenuBox(
                     expanded = dioceseExpanded,
                     onExpandedChange = { dioceseExpanded = !dioceseExpanded }
@@ -179,6 +195,39 @@ fun AddOrganizationScreen(
                                 onClick = {
                                     selectedDioceseId = diocese.id
                                     dioceseExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+
+            // Church Selector (Only for Department)
+            if (orgType == "Department") {
+                ExposedDropdownMenuBox(
+                    expanded = churchExpanded,
+                    onExpandedChange = { churchExpanded = !churchExpanded }
+                ) {
+                    OutlinedTextField(
+                        value = churches.find { it.id == selectedChurchId }?.name ?: "Select Church",
+                        onValueChange = { _ -> },
+                        readOnly = true,
+                        label = { Text("Parent Church") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = churchExpanded) },
+                        modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    ExposedDropdownMenu(
+                        expanded = churchExpanded,
+                        onDismissRequest = { churchExpanded = false }
+                    ) {
+                        churches.forEach { church ->
+                            DropdownMenuItem(
+                                text = { Text(church.name) },
+                                onClick = {
+                                    selectedChurchId = church.id
+                                    churchExpanded = false
                                 }
                             )
                         }
@@ -280,6 +329,22 @@ fun AddOrganizationScreen(
                                     scope.launch { snackbarHostState.showSnackbar("Diocese assignment is required.") }
                                 }
                             }
+                            "Intermediate Unit" -> {
+                                val targetDioceseId = selectedDioceseId ?: currentUser?.dioceseId
+                                if (targetDioceseId != null) {
+                                    viewModel.addIntermediateUnit(name, targetDioceseId, adminName, location)
+                                } else {
+                                    scope.launch { snackbarHostState.showSnackbar("Diocese assignment is required.") }
+                                }
+                            }
+                            "Department" -> {
+                                val targetChurchId = selectedChurchId ?: currentUser?.churchId
+                                if (targetChurchId != null) {
+                                    viewModel.addDepartment(name, targetChurchId, adminName, location)
+                                } else {
+                                    scope.launch { snackbarHostState.showSnackbar("Church assignment is required.") }
+                                }
+                            }
                         }
                     } else {
                         when (orgType) {
@@ -298,8 +363,10 @@ fun AddOrganizationScreen(
                 modifier = Modifier.fillMaxWidth().height(56.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue),
                 shape = RoundedCornerShape(12.dp),
-                enabled = name.isNotEmpty() && (orgType == "Diocese" || selectedDioceseId != null) &&
-                          (orgId != null || (adminPassword.isNotEmpty() && adminPassword == confirmAdminPassword)) &&
+                enabled = name.isNotEmpty() &&
+                          (orgType == "Diocese" || orgType == "Department" || selectedDioceseId != null || currentUser?.dioceseId != null) &&
+                          (orgType != "Department" || selectedChurchId != null || currentUser?.churchId != null) &&
+                          (orgId != null || orgType == "Intermediate Unit" || orgType == "Department" || (adminPassword.isNotEmpty() && adminPassword == confirmAdminPassword)) &&
                           actionState !is ActionState.Loading
             ) {
                 if (actionState is ActionState.Loading) {

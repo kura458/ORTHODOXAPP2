@@ -33,6 +33,10 @@ fun OrganizationManagementScreen(
     val churches by viewModel.churches.collectAsState(initial = emptyList())
     val dioceses by viewModel.dioceses.collectAsState(initial = emptyList())
     val role by viewModel.currentRole.collectAsState()
+
+    LaunchedEffect(Unit) {
+        viewModel.refreshOrganizations()
+    }
     
     val tabs = remember(role) {
         if (role == UserRole.SYNOD_ADMIN) listOf("Dioceses", "Churches") else listOf("Churches")
@@ -83,23 +87,19 @@ fun OrganizationManagementScreen(
         },
         floatingActionButton = {
             val currentTabTitle = tabs.getOrElse(selectedTab) { "" }
-            val isSynodAdminViewingChurches = role == UserRole.SYNOD_ADMIN && currentTabTitle == "Churches"
-            
-            if (!isSynodAdminViewingChurches) {
-                FloatingActionButton(
-                    onClick = { 
-                        val currentType = when(currentTabTitle) {
-                            "Dioceses" -> "Diocese"
-                            "Churches" -> "Church"
-                            else -> null
-                        }
-                        onAddClick(currentType) 
-                    },
-                    containerColor = Color(0xFF3F3D89),
-                    contentColor = Color.White
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = "Add")
-                }
+            FloatingActionButton(
+                onClick = {
+                    val currentType = when (currentTabTitle) {
+                        "Dioceses" -> "Diocese"
+                        "Churches" -> "Church"
+                        else -> null
+                    }
+                    onAddClick(currentType)
+                },
+                containerColor = Color(0xFF3F3D89),
+                contentColor = Color.White
+            ) {
+                Icon(Icons.Default.Add, contentDescription = "Add")
             }
         }
     ) { padding ->
@@ -137,7 +137,9 @@ fun OrganizationManagementScreen(
                     }
                     "Churches" -> {
                         items(churches) { church ->
-                            val parentDiocese = dioceses.find { it.id == church.dioceseId }?.name ?: "Unknown"
+                            val parentDiocese = dioceses.find { it.id == church.dioceseId }?.name
+                                ?: church.location
+                                ?: "Assigned Diocese"
                             OrgItemCard(
                                 title = church.name, 
                                 subtitle = "Diocese: $parentDiocese", 

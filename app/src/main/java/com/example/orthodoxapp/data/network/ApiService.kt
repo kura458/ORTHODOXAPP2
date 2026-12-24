@@ -32,6 +32,12 @@ interface ApiService {
     @PUT("v1/auth/profile")
     suspend fun updateProfile(@Body request: UpdateProfileRequestDto): Response<UserDto>
 
+    @POST("v1/auth/users/{userId}/reset-password")
+    suspend fun adminResetPassword(
+        @Path("userId") userId: Long,
+        @Body request: AdminResetPasswordRequestDto
+    ): Response<AdminResetPasswordResponseDto>
+
     // --- FINANCIAL MODULE (/api/v1/financial) ---
     @GET("v1/financial/income")
     suspend fun getIncome(
@@ -96,6 +102,24 @@ interface ApiService {
     @GET("v1/organization/dioceses")
     suspend fun getDioceses(): Response<List<Diocese>>
 
+    @POST("v1/organization/dioceses")
+    suspend fun createDiocese(@Body request: SaveDioceseRequestDto): Response<Diocese>
+
+    @PUT("v1/organization/dioceses/{id}")
+    suspend fun updateDiocese(@Path("id") id: Long, @Body request: SaveDioceseRequestDto): Response<Diocese>
+
+    @POST("v1/organization/churches")
+    suspend fun createChurch(@Body request: SaveChurchRequestDto): Response<Church>
+
+    @PUT("v1/organization/churches/{id}")
+    suspend fun updateChurch(@Path("id") id: Long, @Body request: SaveChurchRequestDto): Response<Church>
+
+    @POST("v1/organization/intermediate-units")
+    suspend fun createIntermediateUnit(@Body request: SaveIntermediateUnitRequestDto): Response<IntermediateUnit>
+
+    @POST("v1/organization/departments")
+    suspend fun createDepartment(@Body request: SaveDepartmentRequestDto): Response<ChurchDepartment>
+
     // --- REPORTING (/api/v1/report) ---
     @GET("v1/report/church/{id}")
     suspend fun getChurchReport(@Path("id") id: Long): Response<FinancialSummary>
@@ -116,6 +140,36 @@ interface ApiService {
 
 // Data Classes for Network Transfer
 data class LoginRequest(val email: String, val password: String)
+data class AdminResetPasswordRequestDto(val newPassword: String? = null)
+data class AdminResetPasswordResponseDto(
+    val userId: Long,
+    val name: String,
+    val email: String,
+    val temporaryPassword: String
+)
+data class SaveDioceseRequestDto(
+    val name: String,
+    val bishopName: String? = null,
+    val description: String? = null
+)
+data class SaveChurchRequestDto(
+    val name: String,
+    val location: String? = null,
+    val dioceseId: Long,
+    val intermediateUnitId: Long? = null
+)
+data class SaveIntermediateUnitRequestDto(
+    val name: String,
+    val dioceseId: Long,
+    val administratorName: String? = null,
+    val description: String? = null
+)
+data class SaveDepartmentRequestDto(
+    val name: String,
+    val churchId: Long,
+    val managerName: String? = null,
+    val description: String? = null
+)
 data class UserDto(
     val id: Long,
     val name: String = "",
