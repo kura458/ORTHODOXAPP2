@@ -23,7 +23,7 @@
 
 ## Running the Android App (`app/`)
 1. Open the `ORTHODOXAPP2` root directory in Android Studio and sync Gradle.
-2. Debug builds connect to `http://10.0.2.2:5000/api/` (configured in `BuildConfig.API_BASE_URL` with debug-only cleartext in `app/src/debug/res/xml/network_security_config.xml`).
+2. Debug builds connect to `http://10.0.2.2:5000/api/` on the emulator. Physical phones use the PC LAN address in `local.properties` (`DEBUG_LAN_HOST`) and fall back to USB `adb reverse tcp:5000 tcp:5000` on `http://127.0.0.1:5000/api/`. Debug-only cleartext HTTP is enabled in `app/src/debug/res/xml/network_security_config.xml`.
 3. Run unit tests and lint:
    ```powershell
    ./gradlew testDebugUnitTest lintDebug --no-daemon --max-workers=2

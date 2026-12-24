@@ -155,7 +155,7 @@ Signed release APKs are distributed via **GitHub Releases** (never committed to 
    ./gradlew testDebugUnitTest lintDebug --no-daemon --max-workers=2
    ```
 4. **Run Android App**:
-   - Open the project in Android Studio, sync Gradle, and run on an emulator (`http://10.0.2.2:5000/api/` in debug builds) or physical device.
+   - Open the project in Android Studio, sync Gradle, and run on an emulator (`http://10.0.2.2:5000/api/` in debug builds) or a physical device (LAN/`adb reverse` in debug builds). Start the API first with `ASPNETCORE_ENVIRONMENT=Development` on port `5000`.
    - For signed release builds, configure a gitignored `keystore.properties` in the project root and run `./gradlew assembleRelease`.
 
 ---

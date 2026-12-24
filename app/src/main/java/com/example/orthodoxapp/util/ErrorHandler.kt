@@ -30,7 +30,9 @@ object ErrorHandler {
     fun toUserMessage(error: Throwable): String {
         return when (error) {
             is SocketTimeoutException -> "Connection timed out. Please check your network and try again."
-            is IOException -> "No internet connection. Changes will remain saved locally."
+            is java.net.ConnectException,
+            is java.net.UnknownHostException -> "Cannot reach the API server. Changes will remain saved locally."
+            is IOException -> "Cannot reach the API server. Changes will remain saved locally."
             is SecurityException -> error.message ?: "Access denied."
             else -> "An unexpected error occurred. Please try again."
         }

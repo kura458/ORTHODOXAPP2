@@ -1,3 +1,5 @@
+import java.net.Inet4Address
+import java.net.NetworkInterface
 import java.util.Properties
 
 plugins {
@@ -31,6 +33,9 @@ android {
             ?: localProps.getProperty("MAPS_API_KEY")
             ?: ""
         manifestPlaceholders["MAPS_API_KEY"] = mapsApiKey
+
+        buildConfigField("String", "DEBUG_PHYSICAL_API_URL", "\"\"")
+        buildConfigField("String", "DEBUG_USB_API_URL", "\"\"")
     }
 
     signingConfigs {
@@ -50,7 +55,17 @@ android {
 
     buildTypes {
         debug {
+            val localProps = Properties().apply {
+                val f = rootProject.file("local.properties")
+                if (f.exists()) f.inputStream().use { load(it) }
+            }
+            val lanHost = System.getenv("DEBUG_LAN_HOST")
+                ?: localProps.getProperty("DEBUG_LAN_HOST")
+                ?: detectLanIpv4()
+                ?: "127.0.0.1"
             buildConfigField("String", "API_BASE_URL", "\"http://10.0.2.2:5000/api/\"")
+            buildConfigField("String", "DEBUG_PHYSICAL_API_URL", "\"http://$lanHost:5000/api/\"")
+            buildConfigField("String", "DEBUG_USB_API_URL", "\"http://127.0.0.1:5000/api/\"")
         }
         release {
             isMinifyEnabled = true
@@ -153,4 +168,21 @@ dependencies {
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
+}
+
+fun detectLanIpv4(): String? {
+    return try {
+        NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
+            .filter { it.isUp && !it.isLoopback && !it.isVirtual }
+            .flatMap { it.inetAddresses.toList() }
+            .filterIsInstance<Inet4Address>()
+            .mapNotNull { it.hostAddress }
+            .firstOrNull { address ->
+                address.startsWith("192.168.") ||
+                    address.startsWith("10.") ||
+                    address.startsWith("172.")
+            }
+    } catch (_: Exception) {
+        null
+    }
 }

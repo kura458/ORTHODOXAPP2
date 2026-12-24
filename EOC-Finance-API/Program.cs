@@ -222,7 +222,10 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI();
 }
 
-app.UseHttpsRedirection();
+if (!app.Environment.IsDevelopment())
+{
+    app.UseHttpsRedirection();
+}
 
 // Custom database-backed Logging Middleware
 app.UseMiddleware<LoggingMiddleware>();
