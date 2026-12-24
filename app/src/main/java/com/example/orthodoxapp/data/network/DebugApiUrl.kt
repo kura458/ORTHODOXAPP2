@@ -31,6 +31,8 @@ object DebugApiUrl {
         val productValue = product.lowercase()
         val modelValue = model.lowercase()
         val manufacturerValue = manufacturer.lowercase()
+        val brandValue = brand.lowercase()
+        val deviceValue = device.lowercase()
         val haystack = listOf(model, manufacturer, brand, device, product, hardware)
             .joinToString(" ")
             .lowercase()
@@ -38,6 +40,9 @@ object DebugApiUrl {
         return fingerprintValue.startsWith("generic") ||
             fingerprintValue.startsWith("unknown") ||
             fingerprintValue.contains("emulator") ||
+            brandValue.startsWith("generic") ||
+            deviceValue.startsWith("generic") ||
+            deviceValue.startsWith("emu") ||
             hardwareValue == "goldfish" ||
             hardwareValue == "ranchu" ||
             hardwareValue.contains("vbox") ||

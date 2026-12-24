@@ -38,13 +38,9 @@ fun RecordIncomeScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
     val isMember = currentRole == UserRole.MEMBER
 
     var amount by remember { mutableStateOf("") }
-    val liveRates by viewModel.exchangeRates.collectAsState()
-    val currencies = remember(liveRates) {
+    val currencies = remember {
         listOf(
-            com.example.orthodoxapp.data.model.Currency("ETB", "🇪🇹", 1.0),
-            com.example.orthodoxapp.data.model.Currency("USD", "🇺🇸", liveRates["USD"] ?: 124.50),
-            com.example.orthodoxapp.data.model.Currency("EUR", "🇪🇺", liveRates["EUR"] ?: 132.80),
-            com.example.orthodoxapp.data.model.Currency("GBP", "🇬🇧", liveRates["GBP"] ?: 156.20)
+            com.example.orthodoxapp.data.model.Currency("ETB", "🇪🇹", 1.0)
         )
     }
     var selectedCurrency by remember(currencies) { mutableStateOf<com.example.orthodoxapp.data.model.Currency>(currencies.first()) }

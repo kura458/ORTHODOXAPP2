@@ -171,9 +171,14 @@ dependencies {
 }
 
 fun detectLanIpv4(): String? {
+    val ignoredAdapters = listOf("wsl", "hyper-v", "vethernet", "virtualbox", "vbox", "vmware", "docker", "loopback")
     return try {
         NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
-            .filter { it.isUp && !it.isLoopback && !it.isVirtual }
+            .filter { iface ->
+                val name = "${iface.name} ${iface.displayName}".lowercase()
+                iface.isUp && !iface.isLoopback && !iface.isVirtual &&
+                    ignoredAdapters.none { name.contains(it) }
+            }
             .flatMap { it.inetAddresses.toList() }
             .filterIsInstance<Inet4Address>()
             .mapNotNull { it.hostAddress }

@@ -106,10 +106,13 @@ fun UsersScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
             onDismiss = { showAddUserDialog = false },
             onConfirm = { name, email, roleName, churchId, dioceseId ->
                 val roleId = when(roleName) {
-                    "Super Admin" -> 1L
-                    "Diocese Admin" -> 2L
-                    "Church Admin" -> 3L // Updated to match getRoleFromId
-                    else -> 6L // Member
+                    "Synod Admin" -> com.example.orthodoxapp.utils.Constants.ROLE_SYNOD_ADMIN
+                    "Diocese Admin" -> com.example.orthodoxapp.utils.Constants.ROLE_DIOCESE_ADMIN
+                    "Intermediate Unit Admin" -> com.example.orthodoxapp.utils.Constants.ROLE_INTERMEDIATE_UNIT_ADMIN
+                    "Church Admin" -> com.example.orthodoxapp.utils.Constants.ROLE_CHURCH_ADMIN
+                    "Treasurer" -> com.example.orthodoxapp.utils.Constants.ROLE_TREASURER
+                    "Financial Controller" -> com.example.orthodoxapp.utils.Constants.ROLE_FINANCIAL_CONTROLLER
+                    else -> com.example.orthodoxapp.utils.Constants.ROLE_MEMBER
                 }
                 
                 viewModel.addUser(
@@ -247,7 +250,15 @@ fun AddUserDialog(
                         shape = RoundedCornerShape(12.dp)
                     )
                     ExposedDropdownMenu(expanded = expandedRole, onDismissRequest = { expandedRole = false }) {
-                        listOf("Member", "Church Admin", "Diocese Admin", "Super Admin").forEach { role ->
+                        listOf(
+                            "Member",
+                            "Treasurer",
+                            "Financial Controller",
+                            "Church Admin",
+                            "Intermediate Unit Admin",
+                            "Diocese Admin",
+                            "Synod Admin"
+                        ).forEach { role ->
                             DropdownMenuItem(
                                 text = { Text(role) },
                                 onClick = { selectedRole = role; expandedRole = false }
@@ -257,7 +268,7 @@ fun AddUserDialog(
                 }
 
                 // Diocese Selector for Diocese Admins or Church-level roles
-                if (selectedRole != "Member" && selectedRole != "Super Admin") {
+                if (selectedRole != "Synod Admin") {
                     var expandedDiocese by remember { mutableStateOf(false) }
                     ExposedDropdownMenuBox(
                         expanded = expandedDiocese,
@@ -284,7 +295,7 @@ fun AddUserDialog(
                 }
 
                 // Church Selector for Church-level roles
-                if (selectedRole == "Church Admin") {
+                if (selectedRole in listOf("Church Admin", "Treasurer", "Financial Controller", "Member")) {
                     var expandedChurch by remember { mutableStateOf(false) }
                     val filteredChurches = churches.filter { it.dioceseId == selectedDioceseId }
                     

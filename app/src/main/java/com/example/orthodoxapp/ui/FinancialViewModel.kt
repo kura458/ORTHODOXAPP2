@@ -106,6 +106,40 @@ class FinancialViewModel(
     private val _gatewayPaymentState = MutableStateFlow<GatewayPaymentState>(GatewayPaymentState.Idle)
     val gatewayPaymentState: StateFlow<GatewayPaymentState> = _gatewayPaymentState
 
+    fun simulateLocalPayment(
+        paymentType: String,
+        amount: java.math.BigDecimal,
+        churchId: Long,
+        paymentMethod: String,
+        referenceNumber: String
+    ) {
+        if (_gatewayPaymentState.value is GatewayPaymentState.Initiating) return
+        viewModelScope.launch {
+            _gatewayPaymentState.value = GatewayPaymentState.Initiating
+            try {
+                val actorId = currentUser.value?.id ?: 1L
+                val targetAccountId = repository.getAccountsByChurch(churchId).first().firstOrNull()?.id ?: 1L
+                repository.addIncome(
+                    amount = amount,
+                    source = "$paymentMethod ($paymentType)",
+                    accountId = targetAccountId,
+                    churchId = churchId,
+                    category = paymentType,
+                    status = "SUBMITTED",
+                    userId = actorId,
+                    description = "Simulated local payment via $paymentMethod",
+                    paymentMethod = paymentMethod,
+                    referenceNumber = referenceNumber
+                )
+                _gatewayPaymentState.value = GatewayPaymentState.Verified(referenceNumber)
+            } catch (e: Exception) {
+                _gatewayPaymentState.value = GatewayPaymentState.Failed(
+                    e.message ?: "Failed to simulate local payment."
+                )
+            }
+        }
+    }
+
     fun initiateGatewayPayment(
         paymentType: String,
         originalAmount: java.math.BigDecimal,
@@ -791,6 +825,91 @@ class FinancialViewModel(
                 }
             } catch (e: Exception) {
                 _actionState.value = ActionState.Error(e.message ?: "Failed to add church")
+            }
+        }
+    }
+
+    fun updateDiocese(
+        dioceseId: Long,
+        name: String,
+        location: String?,
+        bishopName: String? = null,
+        adminEmail: String? = null
+    ) {
+        viewModelScope.launch {
+            _actionState.value = ActionState.Loading
+            try {
+                val existing = repository.allDioceses.first().find { it.id == dioceseId }
+                if (existing == null) {
+                    _actionState.value = ActionState.Error("Diocese not found.")
+                    return@launch
+                }
+                val cleanName = name.trim()
+                val cleanBishop = bishopName?.trim()?.takeIf { it.isNotEmpty() } ?: existing.bishopName
+                val cleanLocation = location?.trim()?.takeIf { it.isNotEmpty() } ?: existing.location
+
+                val existingBishopEmail = repository.allUsers.first()
+                    .find { it.dioceseId == dioceseId && it.roleId == com.example.orthodoxapp.utils.Constants.ROLE_DIOCESE_ADMIN }
+                    ?.email
+                    ?.trim()
+                    ?.lowercase()
+                val targetEmail = adminEmail?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+
+                if (targetEmail != null && targetEmail != existingBishopEmail) {
+                    val created = repository.createManagedAccount(
+                        com.example.orthodoxapp.data.network.CreateAccountRequest(
+                            name = cleanBishop ?: "Bishop of $cleanName",
+                            email = targetEmail,
+                            roleId = com.example.orthodoxapp.utils.Constants.ROLE_DIOCESE_ADMIN,
+                            dioceseId = dioceseId
+                        )
+                    )
+                    if (created.isFailure) {
+                        _actionState.value = ActionState.Error(
+                            created.exceptionOrNull()?.message ?: "Failed to assign bishop account"
+                        )
+                        return@launch
+                    }
+                }
+
+                repository.updateDiocese(
+                    existing.copy(
+                        name = cleanName,
+                        location = cleanLocation,
+                        bishopName = cleanBishop
+                    )
+                )
+                _actionState.value = ActionState.Success
+            } catch (e: Exception) {
+                _actionState.value = ActionState.Error(e.message ?: "Failed to update diocese")
+            }
+        }
+    }
+
+    fun updateChurch(
+        churchId: Long,
+        name: String,
+        location: String,
+        dioceseId: Long
+    ) {
+        viewModelScope.launch {
+            _actionState.value = ActionState.Loading
+            try {
+                val existing = repository.allChurches.first().find { it.id == churchId }
+                if (existing == null) {
+                    _actionState.value = ActionState.Error("Church not found.")
+                    return@launch
+                }
+                repository.updateChurch(
+                    existing.copy(
+                        name = name.trim(),
+                        location = location.trim(),
+                        dioceseId = dioceseId
+                    )
+                )
+                _actionState.value = ActionState.Success
+            } catch (e: Exception) {
+                _actionState.value = ActionState.Error(e.message ?: "Failed to update church")
             }
         }
     }

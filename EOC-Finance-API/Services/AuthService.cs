@@ -361,6 +361,36 @@ namespace EOC.Finance.API.Services
                 }
             }
 
+            if (effectiveDioceseId.HasValue)
+            {
+                var dioceseExists = await _context.Dioceses.AnyAsync(d => d.Id == effectiveDioceseId.Value, ct);
+                if (!dioceseExists)
+                {
+                    return new AccountCreationResult(false, 400, "INVALID_DIOCESE_ID",
+                        "Target diocese does not exist.", null);
+                }
+            }
+
+            if (effectiveIntermediateUnitId.HasValue)
+            {
+                var unitExists = await _context.IntermediateUnits.AnyAsync(u => u.Id == effectiveIntermediateUnitId.Value, ct);
+                if (!unitExists)
+                {
+                    return new AccountCreationResult(false, 400, "INVALID_INTERMEDIATE_UNIT_ID",
+                        "Target intermediate unit does not exist.", null);
+                }
+            }
+
+            if (effectiveChurchId.HasValue)
+            {
+                var churchExists = await _context.Churches.AnyAsync(c => c.Id == effectiveChurchId.Value, ct);
+                if (!churchExists)
+                {
+                    return new AccountCreationResult(false, 400, "INVALID_CHURCH_ID",
+                        "Target church does not exist.", null);
+                }
+            }
+
             if (dto.DepartmentId.HasValue)
             {
                 var dept = await _context.ChurchDepartments

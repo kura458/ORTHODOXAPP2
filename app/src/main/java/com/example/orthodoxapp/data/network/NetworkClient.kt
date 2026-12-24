@@ -107,8 +107,11 @@ object NetworkClient {
         } catch (error: java.io.IOException) {
             val usbBase = BuildConfig.DEBUG_USB_API_URL.toHttpUrlOrNull()
             val physicalBase = BuildConfig.DEBUG_PHYSICAL_API_URL.toHttpUrlOrNull()
-            if (!BuildConfig.DEBUG || usbBase == null || physicalBase == null) throw error
-            if (request.url.host != physicalBase.host) throw error
+            val defaultBase = BuildConfig.API_BASE_URL.toHttpUrlOrNull()
+            if (!BuildConfig.DEBUG || usbBase == null) throw error
+            val host = request.url.host
+            val isDebugHost = host == physicalBase?.host || host == defaultBase?.host
+            if (!isDebugHost || host == usbBase.host) throw error
             val retryUrl = request.url.newBuilder()
                 .scheme(usbBase.scheme)
                 .host(usbBase.host)
@@ -132,9 +135,9 @@ object NetworkClient {
 
     private val okHttpClient: OkHttpClient by lazy {
         val builder = OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
-            .writeTimeout(30, TimeUnit.SECONDS)
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(45, TimeUnit.SECONDS)
+            .writeTimeout(45, TimeUnit.SECONDS)
             .addInterceptor(dynamicBaseUrlInterceptor)
             .addInterceptor(debugUsbFallbackInterceptor)
             .addInterceptor(authInterceptor)

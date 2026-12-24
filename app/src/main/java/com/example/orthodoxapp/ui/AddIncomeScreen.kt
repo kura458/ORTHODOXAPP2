@@ -25,13 +25,9 @@ fun AddIncomeScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
     var source by remember { mutableStateOf("Sunday Collection") }
     var date by remember { mutableStateOf("May 15, 2024") }
     
-    val liveRates by viewModel.exchangeRates.collectAsState()
-    val currencies = remember(liveRates) {
+    val currencies = remember {
         listOf(
-            Currency("ETB", "🇪🇹", 1.0),
-            Currency("USD", "🇺🇸", liveRates["USD"] ?: 124.50),
-            Currency("EUR", "🇪🇺", liveRates["EUR"] ?: 132.80),
-            Currency("GBP", "🇬🇧", liveRates["GBP"] ?: 156.20)
+            Currency("ETB", "🇪🇹", 1.0)
         )
     }
     var selectedCurrency by remember(currencies) { mutableStateOf(currencies.first()) }

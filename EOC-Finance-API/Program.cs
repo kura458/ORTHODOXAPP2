@@ -238,6 +238,15 @@ app.UseAuthorization();
 app.MapControllers();
 app.MapHub<LiveDashboardHub>("/liveDashboardHub");
 
+// Seed clean Ethiopian Orthodox sample hierarchy, bishop/role accounts, and transactions in Development.
+if (app.Environment.IsDevelopment())
+{
+    using var scope = app.Services.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    var hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher<User>>();
+    await DbSeeder.SeedDevelopmentDataAsync(db, hasher, app.Configuration);
+}
+
 app.Run();
 
 public partial class Program { }

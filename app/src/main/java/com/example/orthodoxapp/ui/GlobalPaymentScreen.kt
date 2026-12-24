@@ -50,14 +50,9 @@ fun GlobalPaymentScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
     val donationTypes = listOf("Tithe (áŠ áˆµáˆ«á‰µ)", "Building Fund (áˆ…áŠ•áŒ»)", "Monthly Payment (á‹ˆáˆ­áˆƒá‹Š)", "Vow (áˆµáˆˆá‰µ)", "St. George (á‰…á‹±áˆµ áŒŠá‹®áˆ­áŒŠáˆµ)", "St. Mary (áˆ›áˆ­á‹«áˆ)", "Offering (á‰áˆ­á‰£áŠ•)", "Other (áˆŒáˆ‹)")
     var selectedDonationType by remember { mutableStateOf(donationTypes.first()) }
     
-    val liveRates by viewModel.exchangeRates.collectAsState()
-    
-    val currencies = remember(liveRates) {
+    val currencies = remember {
         listOf(
-            com.example.orthodoxapp.data.model.Currency("ETB", "ðŸ‡ªðŸ‡¹", 1.0),
-            com.example.orthodoxapp.data.model.Currency("USD", "ðŸ‡ºðŸ‡¸", liveRates["USD"] ?: 124.50),
-            com.example.orthodoxapp.data.model.Currency("EUR", "ðŸ‡ªðŸ‡º", liveRates["EUR"] ?: 132.80),
-            com.example.orthodoxapp.data.model.Currency("GBP", "ðŸ‡¬ðŸ‡§", liveRates["GBP"] ?: 156.20)
+            com.example.orthodoxapp.data.model.Currency("ETB", "🇪🇹", 1.0)
         )
     }
     var selectedCurrency by remember(currencies) { mutableStateOf<com.example.orthodoxapp.data.model.Currency>(currencies.first()) }
@@ -68,24 +63,12 @@ fun GlobalPaymentScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
     var cardCvv by remember { mutableStateOf("") }
     
     val localMethods = listOf(
-        PaymentMethod("Telebirr", "Mobile Money", Icons.Default.AccountBalance, Color(0xFF0066FF)),
-        PaymentMethod("CBE Birr", "Mobile Money", Icons.Default.AccountBalance, Color(0xFF800080)),
-        PaymentMethod("Chapa", "Direct Payment", Icons.Default.FlashOn, Color(0xFFE11D48)),
-        PaymentMethod("M-PESA", "Mobile Money", Icons.Default.Smartphone, Color(0xFF00B140)),
-        PaymentMethod("Amole", "Dashen Bank", Icons.Default.AccountBalance, Color(0xFFEAB308)),
-        PaymentMethod("SantimPay", "Gateway", Icons.Default.Payments, Color(0xFF3B82F6)),
-        PaymentMethod("YenePay", "Gateway", Icons.Default.Wallet, Color(0xFFF97316)),
-        PaymentMethod("Bank Transfer", "Ethiopian Banks", Icons.Default.AccountBalance, Color(0xFFB45309))
+        PaymentMethod("Telebirr", "Mobile Money (Local Simulation)", Icons.Default.AccountBalance, Color(0xFF0066FF)),
+        PaymentMethod("Bank Transfer", "Ethiopian Banks (Local Simulation)", Icons.Default.AccountBalance, Color(0xFFB45309))
     )
 
-    val internationalMethods = listOf(
-        PaymentMethod("PayPal", "Global Secure", Icons.Default.Language, Color(0xFF003087)),
-        PaymentMethod("International Card", "Visa / Mastercard", Icons.Default.CreditCard, Color(0xFF10B981)),
-        PaymentMethod("Stripe Checkout", "Global Gateway", Icons.Default.Payments, Color(0xFF6366F1))
-    )
-    
-    val currentMethods = if (selectedCurrency.code == "ETB") localMethods else internationalMethods
-    var selectedMethod by remember(selectedCurrency) { mutableStateOf<PaymentMethod>(currentMethods.first()) }
+    val currentMethods = localMethods
+    var selectedMethod by remember { mutableStateOf<PaymentMethod>(currentMethods.first()) }
     
     val ethiopianBanks = listOf(
         "Commercial Bank of Ethiopia (CBE)",
@@ -120,8 +103,8 @@ fun GlobalPaymentScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
         generatedRef = "REF-${System.currentTimeMillis().toString().takeLast(8)}"
     }
 
+    val churches by viewModel.churches.collectAsState(initial = emptyList())
     val gatewayState by viewModel.gatewayPaymentState.collectAsState()
-    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -130,12 +113,7 @@ fun GlobalPaymentScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
     }
 
     LaunchedEffect(gatewayState) {
-        if (gatewayState is FinancialViewModel.GatewayPaymentState.PendingConfirmation) {
-            val url = (gatewayState as FinancialViewModel.GatewayPaymentState.PendingConfirmation).checkoutUrl
-            if (url.isNotBlank()) {
-                runCatching { uriHandler.openUri(url) }
-            }
-        } else if (gatewayState is FinancialViewModel.GatewayPaymentState.Failed) {
+        if (gatewayState is FinancialViewModel.GatewayPaymentState.Failed) {
             val msg = (gatewayState as FinancialViewModel.GatewayPaymentState.Failed).message
             snackbarHostState.showSnackbar(msg)
         }
@@ -179,35 +157,32 @@ fun GlobalPaymentScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                             
                             Button(
                                 onClick = {
-                                    val assignedChurchId = viewModel.currentUser.value?.churchId
+                                    val targetChurchId = viewModel.currentUser.value?.churchId ?: churches.firstOrNull()?.id
                                     if (parsedAmount == null || parsedAmount <= java.math.BigDecimal.ZERO) {
                                         scope.launch {
                                             snackbarHostState.showSnackbar("Please enter a valid positive amount (up to 2 decimal places).")
                                         }
-                                    } else if (assignedChurchId != null) {
-                                        val finalRef = if (userRefInput.isNotBlank()) userRefInput else generatedRef
-                                        viewModel.initiateGatewayPayment(
+                                    } else if (targetChurchId == null) {
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar("No parish found. Please add or select a parish first.")
+                                        }
+                                    } else {
+                                        val finalRef = if (userRefInput.isNotBlank()) userRefInput.trim() else generatedRef
+                                        val methodDetail = if (selectedMethod.name == "Bank Transfer") "Bank Transfer - $selectedBank" else "Telebirr"
+                                        viewModel.simulateLocalPayment(
                                             paymentType = if (selectedDonationType.contains("Tithe")) "Tithe" else "Offering",
-                                            originalAmount = parsedAmount,
-                                            currencyCode = selectedCurrency.code,
-                                            churchId = assignedChurchId,
-                                            paymentMethod = selectedMethod.name,
+                                            amount = parsedAmount,
+                                            churchId = targetChurchId,
+                                            paymentMethod = methodDetail,
                                             referenceNumber = finalRef
                                         )
                                     }
                                 },
                                 modifier = Modifier.height(56.dp).padding(start = 16.dp).weight(1f),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = when (selectedMethod.name) {
-                                        "PayPal" -> Color(0xFF003087)
-                                        "Stripe Checkout" -> Color(0xFF635BFF)
-                                        "International Card" -> Color(0xFF10B981)
-                                        else -> OrthodoxBlue
-                                    }
-                                ),
-                                enabled = parsedAmount != null && parsedAmount > java.math.BigDecimal.ZERO && userRefInput.isNotBlank()
+                                colors = ButtonDefaults.buttonColors(containerColor = OrthodoxBlue),
+                                enabled = parsedAmount != null && parsedAmount > java.math.BigDecimal.ZERO
                             ) {
-                                Text("Proceed to Gateway", fontWeight = FontWeight.Bold)
+                                Text("Simulate Payment", fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -259,15 +234,6 @@ fun GlobalPaymentScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                         textAlign = TextAlign.Center
                     )
                     Spacer(Modifier.height(24.dp))
-                    if (state.checkoutUrl.isNotBlank()) {
-                        OutlinedButton(
-                            onClick = { runCatching { uriHandler.openUri(state.checkoutUrl) } },
-                            modifier = Modifier.fillMaxWidth().height(50.dp)
-                        ) {
-                            Text("Open ${state.provider} Checkout", fontWeight = FontWeight.Bold)
-                        }
-                        Spacer(Modifier.height(12.dp))
-                    }
                     Button(
                         onClick = { viewModel.refreshGatewayPaymentStatus(state.receiptNumber) },
                         modifier = Modifier.fillMaxWidth().height(52.dp),
@@ -417,9 +383,9 @@ fun GlobalPaymentScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
 
                 // 3.5 Bank Selector (Conditional)
                 // 3.5 Method-Specific Inputs
-                if (selectedMethod.name == "Bank Transfer" || selectedMethod.name == "CBE Birr" || selectedMethod.name == "Telebirr" || selectedMethod.name == "Amole" || selectedMethod.name == "M-PESA") {
+                if (selectedMethod.name == "Bank Transfer") {
                     Column {
-                        Text(if (selectedMethod.name == "Bank Transfer") "Select Your Bank" else "Source Account / Service", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = TextPrimary)
+                        Text("Select Your Bank", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = TextPrimary)
                         Spacer(Modifier.height(8.dp))
                         OutlinedButton(
                             onClick = { showBankSelector = true },
@@ -460,34 +426,6 @@ fun GlobalPaymentScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                                     TextButton(onClick = { showBankSelector = false }) { Text("Close") }
                                 }
                             )
-                        }
-                    }
-                } else if (selectedMethod.name == "International Card" || selectedMethod.name == "Stripe Checkout") {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        color = InfoBlue.copy(alpha = 0.05f),
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, InfoBlue.copy(alpha = 0.2f))
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(Icons.Default.Lock, contentDescription = null, tint = InfoBlue, modifier = Modifier.size(32.dp))
-                            Spacer(Modifier.height(8.dp))
-                            Text("Secure Card Checkout", fontWeight = FontWeight.Bold, color = InfoBlue)
-                            Text("Your card details are handled exclusively by our secure PCI-compliant gateway.", fontSize = 11.sp, textAlign = TextAlign.Center)
-                        }
-                    }
-                } else if (selectedMethod.name == "Chapa") {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        color = Color(0xFFE11D48).copy(alpha = 0.05f),
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, Color(0xFFE11D48).copy(alpha = 0.2f))
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(Icons.Default.FlashOn, contentDescription = null, tint = Color(0xFFE11D48), modifier = Modifier.size(32.dp))
-                            Spacer(Modifier.height(8.dp))
-                            Text("Fast Secure Payment via Chapa", fontWeight = FontWeight.Bold, color = Color(0xFFE11D48))
-                            Text("You will be redirected to the secure Chapa payment gateway.", fontSize = 11.sp, textAlign = TextAlign.Center)
                         }
                     }
                 }

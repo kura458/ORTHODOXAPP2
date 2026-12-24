@@ -36,7 +36,11 @@ class FinanceRepository(
                     Result.success(body)
                 }
             } else {
-                val message = com.example.orthodoxapp.util.ErrorHandler.toUserMessage(response.code())
+                val message = if (response.code() == 401) {
+                    "Invalid email or password."
+                } else {
+                    com.example.orthodoxapp.util.ErrorHandler.toUserMessage(response.code())
+                }
                 Result.failure(Exception(message))
             }
         } catch (e: Exception) {
@@ -57,7 +61,12 @@ class FinanceRepository(
                     Result.failure(Exception("Empty server response."))
                 }
             } else {
-                Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(response.code())))
+                val serverMessage = runCatching {
+                    response.errorBody()?.string()?.let { bodyStr ->
+                        org.json.JSONObject(bodyStr).optString("message").takeIf { it.isNotBlank() }
+                    }
+                }.getOrNull()
+                Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(response.code(), serverMessage)))
             }
         } catch (e: Exception) {
             Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(e)))
@@ -156,7 +165,12 @@ class FinanceRepository(
             if (response.isSuccessful && body != null) {
                 Result.success(body)
             } else {
-                Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(response.code())))
+                val serverMessage = runCatching {
+                    response.errorBody()?.string()?.let { bodyStr ->
+                        org.json.JSONObject(bodyStr).optString("message").takeIf { it.isNotBlank() }
+                    }
+                }.getOrNull()
+                Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(response.code(), serverMessage)))
             }
         } catch (e: Exception) {
             Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(e)))
@@ -170,7 +184,12 @@ class FinanceRepository(
             if (response.isSuccessful && body != null) {
                 Result.success(body)
             } else {
-                Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(response.code())))
+                val serverMessage = runCatching {
+                    response.errorBody()?.string()?.let { bodyStr ->
+                        org.json.JSONObject(bodyStr).optString("message").takeIf { it.isNotBlank() }
+                    }
+                }.getOrNull()
+                Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(response.code(), serverMessage)))
             }
         } catch (e: Exception) {
             Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(e)))
@@ -340,7 +359,12 @@ class FinanceRepository(
                 runCatching { dao.insertUser(updatedEntity) }
                 Result.success(updatedEntity)
             } else {
-                Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(response.code())))
+                val serverMessage = runCatching {
+                    response.errorBody()?.string()?.let { bodyStr ->
+                        org.json.JSONObject(bodyStr).optString("message").takeIf { it.isNotBlank() }
+                    }
+                }.getOrNull()
+                Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(response.code(), serverMessage)))
             }
         } catch (e: Exception) {
             Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(e)))
@@ -354,7 +378,12 @@ class FinanceRepository(
             if (response.isSuccessful && body != null) {
                 Result.success(body)
             } else {
-                Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(response.code())))
+                val serverMessage = runCatching {
+                    response.errorBody()?.string()?.let { bodyStr ->
+                        org.json.JSONObject(bodyStr).optString("message").takeIf { it.isNotBlank() }
+                    }
+                }.getOrNull()
+                Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(response.code(), serverMessage)))
             }
         } catch (e: Exception) {
             Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(e)))
@@ -521,7 +550,12 @@ class FinanceRepository(
                 repositoryLogAction(userId, "APPROVE_INCOME", "Income record $id approved via server")
                 Result.success(Unit)
             } else {
-                Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(response.code())))
+                val serverMessage = runCatching {
+                    response.errorBody()?.string()?.let { bodyStr ->
+                        org.json.JSONObject(bodyStr).optString("message").takeIf { it.isNotBlank() }
+                    }
+                }.getOrNull()
+                Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(response.code(), serverMessage)))
             }
         } catch (e: Exception) {
             Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(e)))
@@ -539,7 +573,12 @@ class FinanceRepository(
                 repositoryLogAction(userId, "REJECT_INCOME", "Income record $id rejected via server: $reason")
                 Result.success(Unit)
             } else {
-                Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(response.code())))
+                val serverMessage = runCatching {
+                    response.errorBody()?.string()?.let { bodyStr ->
+                        org.json.JSONObject(bodyStr).optString("message").takeIf { it.isNotBlank() }
+                    }
+                }.getOrNull()
+                Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(response.code(), serverMessage)))
             }
         } catch (e: Exception) {
             Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(e)))

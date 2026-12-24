@@ -27,7 +27,11 @@ class AuthRepository(
                     Result.success(body)
                 }
             } else {
-                val message = ErrorHandler.toUserMessage(response.code())
+                val message = if (response.code() == 401) {
+                    "Invalid email or password."
+                } else {
+                    ErrorHandler.toUserMessage(response.code())
+                }
                 Result.failure(Exception(message))
             }
         } catch (e: Exception) {

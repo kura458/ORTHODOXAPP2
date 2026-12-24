@@ -39,14 +39,20 @@ fun AddOrganizationScreen(
     
     val dioceses by viewModel.dioceses.collectAsState()
     val churches by viewModel.churches.collectAsState()
+    val users by viewModel.users.collectAsState()
     val currentUser by viewModel.currentUser.collectAsState()
     val currentRole by viewModel.currentRole.collectAsState()
+    var prefilledOrgId by remember { mutableStateOf<Long?>(null) }
 
     var typeExpanded by remember { mutableStateOf(false) }
     var dioceseExpanded by remember { mutableStateOf(false) }
     val actionState by viewModel.actionState.collectAsState()
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(Unit) {
+        viewModel.resetActionState()
+    }
 
     LaunchedEffect(actionState) {
         if (actionState is ActionState.Success) {
@@ -56,14 +62,29 @@ fun AddOrganizationScreen(
     }
 
     // Load existing data if updating or pre-fill from user role
-    LaunchedEffect(orgId, orgType, dioceses, churches, currentUser, currentRole) {
+    LaunchedEffect(orgId, orgType, dioceses, churches, users, currentUser, currentRole) {
         if (orgId != null) {
-            when (orgType) {
-                "Diocese" -> dioceses.find { it.id == orgId }?.let { name = it.name }
-                "Church" -> churches.find { it.id == orgId }?.let { 
-                    name = it.name
-                    location = it.location ?: ""
-                    selectedDioceseId = it.dioceseId
+            if (prefilledOrgId != orgId) {
+                when (orgType) {
+                    "Diocese" -> dioceses.find { it.id == orgId }?.let { d ->
+                        name = d.name
+                        location = d.location ?: ""
+                        adminName = d.bishopName ?: ""
+                        val bishopUser = users.find {
+                            it.dioceseId == orgId && it.roleId == com.example.orthodoxapp.utils.Constants.ROLE_DIOCESE_ADMIN
+                        }
+                        if (bishopUser != null) {
+                            if (adminName.isBlank()) adminName = bishopUser.name
+                            adminEmail = bishopUser.email
+                        }
+                        prefilledOrgId = orgId
+                    }
+                    "Church" -> churches.find { it.id == orgId }?.let { c ->
+                        name = c.name
+                        location = c.location ?: ""
+                        selectedDioceseId = c.dioceseId
+                        prefilledOrgId = orgId
+                    }
                 }
             }
         } else {
@@ -261,14 +282,24 @@ fun AddOrganizationScreen(
                             }
                         }
                     } else {
-                        // Update logic...
+                        when (orgType) {
+                            "Diocese" -> viewModel.updateDiocese(orgId, name, location, adminName, adminEmail)
+                            "Church" -> {
+                                val targetDioceseId = selectedDioceseId ?: currentUser?.dioceseId
+                                if (targetDioceseId != null) {
+                                    viewModel.updateChurch(orgId, name, location, targetDioceseId)
+                                } else {
+                                    scope.launch { snackbarHostState.showSnackbar("Diocese assignment is required.") }
+                                }
+                            }
+                        }
                     }
                 },
                 modifier = Modifier.fillMaxWidth().height(56.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue),
                 shape = RoundedCornerShape(12.dp),
-                enabled = name.isNotEmpty() && (orgType == "Diocese" || selectedDioceseId != null) && 
-                          adminPassword.isNotEmpty() && adminPassword == confirmAdminPassword &&
+                enabled = name.isNotEmpty() && (orgType == "Diocese" || selectedDioceseId != null) &&
+                          (orgId != null || (adminPassword.isNotEmpty() && adminPassword == confirmAdminPassword)) &&
                           actionState !is ActionState.Loading
             ) {
                 if (actionState is ActionState.Loading) {

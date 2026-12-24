@@ -150,10 +150,7 @@ fun DioceseDashboardScreen(
         floatingActionButton = {
             FloatingActionButton(
                 onClick = {
-                    val assignedDioceseId = user?.dioceseId
-                    if (assignedDioceseId != null) {
-                        onNavigate(Screen.AddOrganization.createRoute("Church", assignedDioceseId))
-                    }
+                    onNavigate(Screen.AddOrganization.createRoute("Church", 0L))
                 },
                 containerColor = OrthodoxGold,
                 contentColor = Color.Black,
