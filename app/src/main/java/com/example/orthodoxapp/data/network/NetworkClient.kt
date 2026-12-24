@@ -1,5 +1,6 @@
 package com.example.orthodoxapp.data.network
 
+import android.os.Build
 import com.example.orthodoxapp.BuildConfig
 import com.example.orthodoxapp.security.SecurityManager
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -41,7 +42,24 @@ object NetworkClient {
         if (SecurityManager.isUseLocalServer()) {
             normalizeApiBaseUrl(SecurityManager.getLocalServerUrl())?.let { return it }
         }
-        return BuildConfig.API_BASE_URL
+        return DebugApiUrl.resolve(
+            isDebug = BuildConfig.DEBUG,
+            defaultBaseUrl = BuildConfig.API_BASE_URL,
+            physicalBaseUrl = BuildConfig.DEBUG_PHYSICAL_API_URL,
+            isEmulator = isRunningOnEmulator()
+        )
+    }
+
+    private fun isRunningOnEmulator(): Boolean {
+        return DebugApiUrl.isEmulator(
+            fingerprint = Build.FINGERPRINT.orEmpty(),
+            model = Build.MODEL.orEmpty(),
+            manufacturer = Build.MANUFACTURER.orEmpty(),
+            brand = Build.BRAND.orEmpty(),
+            device = Build.DEVICE.orEmpty(),
+            product = Build.PRODUCT.orEmpty(),
+            hardware = Build.HARDWARE.orEmpty()
+        )
     }
 
     fun getSignalRHubUrl(): String {
@@ -82,6 +100,24 @@ object NetworkClient {
         chain.proceed(original.newBuilder().url(newUrl).build())
     }
 
+    private val debugUsbFallbackInterceptor = Interceptor { chain ->
+        val request = chain.request()
+        try {
+            chain.proceed(request)
+        } catch (error: java.io.IOException) {
+            val usbBase = BuildConfig.DEBUG_USB_API_URL.toHttpUrlOrNull()
+            val physicalBase = BuildConfig.DEBUG_PHYSICAL_API_URL.toHttpUrlOrNull()
+            if (!BuildConfig.DEBUG || usbBase == null || physicalBase == null) throw error
+            if (request.url.host != physicalBase.host) throw error
+            val retryUrl = request.url.newBuilder()
+                .scheme(usbBase.scheme)
+                .host(usbBase.host)
+                .port(usbBase.port)
+                .build()
+            chain.proceed(request.newBuilder().url(retryUrl).build())
+        }
+    }
+
     private val authInterceptor = Interceptor { chain ->
         val original = chain.request()
         val token = SecurityManager.getAuthToken()
@@ -100,6 +136,7 @@ object NetworkClient {
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
             .addInterceptor(dynamicBaseUrlInterceptor)
+            .addInterceptor(debugUsbFallbackInterceptor)
             .addInterceptor(authInterceptor)
 
         if (BuildConfig.DEBUG) {
