@@ -188,23 +188,13 @@ fun ProfileScreen(
                         subtitle = strings.alertsSubtitle,
                         onClick = { onNavigate(Screen.Notifications.createRoute()) }
                     )
-                    if (role != UserRole.MEMBER) {
-                        HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp), thickness = 0.5.dp, color = Color.LightGray.copy(alpha = 0.3f))
-                        ProfileSettingRow(
-                            icon = Icons.Default.Settings,
-                            title = strings.systemSettings,
-                            subtitle = strings.connectionPrefsSubtitle,
-                            onClick = { onNavigate(Screen.Settings.route) }
-                        )
-                    } else {
-                        HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp), thickness = 0.5.dp, color = Color.LightGray.copy(alpha = 0.3f))
-                        ProfileSettingRow(
-                            icon = Icons.Default.Lock,
-                            title = strings.changePassword,
-                            subtitle = strings.updatePasswordSubtitle,
-                            onClick = { showChangePasswordDialog = true }
-                        )
-                    }
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp), thickness = 0.5.dp, color = Color.LightGray.copy(alpha = 0.3f))
+                    ProfileSettingRow(
+                        icon = Icons.Default.Lock,
+                        title = strings.changePassword,
+                        subtitle = strings.updatePasswordSubtitle,
+                        onClick = { showChangePasswordDialog = true }
+                    )
                 }
             }
 

@@ -24,11 +24,12 @@ import com.example.orthodoxapp.ui.theme.*
 @Composable
 fun UsersScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
     val users by viewModel.users.collectAsState()
+    val currentUser by viewModel.currentUser.collectAsState()
     val actionState by viewModel.actionState.collectAsState()
     val resetResult by viewModel.adminResetResult.collectAsState()
     var showAddUserDialog by remember { mutableStateOf(false) }
     var userToReset by remember { mutableStateOf<User?>(null) }
-    var resetPasswordInput by remember { mutableStateOf("123456") }
+    var resetPasswordInput by remember { mutableStateOf("") }
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(actionState) {
@@ -199,10 +200,20 @@ fun UsersScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 items(filteredUsers) { user ->
+                    val isActive = user.status.equals("ACTIVE", ignoreCase = true)
+                    val isSelfOrSameLevelAdmin = user.id == currentUser?.id ||
+                        (user.roleId == com.example.orthodoxapp.utils.Constants.ROLE_ADMIN &&
+                            !user.organizationType.isNullOrBlank() &&
+                            user.organizationType.equals(currentUser?.organizationType, ignoreCase = true))
                     UserCard(
                         user = user,
+                        isActive = isActive,
+                        canManage = !isSelfOrSameLevelAdmin,
+                        onToggleActiveClick = {
+                            viewModel.setUserActiveStatus(user.id, !isActive)
+                        },
                         onResetPasswordClick = {
-                            resetPasswordInput = "123456"
+                            resetPasswordInput = ""
                             userToReset = user
                         }
                     )
@@ -211,8 +222,6 @@ fun UsersScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
             }
         }
     }
-
-    val currentUser by viewModel.currentUser.collectAsState()
 
     if (showAddUserDialog) {
         AddUserDialog(
@@ -300,7 +309,13 @@ fun UsersScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
 }
 
 @Composable
-fun UserCard(user: User, onResetPasswordClick: () -> Unit = {}) {
+fun UserCard(
+    user: User,
+    isActive: Boolean = user.status.equals("ACTIVE", ignoreCase = true),
+    canManage: Boolean = true,
+    onToggleActiveClick: () -> Unit = {},
+    onResetPasswordClick: () -> Unit = {}
+) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
@@ -359,11 +374,30 @@ fun UserCard(user: User, onResetPasswordClick: () -> Unit = {}) {
                     }
                 }
             }
-            Column(horizontalAlignment = Alignment.End) {
-                IconButton(onClick = onResetPasswordClick) {
-                    Icon(Icons.Default.LockReset, contentDescription = "Reset Password", tint = OrthodoxBlue)
+            if (canManage) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        IconButton(onClick = onToggleActiveClick) {
+                            Icon(
+                                imageVector = if (isActive) Icons.Default.ToggleOn else Icons.Default.ToggleOff,
+                                contentDescription = if (isActive) "Deactivate" else "Activate",
+                                tint = if (isActive) SuccessGreen else TextSecondary
+                            )
+                        }
+                        Text(
+                            if (isActive) "Active" else "Inactive",
+                            fontSize = 10.sp,
+                            color = if (isActive) SuccessGreen else TextSecondary,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        IconButton(onClick = onResetPasswordClick) {
+                            Icon(Icons.Default.LockReset, contentDescription = "Reset Password", tint = OrthodoxBlue)
+                        }
+                        Text("Reset Pass", fontSize = 10.sp, color = TextSecondary, fontWeight = FontWeight.Medium)
+                    }
                 }
-                Text("Reset Pass", fontSize = 10.sp, color = TextSecondary, fontWeight = FontWeight.Medium)
             }
         }
     }

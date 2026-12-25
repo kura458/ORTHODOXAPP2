@@ -173,6 +173,11 @@ namespace EOC.Finance.API.DTOs
         public string NewPassword { get; set; } = string.Empty;
     }
 
+    public class SetUserStatusDto
+    {
+        public bool IsActive { get; set; }
+    }
+
     public class AdminResetPasswordDto
     {
         [MinLength(6)]

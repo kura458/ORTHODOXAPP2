@@ -72,12 +72,12 @@ fun ReportsScreen(
         }
     }
 
-    val filteredIncome = incomeRecords.filter { it.status == "APPROVED" && it.date >= startTime }
-    val filteredExpense = expenseRecords.filter { it.status == "APPROVED" && it.date >= startTime }
+    val filteredIncome = incomeRecords.filter { it.status.equals("APPROVED", ignoreCase = true) && it.date >= startTime }
+    val filteredExpense = expenseRecords.filter { it.status.equals("APPROVED", ignoreCase = true) && it.date >= startTime }
 
-    val totalIncome = serverTotals?.approvedIncome ?: filteredIncome.sumOf { it.amount }
-    val totalExpense = serverTotals?.approvedExpenses ?: filteredExpense.sumOf { it.amount }
-    val net = serverTotals?.approvedBalance ?: (totalIncome - totalExpense)
+    val totalIncome = filteredIncome.fold(java.math.BigDecimal.ZERO) { acc, item -> acc + item.amount }
+    val totalExpense = filteredExpense.fold(java.math.BigDecimal.ZERO) { acc, item -> acc + item.amount }
+    val net = totalIncome - totalExpense
 
     Scaffold(
         modifier = modifier,
@@ -233,9 +233,7 @@ fun ReportsScreen(
                             if (monthlyData[i] == 0f) barColors[i] = Color.LightGray
                         }
 
-                        // Ensure there's at least some data to show
-                        val maxVal = monthlyData.maxOrNull() ?: 0f
-                        val dataToShow = if (maxVal == 0f) List(12) { 10f } else monthlyData.toList() // dummy data if totally empty so chart draws empty structure
+                        val dataToShow = monthlyData.toList()
 
                         Box(modifier = Modifier.height(200.dp).fillMaxWidth()) {
                             SimpleBarChart(

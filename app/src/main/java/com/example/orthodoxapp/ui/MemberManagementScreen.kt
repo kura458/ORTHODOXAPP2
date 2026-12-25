@@ -188,9 +188,16 @@ fun MemberManagementScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                     OutlinedTextField(
                         value = newPhone,
                         onValueChange = { newPhone = it },
-                        label = { Text("Phone Number") },
+                        label = { Text("Phone Number *") },
+                        placeholder = { Text("e.g. 0911223344") },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
+                    )
+                    Text(
+                        "Default password: 111111 (Starts Inactive until activated by Admin)",
+                        fontSize = 11.sp,
+                        color = OrthodoxBlue,
+                        fontWeight = FontWeight.Medium
                     )
                     if (canPickChurch) {
                         ExposedDropdownMenuBox(
@@ -236,12 +243,13 @@ fun MemberManagementScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                                 name = newName.trim(),
                                 email = newEmail.trim(),
                                 roleId = com.example.orthodoxapp.utils.Constants.ROLE_MEMBER,
-                                churchId = targetChurchId
+                                churchId = targetChurchId,
+                                phone = newPhone.trim()
                             )
                         }
                         showAddDialog = false
                     },
-                    enabled = newName.isNotBlank() && newEmail.isNotBlank()
+                    enabled = newName.isNotBlank() && newEmail.isNotBlank() && newPhone.isNotBlank()
                 ) {
                     Text("Add Member")
                 }
@@ -254,6 +262,7 @@ fun MemberManagementScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
 
     // Member Detail & Verification History dialog
     selectedMemberDetail?.let { m ->
+        val isActive = m.status.equals("ACTIVE", true)
         val churchName = churches.find { it.id == m.churchId }?.name ?: m.organizationName ?: "Assigned Parish"
         val totalContribution = incomeRecords
             .filter { it.createdBy == m.id && it.status.equals("APPROVED", true) }
@@ -263,7 +272,7 @@ fun MemberManagementScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
             title = { Text(m.name, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ScopeBadge(m.status, if (m.status.equals("ACTIVE", true)) SuccessGreen else WarningOrange)
+                    ScopeBadge(m.status, if (isActive) SuccessGreen else WarningOrange)
                     Text("Email: ${m.email}", fontSize = 13.sp, color = TextPrimary)
                     Text("Phone: ${m.phone ?: "Not provided"}", fontSize = 13.sp, color = TextPrimary)
                     Text("Local Church: $churchName", fontSize = 13.sp, color = TextPrimary)
@@ -271,10 +280,23 @@ fun MemberManagementScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    selectedMemberForCert = m
-                    selectedMemberDetail = null
-                }) { Text("Issue Certificate") }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            viewModel.setUserActiveStatus(m.id, !isActive)
+                            selectedMemberDetail = null
+                        },
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = if (isActive) ErrorRed else SuccessGreen
+                        )
+                    ) {
+                        Text(if (isActive) "Deactivate" else "Activate")
+                    }
+                    Button(onClick = {
+                        selectedMemberForCert = m
+                        selectedMemberDetail = null
+                    }) { Text("Certificate") }
+                }
             },
             dismissButton = {
                 TextButton(onClick = { selectedMemberDetail = null }) { Text("Close") }

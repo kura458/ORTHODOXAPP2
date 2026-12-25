@@ -361,14 +361,9 @@ fun ApprovalCard(
             } else {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "Read-only audit view",
-                        fontSize = 12.sp,
-                        color = TextSecondary
-                    )
                     OutlinedButton(
                         onClick = onSuggestCorrection,
                         shape = RoundedCornerShape(10.dp)

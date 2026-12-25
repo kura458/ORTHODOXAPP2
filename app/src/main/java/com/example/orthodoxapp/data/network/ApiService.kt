@@ -56,6 +56,12 @@ interface ApiService {
         @Body request: AdminResetPasswordRequestDto
     ): Response<AdminResetPasswordResponseDto>
 
+    @POST("v1/auth/users/{userId}/status")
+    suspend fun setUserActiveStatus(
+        @Path("userId") userId: Long,
+        @Body request: SetUserStatusRequestDto
+    ): Response<UserDto>
+
     // --- FINANCIAL MODULE (/api/v1/financial) ---
     @GET("v1/financial/income")
     suspend fun getIncome(
@@ -173,6 +179,10 @@ data class LoginRequest(val email: String, val password: String)
 data class ChangePasswordRequestDto(
     val currentPassword: String,
     val newPassword: String
+)
+
+data class SetUserStatusRequestDto(
+    val isActive: Boolean
 )
 
 data class AdminResetPasswordRequestDto(val newPassword: String? = null)

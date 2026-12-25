@@ -116,6 +116,29 @@ class FinanceRepository(
         }
     }
 
+    suspend fun setUserActiveStatusOnServer(userId: Long, isActive: Boolean): Result<com.example.orthodoxapp.data.network.UserDto> {
+        return try {
+            val response = api.setUserActiveStatus(
+                userId,
+                com.example.orthodoxapp.data.network.SetUserStatusRequestDto(isActive)
+            )
+            val body = response.body()
+            if (response.isSuccessful && body != null) {
+                runCatching { dao.insertUser(body.toUserEntity()) }
+                Result.success(body)
+            } else {
+                val serverMessage = runCatching {
+                    response.errorBody()?.string()?.let { bodyStr ->
+                        org.json.JSONObject(bodyStr).optString("message").takeIf { it.isNotBlank() }
+                    }
+                }.getOrNull()
+                Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(response.code(), serverMessage)))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(e)))
+        }
+    }
+
     suspend fun requestPasswordReset(email: String): Result<Unit> {
         return try {
             val response = api.requestPasswordReset(

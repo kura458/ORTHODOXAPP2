@@ -92,8 +92,9 @@ public static class AppPermissions
                 ViewFinancialRecords,
                 ViewFinancialReports,
                 VerifyTransactions,
-                ReturnForCorrection,
+                ApproveTransactions,
                 RejectTransactions,
+                ReturnForCorrection,
                 AuditFinances,
                 ViewAuditLogs
             },

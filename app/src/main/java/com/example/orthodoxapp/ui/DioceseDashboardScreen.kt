@@ -82,6 +82,7 @@ fun DioceseDashboardScreen(
     val pendingAmount = pendingRecords.sumOf { it.amount }
 
     val isRefreshing by viewModel.isRefreshing.collectAsState()
+    val strings = com.example.orthodoxapp.util.LocalAppStrings.current
 
     val formatCurrency = { amount: Double -> "ETB ${String.format(Locale.getDefault(), "%,.2f", amount)}" }
     val formatCompact = { amount: Double -> "ETB ${String.format(Locale.getDefault(), "%,.0f", amount)}" }
@@ -93,7 +94,7 @@ fun DioceseDashboardScreen(
                 title = { 
                     Column {
                         Text(currentDioceseName, style = MaterialTheme.typography.labelSmall, color = OrthodoxGold, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                        Text("Diocese Dashboard", fontWeight = FontWeight.Black, color = PureLinen, fontSize = 22.sp)
+                        Text(strings.dioceseDashboardTitle, fontWeight = FontWeight.Black, color = PureLinen, fontSize = 22.sp)
                     }
                 },
                 actions = {
@@ -121,7 +122,7 @@ fun DioceseDashboardScreen(
                             onDismissRequest = { showMenu = false }
                         ) {
                             DropdownMenuItem(
-                                text = { Text("Settings") },
+                                text = { Text(strings.settings) },
                                 leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
                                 onClick = { 
                                     showMenu = false

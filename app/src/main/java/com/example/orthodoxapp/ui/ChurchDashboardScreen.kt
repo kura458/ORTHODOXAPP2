@@ -100,7 +100,7 @@ fun ChurchDashboardScreen(
                                 Icon(Icons.Default.AccountBalance, contentDescription = null, tint = OrthodoxGold, modifier = Modifier.size(14.dp))
                                 Spacer(Modifier.width(4.dp))
                                 Text(
-                                    text = "Administrator of $churchName",
+                                    text = "${strings.administratorOf} $churchName",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = OrthodoxGold,
                                     fontWeight = FontWeight.Medium
@@ -134,7 +134,7 @@ fun ChurchDashboardScreen(
                                     onDismissRequest = { showMenu = false }
                                 ) {
                                     DropdownMenuItem(
-                                        text = { Text("Settings") },
+                                        text = { Text(strings.settings) },
                                         leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
                                         onClick = { 
                                             showMenu = false
@@ -142,7 +142,7 @@ fun ChurchDashboardScreen(
                                         }
                                     )
                                     DropdownMenuItem(
-                                        text = { Text("Profile") },
+                                        text = { Text(strings.profile) },
                                         leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) },
                                         onClick = { 
                                             showMenu = false
@@ -150,7 +150,7 @@ fun ChurchDashboardScreen(
                                         }
                                     )
                                     DropdownMenuItem(
-                                        text = { Text("Logout") },
+                                        text = { Text(strings.signOut) },
                                         leadingIcon = { Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null) },
                                         onClick = { 
                                             showMenu = false
@@ -202,7 +202,7 @@ fun ChurchDashboardScreen(
                                 Icon(Icons.Default.AccountBalance, contentDescription = null, tint = OrthodoxGold, modifier = Modifier.padding(8.dp))
                             }
                             Spacer(Modifier.width(12.dp))
-                            Text("Net Parish Treasury", color = PureLinen.copy(alpha = 0.7f), fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            Text(strings.netParishTreasury, color = PureLinen.copy(alpha = 0.7f), fontSize = 14.sp, fontWeight = FontWeight.Medium)
                         }
                         
                         Spacer(Modifier.height(24.dp))
@@ -216,11 +216,11 @@ fun ChurchDashboardScreen(
                         Spacer(Modifier.height(24.dp))
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Column {
-                                Text("Income", color = PureLinen.copy(alpha = 0.5f), fontSize = 12.sp)
+                                Text(strings.income, color = PureLinen.copy(alpha = 0.5f), fontSize = 12.sp)
                                 Text("ETB ${String.format("%,.0f", totalIncome)}", color = SuccessGreen, fontWeight = FontWeight.Bold, fontSize = 18.sp)
                             }
                             Column(horizontalAlignment = Alignment.End) {
-                                Text("Expenses", color = PureLinen.copy(alpha = 0.5f), fontSize = 12.sp)
+                                Text(strings.expenses, color = PureLinen.copy(alpha = 0.5f), fontSize = 12.sp)
                                 Text("ETB ${String.format("%,.0f", totalExpense)}", color = ErrorRed, fontWeight = FontWeight.Bold, fontSize = 18.sp)
                             }
                         }
@@ -232,26 +232,26 @@ fun ChurchDashboardScreen(
             item {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     if (hasAdminPermission(com.example.orthodoxapp.utils.AppPermissions.RECORD_INCOME)) {
-                        ManagementActionCard("Income\nEntry", Icons.Default.AddCard, SuccessGreen, Modifier.weight(1f)) { onAddIncome() }
+                        ManagementActionCard(strings.incomeEntry, Icons.Default.AddCard, SuccessGreen, Modifier.weight(1f)) { onAddIncome() }
                     }
                     if (hasAdminPermission(com.example.orthodoxapp.utils.AppPermissions.RECORD_EXPENSE)) {
-                        ManagementActionCard("Expense\nEntry", Icons.Default.Payments, ErrorRed, Modifier.weight(1f)) { onAddExpense() }
+                        ManagementActionCard(strings.expenseEntry, Icons.Default.Payments, ErrorRed, Modifier.weight(1f)) { onAddExpense() }
                     }
                 }
                 Spacer(Modifier.height(16.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     if (hasAdminPermission(com.example.orthodoxapp.utils.AppPermissions.APPROVE_TRANSACTIONS)) {
-                        ManagementActionCard("Approve\nFunds", Icons.AutoMirrored.Filled.FactCheck, WarningOrange, Modifier.weight(1f)) { onNavigate("approvals") }
+                        ManagementActionCard(strings.approveFunds, Icons.AutoMirrored.Filled.FactCheck, WarningOrange, Modifier.weight(1f)) { onNavigate("approvals") }
                     }
                     if (hasAdminPermission(com.example.orthodoxapp.utils.AppPermissions.VIEW_FINANCIAL_REPORTS)) {
-                        ManagementActionCard("Audit\nReports", Icons.Default.Assessment, InfoBlue, Modifier.weight(1f)) { onNavigate("reports") }
+                        ManagementActionCard(strings.auditReports, Icons.Default.Assessment, InfoBlue, Modifier.weight(1f)) { onNavigate("reports") }
                     }
                 }
                 if (hasAdminPermission(com.example.orthodoxapp.utils.AppPermissions.MANAGE_USERS)) {
                     Spacer(Modifier.height(16.dp))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        ManagementActionCard("Manage\nUsers", Icons.Default.People, OrthodoxBlue, Modifier.weight(1f)) { onNavigate("users") }
-                        ManagementActionCard("Members\nRegistry", Icons.Default.Badge, SuccessGreen, Modifier.weight(1f)) { onNavigate("members") }
+                        ManagementActionCard(strings.manageUsers, Icons.Default.People, OrthodoxBlue, Modifier.weight(1f)) { onNavigate("users") }
+                        ManagementActionCard(strings.membersRegistry, Icons.Default.Badge, SuccessGreen, Modifier.weight(1f)) { onNavigate("members") }
                     }
                 }
             }
@@ -330,14 +330,14 @@ fun ChurchDashboardScreen(
                                             colors = ButtonDefaults.outlinedButtonColors(contentColor = ErrorRed),
                                             border = androidx.compose.foundation.BorderStroke(1.dp, ErrorRed.copy(alpha = 0.3f))
                                         ) {
-                                            Text("Reject")
+                                            Text(strings.reject)
                                         }
                                         Button(
                                             onClick = { viewModel.approveIncome(record.id) },
                                             modifier = Modifier.weight(1f),
                                             colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen)
                                         ) {
-                                            Text("Approve")
+                                            Text(strings.approve)
                                         }
                                     }
                                 }
@@ -360,121 +360,8 @@ fun ChurchDashboardScreen(
                         }
                         Spacer(Modifier.width(20.dp))
                         Column {
-                            Text("Total Parish Population", fontSize = 13.sp, color = Color(0xFF0369A1), fontWeight = FontWeight.Bold)
-                            Text("$memberCount Registered Members", fontSize = 24.sp, fontWeight = FontWeight.Black, color = Color(0xFF0C4A6E))
-                            Text("Real-time parish data synchronization", fontSize = 11.sp, color = Color(0xFF0EA5E9))
-                        }
-                    }
-                }
-            }
-
-            // --- 4. EXPENSE OVERSIGHT (DAILY/MONTHLY/ANNUAL) ---
-            item {
-                var selectedPeriod by remember { mutableIntStateOf(1) } // 0: Daily, 1: Monthly, 2: Annual
-                val periods = listOf("Daily", "Monthly", "Annual")
-                val cal = Calendar.getInstance()
-                val startTime = when(selectedPeriod) {
-                    0 -> { cal.set(Calendar.HOUR_OF_DAY, 0); cal.set(Calendar.MINUTE, 0); cal.timeInMillis }
-                    1 -> { cal.set(Calendar.DAY_OF_MONTH, 1); cal.set(Calendar.HOUR_OF_DAY, 0); cal.timeInMillis }
-                    else -> { cal.set(Calendar.MONTH, Calendar.JANUARY); cal.set(Calendar.DAY_OF_MONTH, 1); cal.timeInMillis }
-                }
-                val periodExpense = expenseRecords.filter { it.status == "APPROVED" && it.date >= startTime }.sumOf { it.amount }
-
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(24.dp),
-                    colors = CardDefaults.cardColors(containerColor = SurfaceWhite),
-                    elevation = CardDefaults.cardElevation(2.dp)
-                ) {
-                    Column(modifier = Modifier.padding(20.dp)) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("Expense Oversight", fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, color = TextPrimary)
-                            Surface(shape = RoundedCornerShape(8.dp), color = ErrorRed.copy(alpha = 0.1f)) {
-                                Text("ETB ${String.format("%,.0f", periodExpense)}", modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), color = ErrorRed, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                            }
-                        }
-                        Spacer(Modifier.height(16.dp))
-                        TabRow(
-                            selectedTabIndex = selectedPeriod,
-                            containerColor = Color.Transparent,
-                            contentColor = OrthodoxBlue,
-                            divider = {},
-                            indicator = { tabPositions ->
-                                TabRowDefaults.SecondaryIndicator(
-                                    modifier = Modifier.tabIndicatorOffset(tabPositions[selectedPeriod]),
-                                    color = OrthodoxBlue,
-                                    height = 2.dp
-                                )
-                            }
-                        ) {
-                        periods.forEachIndexed { index, title ->
-                                Tab(
-                                    selected = selectedPeriod == index,
-                                    onClick = { selectedPeriod = index },
-                                    text = { Text(title, fontSize = 12.sp, fontWeight = if (selectedPeriod == index) FontWeight.Bold else FontWeight.Normal) }
-                                )
-                            }
-                        }
-                        
-                        Spacer(Modifier.height(16.dp))
-                        
-                        val filteredPeriodExpenses = expenseRecords.filter { it.status == "APPROVED" && it.date >= startTime }.sortedByDescending { it.date }.take(3)
-                        
-                        if (filteredPeriodExpenses.isEmpty()) {
-                            Text("No expenses recorded for this period.", fontSize = 11.sp, color = TextSecondary, modifier = Modifier.padding(vertical = 8.dp))
-                        } else {
-                            filteredPeriodExpenses.forEach { exp ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(exp.category, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
-                                        Text(java.text.SimpleDateFormat("MMM dd", java.util.Locale.getDefault()).format(java.util.Date(exp.date)), fontSize = 10.sp, color = TextSecondary)
-                                    }
-                                    Text("-ETB ${String.format("%,.0f", exp.amount)}", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = ErrorRed)
-                                }
-                            }
-                            if (expenseRecords.filter { it.status == "APPROVED" && it.date >= startTime }.size > 3) {
-                                TextButton(
-                                    onClick = { onNavigate("reports") },
-                                    modifier = Modifier.align(Alignment.End),
-                                    contentPadding = PaddingValues(0.dp)
-                                ) {
-                                    Text("View All", fontSize = 11.sp, color = OrthodoxBlue)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // --- 5. REVENUE CHART ---
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(24.dp),
-                    colors = CardDefaults.cardColors(containerColor = SurfaceWhite),
-                    elevation = CardDefaults.cardElevation(2.dp)
-                ) {
-                    Column(modifier = Modifier.padding(24.dp)) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("Revenue Flow", fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, color = TextPrimary)
-                            Text("Annual Performance (EC)", fontSize = 12.sp, color = TextSecondary)
-                        }
-                        Spacer(Modifier.height(24.dp))
-                        Box(modifier = Modifier.height(180.dp).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            if (monthlyData.all { it == 0f }) {
-                                Text("No approved revenue recorded for this year yet.", fontSize = 13.sp, color = TextSecondary)
-                            } else {
-                                SimpleBarChart(
-                                    data = monthlyData,
-                                    labels = monthLabels,
-                                    barColor = OrthodoxBlue,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
+                            Text(strings.totalParishPopulation, fontSize = 13.sp, color = Color(0xFF0369A1), fontWeight = FontWeight.Bold)
+                            Text("$memberCount ${strings.registeredMembersLabel}", fontSize = 24.sp, fontWeight = FontWeight.Black, color = Color(0xFF0C4A6E))
                         }
                     }
                 }
@@ -483,8 +370,8 @@ fun ChurchDashboardScreen(
             // --- 5. RECENT TRANSACTIONS ---
             item {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Recent Transactions", fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, color = TextPrimary)
-                    TextButton(onClick = { onNavigate("transactions") }) { Text("View All") }
+                    Text(strings.recentTransactionsTitle, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, color = TextPrimary)
+                    TextButton(onClick = { onNavigate("transactions") }) { Text(strings.viewAll) }
                 }
             }
 
@@ -516,24 +403,15 @@ fun ChurchDashboardScreen(
 
             // --- 7. ADMIN TOOLS ---
             item {
-                Text("Administrative Operations", fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, color = TextPrimary)
+                Text(strings.administrativeOperations, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, color = TextPrimary)
                 Spacer(Modifier.height(16.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ManagementActionHorizontal(title = "Parish Personnel", subtitle = "Clergy & church staff registry", icon = Icons.Default.PeopleAlt, color = Color(0xFF10B981)) { onNavigate("personnel") }
-                    ManagementActionHorizontal(title = "Member Registry", subtitle = "Manage tithes & parish members", icon = Icons.Default.Groups, color = Color(0xFF0EA5E9)) { onNavigate(Screen.Members.route) }
-                    ManagementActionHorizontal(title = "Accounts & Treasury", subtitle = "Manage bank accounts & funds", icon = Icons.Default.AccountBalance, color = Color(0xFFF59E0B)) { onNavigate(Screen.Treasury.route) }
+                    ManagementActionHorizontal(title = strings.parishPersonnel, subtitle = strings.staffAndUsers, icon = Icons.Default.PeopleAlt, color = Color(0xFF10B981)) { onNavigate("personnel") }
+                    ManagementActionHorizontal(title = strings.memberManagementTitle, subtitle = strings.registeredMembersLabel, icon = Icons.Default.Groups, color = Color(0xFF0EA5E9)) { onNavigate(Screen.Members.route) }
+                    ManagementActionHorizontal(title = strings.accountsAndTreasury, subtitle = strings.netParishTreasury, icon = Icons.Default.AccountBalance, color = Color(0xFFF59E0B)) { onNavigate(Screen.Treasury.route) }
                 }
             }
 
-            // --- 8. STRATEGIC MANAGEMENT ---
-            item {
-                Text("Strategic Growth", fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, color = TextPrimary)
-                Spacer(Modifier.height(16.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ManagementActionHorizontal(title = "Chure Groups", subtitle = "Traditional mutual aid systems", icon = Icons.Default.Groups, color = Color(0xFF06B6D4)) { onNavigate("chure") }
-                    ManagementActionHorizontal(title = "Parish Development", subtitle = "Strategic projects & vision 2026", icon = Icons.AutoMirrored.Filled.TrendingUp, color = Color(0xFF8B5CF6)) { onNavigate("projects") }
-                }
-            }
         }
     }
 }

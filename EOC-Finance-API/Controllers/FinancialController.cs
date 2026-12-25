@@ -439,6 +439,12 @@ public class FinancialController : ControllerBase
             if (request.MemberId != scope.UserId)
                 return StatusCode(StatusCodes.Status403Forbidden, new { code = "MEMBER_SCOPE_FORBIDDEN", message = "Members can only submit contributions for their own account." });
 
+            if (request.Category.Trim().Equals("Tithe", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!scope.ChurchId.HasValue || request.ChurchId != scope.ChurchId.Value)
+                    return StatusCode(StatusCodes.Status403Forbidden, new { code = "TITHE_LOCAL_CHURCH_ONLY", message = "Tithe (Asrat) can only be given to your assigned local church." });
+            }
+
             var targetChurchActive = await _context.Churches.AsNoTracking()
                 .AnyAsync(c => c.Id == request.ChurchId && c.Status == "ACTIVE", ct);
             if (!targetChurchActive)

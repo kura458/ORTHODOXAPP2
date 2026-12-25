@@ -55,14 +55,15 @@ fun AdminDashboardScreen(
     val users by viewModel.users.collectAsState(initial = emptyList())
     val membersCount = users.filter { it.roleId == com.example.orthodoxapp.utils.Constants.ROLE_MEMBER }.size
     val pendingRecords = incomes.filter { it.status == "PENDING" }
+    val strings = com.example.orthodoxapp.util.LocalAppStrings.current
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { 
                     Column {
-                        Text("EOTC Patriarchate", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Black, color = PureLinen)
-                        Text("National Administrative Dashboard", style = MaterialTheme.typography.labelSmall, color = OrthodoxGold, letterSpacing = 1.sp)
+                        Text(strings.patriarchateTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Black, color = PureLinen)
+                        Text(strings.nationalDashboardSubtitle, style = MaterialTheme.typography.labelSmall, color = OrthodoxGold, letterSpacing = 1.sp)
                     }
                 },
                 actions = {
@@ -91,7 +92,7 @@ fun AdminDashboardScreen(
                             onDismissRequest = { showMenu = false }
                         ) {
                             DropdownMenuItem(
-                                text = { Text("Settings") },
+                                text = { Text(strings.settings) },
                                 leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
                                 onClick = { 
                                     showMenu = false
@@ -99,7 +100,7 @@ fun AdminDashboardScreen(
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text("Profile") },
+                                text = { Text(strings.profile) },
                                 leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) },
                                 onClick = { 
                                     showMenu = false
@@ -107,7 +108,7 @@ fun AdminDashboardScreen(
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text("Logout") },
+                                text = { Text(strings.signOut) },
                                 leadingIcon = { Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null) },
                                 onClick = { 
                                     showMenu = false
@@ -141,9 +142,9 @@ fun AdminDashboardScreen(
             item {
                 Column {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("National Summary", fontWeight = FontWeight.Black, fontSize = 22.sp, color = TextPrimary)
+                        Text(strings.nationalSummary, fontWeight = FontWeight.Black, fontSize = 22.sp, color = TextPrimary)
                         TextButton(onClick = { onNavigate("reports") }) {
-                            Text("View Full Reports", color = OrthodoxBlue)
+                            Text(strings.viewFullReports, color = OrthodoxBlue)
                         }
                     }
                     Spacer(Modifier.height(16.dp))
@@ -161,7 +162,7 @@ fun AdminDashboardScreen(
                                     Icon(Icons.Default.Public, contentDescription = null, tint = OrthodoxGold, modifier = Modifier.padding(12.dp))
                                 }
                                 Spacer(Modifier.width(16.dp))
-                                Text("National Church Treasury", color = PureLinen.copy(alpha = 0.7f), fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                Text(strings.nationalTreasury, color = PureLinen.copy(alpha = 0.7f), fontWeight = FontWeight.Bold, fontSize = 14.sp)
                             }
                             Spacer(Modifier.height(24.dp))
                             Text(formatCurrency(netBalance.toDouble()), color = PureLinen, fontSize = 36.sp, fontWeight = FontWeight.Black)
@@ -169,11 +170,11 @@ fun AdminDashboardScreen(
                             Spacer(Modifier.height(24.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("National Income", color = PureLinen.copy(alpha = 0.5f), fontSize = 11.sp)
+                                    Text(strings.nationalIncome, color = PureLinen.copy(alpha = 0.5f), fontSize = 11.sp)
                                     Text(formatCurrency(totalIncome.toDouble()), color = SuccessGreen, fontSize = 16.sp, fontWeight = FontWeight.Black)
                                 }
                                 Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-                                    Text("National Expense", color = PureLinen.copy(alpha = 0.5f), fontSize = 11.sp)
+                                    Text(strings.nationalExpense, color = PureLinen.copy(alpha = 0.5f), fontSize = 11.sp)
                                     Text(formatCurrency(totalExpense.toDouble()), color = ErrorRed, fontSize = 16.sp, fontWeight = FontWeight.Black)
                                 }
                             }
@@ -184,9 +185,9 @@ fun AdminDashboardScreen(
                     
                     // Stats Grid
                     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        StatSmallCard("Dioceses", "${dioceses.size}", Icons.Default.LocationCity, InfoBlue, Modifier.weight(1f))
-                        StatSmallCard("Churches", "${churches.size}", Icons.Default.AccountBalance, OrthodoxGold, Modifier.weight(1f))
-                        StatSmallCard("Members", "$membersCount", Icons.Default.Groups, Color(0xFF10B981), Modifier.weight(1f))
+                        StatSmallCard(strings.dioceses, "${dioceses.size}", Icons.Default.LocationCity, InfoBlue, Modifier.weight(1f))
+                        StatSmallCard(strings.churches, "${churches.size}", Icons.Default.AccountBalance, OrthodoxGold, Modifier.weight(1f))
+                        StatSmallCard(strings.members, "$membersCount", Icons.Default.Groups, Color(0xFF10B981), Modifier.weight(1f))
                     }
                 }
             }
@@ -201,14 +202,22 @@ fun AdminDashboardScreen(
                 ) {
                     Column(modifier = Modifier.padding(24.dp)) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("Financial Performance", fontWeight = FontWeight.Black, fontSize = 18.sp, color = TextPrimary)
+                            Text(strings.financialPerformance, fontWeight = FontWeight.Black, fontSize = 18.sp, color = TextPrimary)
                             Text("Year-to-Date", fontSize = 12.sp, color = TextSecondary)
                         }
                         Spacer(Modifier.height(24.dp))
                         Box(Modifier.height(200.dp).fillMaxWidth()) {
+                            val monthlyData = remember(incomes) {
+                                (0..11).map { idx ->
+                                    incomes.filter {
+                                        it.status.equals("APPROVED", ignoreCase = true) &&
+                                            com.example.orthodoxapp.util.EthiopianDateUtils.getEthiopianMonth(it.date) == idx
+                                    }.sumOf { it.amount }.toFloat()
+                                }
+                            }
                             SimpleBarChart(
-                                data = listOf(60f, 75f, 50f, 90f, 100f, 120f, 110f, 95f, 130f, 140f, 125f, 150f),
-                                labels = listOf("Sep", "Oct", "Nov", "Dec", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug"),
+                                data = monthlyData,
+                                labels = strings.ethiopianMonths.take(12),
                                 barColor = OrthodoxBlue,
                                 modifier = Modifier.fillMaxSize()
                             )
@@ -227,8 +236,8 @@ fun AdminDashboardScreen(
                 ) {
                     Column(modifier = Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("National Church Map", fontWeight = FontWeight.Black, fontSize = 18.sp, color = TextPrimary)
-                            TextButton(onClick = { onNavigate("national_map") }) { Text("Explore Map") }
+                            Text(strings.nationalChurchMap, fontWeight = FontWeight.Black, fontSize = 18.sp, color = TextPrimary)
+                            TextButton(onClick = { onNavigate("national_map") }) { Text(strings.exploreMap) }
                         }
                         Spacer(Modifier.height(16.dp))
                         val geoVerifiedCount = churches.count { it.latitude != null && it.longitude != null }
@@ -257,7 +266,7 @@ fun AdminDashboardScreen(
             // --- 4. PERFORMANCE LEAGUE ---
             item {
                 Column {
-                    Text("Regional Performance", fontWeight = FontWeight.Black, fontSize = 20.sp, color = TextPrimary)
+                    Text(strings.regionalPerformance, fontWeight = FontWeight.Black, fontSize = 20.sp, color = TextPrimary)
                     Spacer(Modifier.height(16.dp))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         PerformanceTableCard("Top Performing", dioceses.take(3), SuccessGreen, Modifier.weight(1f))

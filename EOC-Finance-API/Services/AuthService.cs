@@ -39,6 +39,7 @@ namespace EOC.Finance.API.Services
         Task<PasswordResetConfirmResult> ConfirmPasswordResetAsync(ConfirmPasswordResetDto dto, CancellationToken ct = default);
         Task<UserDto?> UpdateOwnProfileAsync(long userId, UpdateProfileDto dto, CancellationToken ct = default);
         Task<(bool Succeeded, int StatusCode, string? ErrorCode, string? ErrorMessage)> ChangeOwnPasswordAsync(long userId, ChangePasswordDto dto, CancellationToken ct = default);
+        Task<(bool Succeeded, int StatusCode, string? ErrorCode, string? ErrorMessage, UserDto? User)> SetUserActiveStatusAsync(long targetUserId, bool isActive, UserScope actorScope, CancellationToken ct = default);
         Task<AdminResetPasswordResult> AdminResetPasswordAsync(long targetUserId, string? newPassword, UserScope actorScope, CancellationToken ct = default);
     }
 
@@ -463,6 +464,12 @@ namespace EOC.Finance.API.Services
                     "An account with this phone number already exists.", null);
             }
 
+            if (targetRole == AppRoles.Member && string.IsNullOrWhiteSpace(dto.Phone))
+            {
+                return new AccountCreationResult(false, 400, "PHONE_REQUIRED",
+                    "Phone number is required when adding a member.", null);
+            }
+
             var rawTokenBytes = RandomNumberGenerator.GetBytes(24);
             var rawToken = Convert.ToBase64String(rawTokenBytes)
                 .Replace("+", "-")
@@ -478,7 +485,7 @@ namespace EOC.Finance.API.Services
                 Phone = dto.Phone?.Trim(),
                 PasswordHash = string.Empty,
                 IsActive = false,
-                MustSetPassword = true,
+                MustSetPassword = targetRole != AppRoles.Member,
                 VerificationStatus = "APPROVED",
                 PasswordSetupTokenHash = tokenHash,
                 PasswordSetupExpiresAtUtc = expiresAt,
@@ -489,6 +496,11 @@ namespace EOC.Finance.API.Services
                 IntermediateUnitId = effectiveIntermediateUnitId,
                 DepartmentId = dto.DepartmentId
             };
+
+            if (targetRole == AppRoles.Member)
+            {
+                user.PasswordHash = _passwordHasher.HashPassword(user, "111111");
+            }
 
             _context.Users.Add(user);
             await _context.SaveChangesAsync(ct);
@@ -859,6 +871,100 @@ namespace EOC.Finance.API.Services
             return (true, StatusCodes.Status200OK, null, null);
         }
 
+        public async Task<(bool Succeeded, int StatusCode, string? ErrorCode, string? ErrorMessage, UserDto? User)> SetUserActiveStatusAsync(
+            long targetUserId, bool isActive, UserScope actorScope, CancellationToken ct = default)
+        {
+            if (actorScope.Role != AppRoles.Admin)
+                return (false, StatusCodes.Status403Forbidden, "ROLE_FORBIDDEN", "Only administrators can change account status.", null);
+
+            if (targetUserId == actorScope.UserId)
+                return (false, StatusCodes.Status400BadRequest, "SELF_STATUS_FORBIDDEN", "You cannot deactivate your own account.", null);
+
+            var target = await _context.Users
+                .Include(u => u.Church)
+                .Include(u => u.Diocese)
+                .FirstOrDefaultAsync(u => u.Id == targetUserId, ct);
+
+            if (target == null)
+                return (false, StatusCodes.Status404NotFound, "USER_NOT_FOUND", "User not found.", null);
+
+            if (actorScope.OrganizationType != OrganizationTypes.Patriarchate)
+            {
+                var targetRole = AppRoles.FromRoleId(target.RoleId);
+                var roleAllowed = actorScope.OrganizationType switch
+                {
+                    OrganizationTypes.Diocese => targetRole is AppRoles.Admin or AppRoles.Cashier or AppRoles.Controller or AppRoles.Member,
+                    OrganizationTypes.Woreda => targetRole is AppRoles.Admin or AppRoles.Cashier or AppRoles.Controller or AppRoles.Member,
+                    OrganizationTypes.LocalChurch => targetRole is AppRoles.Cashier or AppRoles.Controller or AppRoles.Member,
+                    _ => false
+                };
+
+                if (!roleAllowed)
+                    return (false, StatusCodes.Status403Forbidden, "ROLE_HIERARCHY_FORBIDDEN",
+                        $"Admin at {actorScope.OrganizationType} cannot change status for {targetRole ?? "this role"}.", null);
+
+                var inScope = actorScope.OrganizationType switch
+                {
+                    OrganizationTypes.LocalChurch => actorScope.ChurchId.HasValue && target.ChurchId == actorScope.ChurchId.Value,
+                    OrganizationTypes.Woreda => actorScope.IntermediateUnitId.HasValue &&
+                        (target.IntermediateUnitId == actorScope.IntermediateUnitId.Value ||
+                         (target.ChurchId.HasValue && await _context.Churches.AsNoTracking().AnyAsync(
+                             c => c.Id == target.ChurchId.Value && c.IntermediateUnitId == actorScope.IntermediateUnitId.Value, ct))),
+                    OrganizationTypes.Diocese => actorScope.DioceseId.HasValue &&
+                        (target.DioceseId == actorScope.DioceseId.Value ||
+                         (target.ChurchId.HasValue && await _context.Churches.AsNoTracking().AnyAsync(
+                             c => c.Id == target.ChurchId.Value && c.DioceseId == actorScope.DioceseId.Value, ct))),
+                    _ => false
+                };
+
+                if (!inScope)
+                    return (false, StatusCodes.Status403Forbidden, "ORG_SCOPE_FORBIDDEN",
+                        "Target user is outside your assigned organizational scope.", null);
+            }
+
+            target.IsActive = isActive;
+            if (isActive && target.VerificationStatus == "PENDING_VERIFICATION")
+            {
+                target.VerificationStatus = "APPROVED";
+                target.ReviewedByUserId = actorScope.UserId;
+                target.ReviewedAtUtc = DateTime.UtcNow;
+            }
+
+            _context.AuditLogs.Add(new AuditLog
+            {
+                UserId = actorScope.UserId,
+                Action = isActive ? "USER_ACTIVATED" : "USER_DEACTIVATED",
+                TableName = "Users",
+                RecordId = target.Id,
+                Details = $"TargetUserId={target.Id}; Email={target.Email}; IsActive={isActive}",
+                Timestamp = DateTime.UtcNow
+            });
+
+            await _context.SaveChangesAsync(ct);
+
+            var dto = new UserDto
+            {
+                Id = target.Id,
+                Name = target.Name,
+                Email = target.Email,
+                Phone = target.Phone,
+                Address = target.Address,
+                MemberCode = target.MemberCode,
+                VerificationStatus = target.VerificationStatus,
+                IsActive = target.IsActive,
+                RoleId = target.RoleId,
+                RoleName = AppRoles.FromRoleId(target.RoleId) ?? string.Empty,
+                OrganizationId = target.OrganizationId,
+                ChurchId = target.ChurchId,
+                ChurchName = target.Church?.Name,
+                DioceseId = target.DioceseId,
+                DioceseName = target.Diocese?.Name,
+                IntermediateUnitId = target.IntermediateUnitId,
+                DepartmentId = target.DepartmentId
+            };
+            return (true, StatusCodes.Status200OK, null, null, dto);
+        }
+
         private static string HashChallengeOtp(string salt, string otp)
         {
             var bytes = SHA256.HashData(Encoding.UTF8.GetBytes($"{salt}:{otp}"));
@@ -888,16 +994,31 @@ namespace EOC.Finance.API.Services
             var targetRole = AppRoles.FromRoleId(user.RoleId);
             var targetOrgType = user.Organization?.OrganizationType ?? InferOrgTypeFromUser(user);
 
+            if (user.Id == actorScope.UserId)
+            {
+                return new AdminResetPasswordResult(false, 403, "SELF_RESET_FORBIDDEN",
+                    "Administrators cannot reset their own password. A higher-level administrator must reset it.", null);
+            }
+
+            if (targetRole == AppRoles.Admin &&
+                string.Equals(targetOrgType, actorScope.OrganizationType, StringComparison.OrdinalIgnoreCase))
+            {
+                return new AdminResetPasswordResult(false, 403, "SAME_LEVEL_ADMIN_FORBIDDEN",
+                    "An administrator cannot reset another administrator at the same organizational level.", null);
+            }
+
             bool inScope = false;
             if (actorScope.Role == AppRoles.Admin)
             {
                 inScope = actorScope.OrganizationType switch
                 {
-                    OrganizationTypes.Patriarchate => true,
+                    OrganizationTypes.Patriarchate => !(targetRole == AppRoles.Admin && targetOrgType == OrganizationTypes.Patriarchate),
                     OrganizationTypes.Diocese => actorScope.DioceseId.HasValue &&
                                                  user.DioceseId == actorScope.DioceseId.Value &&
-                                                 targetOrgType != OrganizationTypes.Patriarchate,
-                    OrganizationTypes.Woreda => await IsUserInWoredaScopeAsync(actorScope, user, targetRole, targetOrgType, ct),
+                                                 targetOrgType != OrganizationTypes.Patriarchate &&
+                                                 !(targetRole == AppRoles.Admin && targetOrgType == OrganizationTypes.Diocese),
+                    OrganizationTypes.Woreda => await IsUserInWoredaScopeAsync(actorScope, user, targetRole, targetOrgType, ct) &&
+                                                !(targetRole == AppRoles.Admin && targetOrgType == OrganizationTypes.Woreda),
                     OrganizationTypes.LocalChurch => actorScope.ChurchId.HasValue &&
                                                      user.ChurchId == actorScope.ChurchId.Value &&
                                                      targetRole is AppRoles.Cashier or AppRoles.Controller or AppRoles.Member,

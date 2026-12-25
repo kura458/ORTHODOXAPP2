@@ -146,30 +146,27 @@ fun ControllerDashboardScreen(
                     colors = CardDefaults.cardColors(containerColor = SurfaceWhite)
                 ) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                            Text("Reconciliation Summary", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = TextPrimary)
-                            ScopeBadge(if (canApprove) "Approve/Reject Enabled" else "Read-Only + Correction Notes", if (canApprove) SuccessGreen else InfoBlue)
-                        }
+                        Text("Reconciliation Summary", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = TextPrimary)
                         Text("Verified Net Balance: ${formatEtb(approvedTotal)}", fontWeight = FontWeight.Bold, color = OrthodoxBlue, fontSize = 14.sp)
-                        Text("Rejected Entries: $rejectedCount • Pending Verification: $pendingReviews", fontSize = 12.sp, color = TextSecondary)
+                        Text("Rejected: $rejectedCount • Pending: $pendingReviews", fontSize = 12.sp, color = TextSecondary)
                     }
                 }
             }
 
             item {
-                Text("Controller & Audit Workspace", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = TextPrimary)
+                Text("Controller Workspace", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = TextPrimary)
                 Spacer(Modifier.height(10.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ManagementActionHorizontal("Pending Reviews & Corrections", "Review, approve/reject, or suggest corrections", Icons.AutoMirrored.Filled.FactCheck, WarningOrange) {
+                    ManagementActionHorizontal("Pending Approvals", "Approve or reject items", Icons.AutoMirrored.Filled.FactCheck, WarningOrange) {
                         onNavigate(Screen.Approvals.route)
                     }
-                    ManagementActionHorizontal("Financial Monitoring", "Inspect full transaction ledger", Icons.AutoMirrored.Filled.ReceiptLong, OrthodoxBlue) {
+                    ManagementActionHorizontal("Transactions", "View ledger", Icons.AutoMirrored.Filled.ReceiptLong, OrthodoxBlue) {
                         onNavigate(Screen.Transactions.route)
                     }
-                    ManagementActionHorizontal("Reports & Reconciliation", "Generate official financial statements", Icons.Default.Assessment, SuccessGreen) {
+                    ManagementActionHorizontal("Reports", "Financial statements", Icons.Default.Assessment, SuccessGreen) {
                         onNavigate(Screen.Reports.route)
                     }
-                    ManagementActionHorizontal("Audit History", "Inspect immutable audit trail", Icons.Default.History, InfoBlue) {
+                    ManagementActionHorizontal("Audit Trail", "View activity log", Icons.Default.History, InfoBlue) {
                         onNavigate(Screen.AuditLogs.route)
                     }
                 }

@@ -47,15 +47,24 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GlobalPaymentScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
-    val donationTypes = listOf("Tithe", "Building Fund", "Monthly Offering", "Vow", "Donation", "Charity", "Other")
+    val strings = com.example.orthodoxapp.util.LocalAppStrings.current
+    val donationTypes = listOf("Tithe", "Offering", "Vow", "Donation", "Charity", "Other")
+    val donationTypeLabels = mapOf(
+        "Tithe" to strings.purposeTithe,
+        "Offering" to strings.purposeOffering,
+        "Vow" to strings.purposeVow,
+        "Donation" to strings.purposeDonation,
+        "Charity" to strings.purposeCharity,
+        "Other" to strings.purposeOther
+    )
     var selectedDonationType by remember { mutableStateOf(donationTypes.first()) }
     
     val currencyCode = "ETB"
     var amountInput by remember { mutableStateOf("") }
     
     val localMethods = listOf(
-        PaymentMethod("Telebirr", "Mobile Money", Icons.Default.AccountBalance, Color(0xFF0066FF)),
-        PaymentMethod("Bank Transfer", "Ethiopian Banks", Icons.Default.AccountBalance, Color(0xFFB45309))
+        PaymentMethod("Telebirr", strings.methodMobileMoney, Icons.Default.AccountBalance, Color(0xFF0066FF)),
+        PaymentMethod("Bank Transfer", strings.methodEthiopianBanks, Icons.Default.AccountBalance, Color(0xFFB45309))
     )
 
     val currentMethods = localMethods
@@ -121,7 +130,6 @@ fun GlobalPaymentScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
     val gatewayState by viewModel.gatewayPaymentState.collectAsState()
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
-    val strings = com.example.orthodoxapp.util.LocalAppStrings.current
 
     DisposableEffect(Unit) {
         onDispose { viewModel.resetGatewayPaymentState() }
@@ -172,7 +180,8 @@ fun GlobalPaymentScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                             
                             Button(
                                 onClick = {
-                                    val targetChurchId = if (currentRole == UserRole.MEMBER) {
+                                    val isTithe = selectedDonationType.equals("Tithe", ignoreCase = true)
+                                    val targetChurchId = if (currentRole == UserRole.MEMBER && !isTithe) {
                                         selectedChurchId ?: viewModel.currentUser.value?.churchId ?: availableChurches.firstOrNull()?.id
                                     } else {
                                         viewModel.currentUser.value?.churchId ?: availableChurches.firstOrNull()?.id
@@ -300,28 +309,52 @@ fun GlobalPaymentScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                     }
                 }
 
-                // 0. Select Church / Parish (Members can give to any active church)
+                // 0. Select Church / Parish
+                // Business rule: Tithe (Asrat) goes only to the member's assigned local church;
+                // other gifts can be given to any active church.
                 if (currentRole == UserRole.MEMBER && availableChurches.isNotEmpty()) {
-                    val chosenChurch = availableChurches.find { it.id == selectedChurchId } ?: availableChurches.first()
+                    val isTithe = selectedDonationType.equals("Tithe", ignoreCase = true)
+                    val assignedChurch = availableChurches.find { it.id == currentUser?.churchId }
+                    val chosenChurch = if (isTithe) {
+                        assignedChurch ?: availableChurches.first()
+                    } else {
+                        availableChurches.find { it.id == selectedChurchId } ?: availableChurches.first()
+                    }
                     Column {
                         Text(strings.churches, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = TextPrimary)
                         Spacer(Modifier.height(8.dp))
-                        OutlinedButton(
-                            onClick = { showChurchSelector = true },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, OrthodoxBlue.copy(alpha = 0.5f))
-                        ) {
-                            Row(
+                        if (isTithe) {
+                            OutlinedTextField(
+                                value = chosenChurch.name,
+                                onValueChange = { _ -> },
+                                readOnly = true,
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                shape = RoundedCornerShape(12.dp),
+                                leadingIcon = { Icon(Icons.Default.AccountBalance, contentDescription = null, tint = OrthodoxBlue) },
+                                supportingText = { Text("Tithe (Asrat) is directed to your assigned local church.") },
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    unfocusedBorderColor = OrthodoxBlue.copy(alpha = 0.5f),
+                                    focusedBorderColor = OrthodoxBlue
+                                )
+                            )
+                        } else {
+                            OutlinedButton(
+                                onClick = { showChurchSelector = true },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, OrthodoxBlue.copy(alpha = 0.5f))
                             ) {
-                                Text(chosenChurch.name, color = TextPrimary, modifier = Modifier.weight(1f))
-                                Icon(Icons.Default.AccountBalance, contentDescription = null, tint = OrthodoxBlue)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(chosenChurch.name, color = TextPrimary, modifier = Modifier.weight(1f))
+                                    Icon(Icons.Default.AccountBalance, contentDescription = null, tint = OrthodoxBlue)
+                                }
                             }
                         }
-                        if (showChurchSelector) {
+                        if (!isTithe && showChurchSelector) {
                             AlertDialog(
                                 onDismissRequest = { showChurchSelector = false },
                                 title = { Text(strings.churches) },
@@ -362,7 +395,7 @@ fun GlobalPaymentScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                             FilterChip(
                                 selected = isSelected,
                                 onClick = { selectedDonationType = type },
-                                label = { Text(type) },
+                                label = { Text(donationTypeLabels[type] ?: type) },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = OrthodoxGold,
                                     selectedLabelColor = Color.Black
@@ -428,7 +461,8 @@ fun GlobalPaymentScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                                 }
                                 Spacer(Modifier.width(16.dp))
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(method.name, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                                    val displayMethodName = if (method.name == "Bank Transfer") strings.methodBankTransfer else strings.methodTelebirr
+                                    Text(displayMethodName, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                                     Text(method.region, fontSize = 12.sp, color = TextSecondary)
                                 }
                                 if (isSelected) {
@@ -443,7 +477,7 @@ fun GlobalPaymentScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                 // 3.5 Method-Specific Inputs
                 if (selectedMethod.name == "Bank Transfer") {
                     Column {
-                        Text("Select Your Bank", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = TextPrimary)
+                        Text(strings.selectYourBank, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = TextPrimary)
                         Spacer(Modifier.height(8.dp))
                         OutlinedButton(
                             onClick = { showBankSelector = true },

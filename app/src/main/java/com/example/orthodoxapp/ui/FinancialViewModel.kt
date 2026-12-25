@@ -561,6 +561,20 @@ class FinancialViewModel(
         }
     }
 
+    fun setUserActiveStatus(userId: Long, isActive: Boolean) {
+        viewModelScope.launch {
+            _actionState.value = ActionState.Loading
+            val result = repository.setUserActiveStatusOnServer(userId, isActive)
+            if (result.isSuccess) {
+                _actionState.value = ActionState.Success
+            } else {
+                _actionState.value = ActionState.Error(
+                    result.exceptionOrNull()?.message ?: "Failed to update account status."
+                )
+            }
+        }
+    }
+
     fun confirmPasswordReset(email: String, newPasswordRaw: String) {
         viewModelScope.launch {
             val resetToken = _serverResetToken
@@ -1086,13 +1100,14 @@ class FinancialViewModel(
         }
     }
 
-    fun addUser(name: String, email: String, roleId: Long, churchId: Long? = null, dioceseId: Long? = null) {
+    fun addUser(name: String, email: String, roleId: Long, churchId: Long? = null, dioceseId: Long? = null, phone: String? = null) {
         viewModelScope.launch {
             _actionState.value = ActionState.Loading
             val created = repository.createManagedAccount(
                 com.example.orthodoxapp.data.network.CreateAccountRequest(
                     name = name.trim(),
                     email = email.trim().lowercase(),
+                    phone = phone?.trim()?.takeIf { it.isNotEmpty() },
                     roleId = roleId,
                     churchId = churchId,
                     dioceseId = dioceseId

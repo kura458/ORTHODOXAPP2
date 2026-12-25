@@ -64,6 +64,7 @@ fun WoredaDashboardScreen(
         scopedExpenses.count { it.status.equals("PENDING", true) || it.status.equals("SUBMITTED", true) }
     val unsyncedCount = pendingCount
 
+    val strings = com.example.orthodoxapp.util.LocalAppStrings.current
     val formatEtb = { amount: Double -> "ETB ${String.format(Locale.getDefault(), "%,.0f", amount)}" }
 
     Scaffold(
@@ -72,7 +73,7 @@ fun WoredaDashboardScreen(
                 title = {
                     Column {
                         Text(woredaName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Black, color = PureLinen)
-                        Text("WOREDA ADMIN • BETEKIHINET", style = MaterialTheme.typography.labelSmall, color = OrthodoxGold, letterSpacing = 0.8.sp)
+                        Text(strings.woredaAdminSubtitle, style = MaterialTheme.typography.labelSmall, color = OrthodoxGold, letterSpacing = 0.8.sp)
                     }
                 },
                 actions = {
@@ -95,17 +96,17 @@ fun WoredaDashboardScreen(
                         }
                         DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
                             DropdownMenuItem(
-                                text = { Text("Profile") },
+                                text = { Text(strings.profile) },
                                 leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) },
                                 onClick = { showMenu = false; onNavigate(Screen.Profile.route) }
                             )
                             DropdownMenuItem(
-                                text = { Text("Settings") },
+                                text = { Text(strings.settings) },
                                 leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
                                 onClick = { showMenu = false; onNavigate(Screen.Settings.route) }
                             )
                             DropdownMenuItem(
-                                text = { Text("Logout") },
+                                text = { Text(strings.signOut) },
                                 leadingIcon = { Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null) },
                                 onClick = { showMenu = false; onLogout() }
                             )
@@ -149,10 +150,10 @@ fun WoredaDashboardScreen(
 
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    AdminStatCard("Local Churches", "${localChurchOrgs.size}", Icons.Default.Church, OrthodoxBlue, Modifier.weight(1f)) {
+                    AdminStatCard(strings.localChurchesLabel, "${localChurchOrgs.size}", Icons.Default.Church, OrthodoxBlue, Modifier.weight(1f)) {
                         onNavigate(Screen.OrgManagement.route)
                     }
-                    AdminStatCard("Pending Reviews", "$pendingCount", Icons.AutoMirrored.Filled.FactCheck, WarningOrange, Modifier.weight(1f)) {
+                    AdminStatCard(strings.pendingReviewsLabel, "$pendingCount", Icons.AutoMirrored.Filled.FactCheck, WarningOrange, Modifier.weight(1f)) {
                         onNavigate(Screen.Approvals.route)
                     }
                 }
@@ -160,42 +161,42 @@ fun WoredaDashboardScreen(
 
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    AdminStatCard("Approved Income", formatEtb(approvedIncome), Icons.Default.TrendingUp, SuccessGreen, Modifier.weight(1f)) {
+                    AdminStatCard(strings.approvedIncomeLabel, formatEtb(approvedIncome), Icons.Default.TrendingUp, SuccessGreen, Modifier.weight(1f)) {
                         onNavigate(Screen.Income.route)
                     }
-                    AdminStatCard("Approved Expense", formatEtb(approvedExpense), Icons.Default.TrendingDown, ErrorRed, Modifier.weight(1f)) {
+                    AdminStatCard(strings.approvedExpenseLabel, formatEtb(approvedExpense), Icons.Default.TrendingDown, ErrorRed, Modifier.weight(1f)) {
                         onNavigate(Screen.Expense.route)
                     }
                 }
             }
 
             item {
-                Text("Woreda Monitoring & Management", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = TextPrimary)
+                Text(strings.woredaMonitoring, fontWeight = FontWeight.Bold, fontSize = 17.sp, color = TextPrimary)
                 Spacer(Modifier.height(10.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (hasAdminPermission(com.example.orthodoxapp.utils.AppPermissions.MANAGE_ORGANIZATION)) {
-                        ManagementActionHorizontal("Subordinate Churches", "View and manage local churches in this Woreda", Icons.Default.AccountTree, OrthodoxBlue) {
+                        ManagementActionHorizontal(strings.churches, strings.localChurchesLabel, Icons.Default.AccountTree, OrthodoxBlue) {
                             onNavigate(Screen.OrgManagement.route)
                         }
                     }
-                    ManagementActionHorizontal("Hierarchy Overview", "Inspect Woreda to Local Church tree", Icons.Default.Lan, OrthodoxGoldDark) {
+                    ManagementActionHorizontal(strings.orgs, strings.woredaAdminSubtitle, Icons.Default.Lan, OrthodoxGoldDark) {
                         onNavigate(Screen.Hierarchy.route)
                     }
                     if (hasAdminPermission(com.example.orthodoxapp.utils.AppPermissions.APPROVE_TRANSACTIONS)) {
-                        ManagementActionHorizontal("Approval Queue", "Review submitted transactions in scope", Icons.AutoMirrored.Filled.FactCheck, WarningOrange) {
+                        ManagementActionHorizontal(strings.approvals, strings.pendingReviewsLabel, Icons.AutoMirrored.Filled.FactCheck, WarningOrange) {
                             onNavigate(Screen.Approvals.route)
                         }
                     }
                     if (hasAdminPermission(com.example.orthodoxapp.utils.AppPermissions.VIEW_FINANCIAL_REPORTS)) {
-                        ManagementActionHorizontal("Woreda Financial Reports", "Consolidated performance & export", Icons.Default.Assessment, SuccessGreen) {
+                        ManagementActionHorizontal(strings.reports, strings.auditReports.replace("\n", " "), Icons.Default.Assessment, SuccessGreen) {
                             onNavigate(Screen.Reports.route)
                         }
                     }
                     if (hasAdminPermission(com.example.orthodoxapp.utils.AppPermissions.MANAGE_USERS)) {
-                        ManagementActionHorizontal("Member Management", "View, verify, approve or add parish members", Icons.Default.People, OrthodoxBlue) {
+                        ManagementActionHorizontal(strings.memberManagementTitle, strings.members, Icons.Default.People, OrthodoxBlue) {
                             onNavigate(Screen.Members.route)
                         }
-                        ManagementActionHorizontal("Staff & Users", "Manage church admins, cashiers, controllers", Icons.Default.Group, InfoBlue) {
+                        ManagementActionHorizontal(strings.staffAndUsers, strings.manageUsers.replace("\n", " "), Icons.Default.Group, InfoBlue) {
                             onNavigate(Screen.Users.route)
                         }
                     }
@@ -203,7 +204,7 @@ fun WoredaDashboardScreen(
             }
 
             item {
-                Text("Local Churches (${localChurchOrgs.size})", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = TextPrimary)
+                Text("${strings.localChurchesLabel} (${localChurchOrgs.size})", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = TextPrimary)
             }
 
             if (localChurchOrgs.isEmpty()) {
