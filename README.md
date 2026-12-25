@@ -44,17 +44,6 @@ Group 4 adheres strictly to the mandatory Git branching workflow:
 
 Group 4 follows an **Agile methodology** with weekly progress reviews and proportional contributions across all 3 members:
 
-```mermaid
-graph LR
-    Sprint1["Sprint 1<br/>Auth, 6-Role RBAC & Tenant Scoping<br/>(Kura Lead)"] --> Check1["Progress Check 1"]
-    Check1 --> Sprint2["Sprint 2<br/>Ledger, Idempotency & WorkManager Sync<br/>(Biniyam Lead)"]
-    Check1 --> Sprint3["Sprint 3<br/>API/Android Tests, Cleanup & Localization<br/>(Ruhama Lead)"]
-    Sprint2 --> Check2["Progress Check 2"]
-    Sprint3 --> Check2
-    Check2 --> Sprint4["Sprint 4<br/>End-to-End Device Testing, Video Demo & Release<br/>(Equal Team Effort)"]
-```
-
----
 
 ## 📸 Screenshots
 
