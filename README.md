@@ -16,16 +16,6 @@ This graduation MVP improves the existing **ORTHODOXAPP2** Android application a
 
 ---
 
-## 👥 Group 4 — Team Contribution Table
-
-| Team Member | GitHub Username | Assigned Module & Verified Responsibilities | GitHub Fork Repository | Active Branch |
-| :--- | :--- | :--- | :--- | :--- |
-| **Kura** | `kura458` | **Security, Auth, RBAC & Release Hardening**: Initial 6-role (later expanded to 7-role) ecclesiastical RBAC (`AppRoles`), server-side `ChurchScopeService` isolation, JWT auth & login rate limiting (`429`), login audit logging, `/api/v1/` versioning, non-blocking `BackgroundLogService`, `ProblemDetails` exception handling, Android `EncryptedSharedPreferences`, HTTPS-only release config, R8 & signing config, API contract & runbook docs | [kura458/ORTHODOXAPP2](https://github.com/kura458/ORTHODOXAPP2) | `feature/member1-rbac-auth` |
-| **Biniyam** | `biniyamagegnehu` | **Financial Ledger, Workflows & Offline Sync**: Income, Expense & `MemberContribution` APIs, request DTOs (`Create*Request`), `decimal(18,2)` precision, `RowVersion` optimistic concurrency, `SUBMITTED`-only approval/rejection with separation of duties, `ClientTransactionId` idempotency, church-scoped `audit-logs`, EF Core migrations, Room `MIGRATION_25_26`, and durable `WorkManager` offline sync (`SyncManager`, `SyncWorker`, `FinancialSyncService`) | [biniyamagegnehu/ORTHODOXAPP2](https://github.com/biniyamagegnehu/ORTHODOXAPP2) | `feature/member2-ledger-sync` |
-| **Ruhama** | `Ruhama27` | **Automated Testing, QA & Localization/Cleanup**: `EOC-Finance-API.Tests` xUnit integration suite (12 tests covering auth, 6 roles, church/diocese isolation, state guards, separation of duties, idempotency, contributions, rate limiting & audit logs), Android unit/ViewModel/sync tests (`AuthViewModelUnitTest`, `SyncExtendedUnitTest`, `SecurityAndSyncUnitTest`, `AppDatabaseAndModelUnitTest`), Room instrumented & migration tests (`RoomInstrumentedTest`, `RoomMigrationTest`), duplicate package/repo cleanup, and Amharic localization resources (`values-am`) | [Ruhama27/ORTHODOXAPP2](https://github.com/Ruhama27/ORTHODOXAPP2) | `feature/member3-chure-localization` |
-
----
-
 ## 🌿 Standard Git Branching & GitHub Issues Workflow
 
 Group 4 adheres strictly to the mandatory Git branching workflow:
