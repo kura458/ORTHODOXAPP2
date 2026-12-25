@@ -28,9 +28,15 @@ fun UsersScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
     val actionState by viewModel.actionState.collectAsState()
     val resetResult by viewModel.adminResetResult.collectAsState()
     var showAddUserDialog by remember { mutableStateOf(false) }
+    var userToEdit by remember { mutableStateOf<User?>(null) }
+    var userToDelete by remember { mutableStateOf<User?>(null) }
     var userToReset by remember { mutableStateOf<User?>(null) }
     var resetPasswordInput by remember { mutableStateOf("") }
     val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(Unit) {
+        viewModel.loadScopedUsers()
+    }
 
     LaunchedEffect(actionState) {
         if (actionState is ActionState.Error) {
@@ -212,6 +218,8 @@ fun UsersScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                         onToggleActiveClick = {
                             viewModel.setUserActiveStatus(user.id, !isActive)
                         },
+                        onEditClick = { userToEdit = user },
+                        onDeleteClick = { userToDelete = user },
                         onResetPasswordClick = {
                             resetPasswordInput = ""
                             userToReset = user
@@ -243,6 +251,75 @@ fun UsersScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                     dioceseId = dioceseId
                 )
                 showAddUserDialog = false
+            }
+        )
+    }
+
+    if (userToEdit != null) {
+        val target = userToEdit!!
+        var editName by remember(target.id) { mutableStateOf(target.name) }
+        var editEmail by remember(target.id) { mutableStateOf(target.email) }
+        var editPhone by remember(target.id) { mutableStateOf(target.phone ?: "") }
+        AlertDialog(
+            onDismissRequest = { userToEdit = null },
+            title = { Text("Edit User") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = editName,
+                        onValueChange = { editName = it },
+                        label = { Text("Full Name *") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = editEmail,
+                        onValueChange = { editEmail = it },
+                        label = { Text("Email *") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = editPhone,
+                        onValueChange = { editPhone = it },
+                        label = { Text("Phone") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.updateSubordinateUser(target.id, editName, editEmail, editPhone, target.roleId)
+                        userToEdit = null
+                    },
+                    enabled = editName.isNotBlank() && editEmail.isNotBlank()
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { userToEdit = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (userToDelete != null) {
+        val target = userToDelete!!
+        AlertDialog(
+            onDismissRequest = { userToDelete = null },
+            title = { Text("Delete User") },
+            text = { Text("Remove or deactivate ${target.name} (${target.email})?") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.deleteSubordinateUser(target.id)
+                        userToDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = ErrorRed)
+                ) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { userToDelete = null }) { Text("Cancel") }
             }
         )
     }
@@ -314,6 +391,8 @@ fun UserCard(
     isActive: Boolean = user.status.equals("ACTIVE", ignoreCase = true),
     canManage: Boolean = true,
     onToggleActiveClick: () -> Unit = {},
+    onEditClick: () -> Unit = {},
+    onDeleteClick: () -> Unit = {},
     onResetPasswordClick: () -> Unit = {}
 ) {
     Card(
@@ -392,10 +471,22 @@ fun UserCard(
                         )
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        IconButton(onClick = onEditClick) {
+                            Icon(Icons.Default.Edit, contentDescription = "Edit", tint = OrthodoxBlue)
+                        }
+                        Text("Edit", fontSize = 10.sp, color = TextSecondary, fontWeight = FontWeight.Medium)
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        IconButton(onClick = onDeleteClick) {
+                            Icon(Icons.Default.Delete, contentDescription = "Delete", tint = ErrorRed)
+                        }
+                        Text("Delete", fontSize = 10.sp, color = ErrorRed, fontWeight = FontWeight.Medium)
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         IconButton(onClick = onResetPasswordClick) {
                             Icon(Icons.Default.LockReset, contentDescription = "Reset Password", tint = OrthodoxBlue)
                         }
-                        Text("Reset Pass", fontSize = 10.sp, color = TextSecondary, fontWeight = FontWeight.Medium)
+                        Text("Reset", fontSize = 10.sp, color = TextSecondary, fontWeight = FontWeight.Medium)
                     }
                 }
             }

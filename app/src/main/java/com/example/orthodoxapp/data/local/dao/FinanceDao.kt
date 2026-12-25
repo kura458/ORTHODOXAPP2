@@ -30,6 +30,9 @@ interface FinanceDao {
     @Query("DELETE FROM organizations WHERE id NOT IN (:validIds)")
     suspend fun deleteOrganizationsNotIn(validIds: List<Long>)
 
+    @Query("DELETE FROM organizations")
+    suspend fun deleteAllOrganizations()
+
     // --- DIOCESE & CHURCH ---
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertDiocese(diocese: Diocese): Long
@@ -45,6 +48,9 @@ interface FinanceDao {
 
     @Query("DELETE FROM dioceses WHERE id NOT IN (:validIds)")
     suspend fun deleteDiocesesNotIn(validIds: List<Long>)
+
+    @Query("DELETE FROM dioceses")
+    suspend fun deleteAllDioceses()
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertIntermediateUnit(unit: IntermediateUnit): Long
@@ -72,6 +78,9 @@ interface FinanceDao {
 
     @Query("DELETE FROM churches WHERE id NOT IN (:validIds)")
     suspend fun deleteChurchesNotIn(validIds: List<Long>)
+
+    @Query("DELETE FROM churches")
+    suspend fun deleteAllChurches()
 
     @Query("UPDATE churches SET status = :status WHERE id = :id")
     suspend fun updateChurchStatus(id: Long, status: String)

@@ -178,6 +178,20 @@ namespace EOC.Finance.API.DTOs
         public bool IsActive { get; set; }
     }
 
+    public class UpdateSubordinateUserDto
+    {
+        [Required]
+        [MinLength(2)]
+        public string Name { get; set; } = string.Empty;
+
+        [EmailAddress]
+        public string? Email { get; set; }
+
+        public string? Phone { get; set; }
+
+        public long? RoleId { get; set; }
+    }
+
     public class AdminResetPasswordDto
     {
         [MinLength(6)]

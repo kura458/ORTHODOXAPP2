@@ -561,6 +561,82 @@ class FinancialViewModel(
         }
     }
 
+    fun loadScopedUsers() {
+        viewModelScope.launch {
+            repository.syncUsersFromServer()
+        }
+    }
+
+    fun updateSubordinateUser(userId: Long, name: String, email: String?, phone: String?, roleId: Long?) {
+        viewModelScope.launch {
+            _actionState.value = ActionState.Loading
+            val result = repository.updateSubordinateUserOnServer(userId, name, email, phone, roleId)
+            if (result.isSuccess) {
+                _actionState.value = ActionState.Success
+            } else {
+                _actionState.value = ActionState.Error(
+                    result.exceptionOrNull()?.message ?: "Failed to update user."
+                )
+            }
+        }
+    }
+
+    fun deleteSubordinateUser(userId: Long) {
+        viewModelScope.launch {
+            _actionState.value = ActionState.Loading
+            val result = repository.deleteSubordinateUserOnServer(userId)
+            if (result.isSuccess) {
+                _actionState.value = ActionState.Success
+            } else {
+                _actionState.value = ActionState.Error(
+                    result.exceptionOrNull()?.message ?: "Failed to delete user."
+                )
+            }
+        }
+    }
+
+    fun deleteChurch(churchId: Long) {
+        viewModelScope.launch {
+            _actionState.value = ActionState.Loading
+            val result = repository.deleteChurchOnServer(churchId)
+            if (result.isSuccess) {
+                _actionState.value = ActionState.Success
+            } else {
+                _actionState.value = ActionState.Error(
+                    result.exceptionOrNull()?.message ?: "Failed to delete church."
+                )
+            }
+        }
+    }
+
+    fun deleteDiocese(dioceseId: Long) {
+        viewModelScope.launch {
+            _actionState.value = ActionState.Loading
+            val result = repository.deleteDioceseOnServer(dioceseId)
+            if (result.isSuccess) {
+                _actionState.value = ActionState.Success
+            } else {
+                _actionState.value = ActionState.Error(
+                    result.exceptionOrNull()?.message ?: "Failed to delete diocese."
+                )
+            }
+        }
+    }
+
+    fun deleteOrganization(orgId: Long) {
+        viewModelScope.launch {
+            _actionState.value = ActionState.Loading
+            val result = repository.deleteOrganizationOnServer(orgId)
+            if (result.isSuccess) {
+                _actionState.value = ActionState.Success
+            } else {
+                _actionState.value = ActionState.Error(
+                    result.exceptionOrNull()?.message ?: "Failed to delete organization."
+                )
+            }
+        }
+    }
+
     fun setUserActiveStatus(userId: Long, isActive: Boolean) {
         viewModelScope.launch {
             _actionState.value = ActionState.Loading
@@ -902,12 +978,12 @@ class FinancialViewModel(
         }
     }
 
-    fun addChurch(name: String, location: String, dioceseId: Long, adminName: String? = null, adminEmail: String? = null, @Suppress("UNUSED_PARAMETER") adminPassword: String? = null) {
+    fun addChurch(name: String, location: String, dioceseId: Long, adminName: String? = null, adminEmail: String? = null, @Suppress("UNUSED_PARAMETER") adminPassword: String? = null, intermediateUnitId: Long? = null) {
         viewModelScope.launch {
             _actionState.value = ActionState.Loading
             try {
                 val cleanName = name.trim()
-                val churchResult = repository.createChurchOnServer(cleanName, location, dioceseId)
+                val churchResult = repository.createChurchOnServer(cleanName, location, dioceseId, intermediateUnitId)
                 if (churchResult.isFailure) {
                     _actionState.value = ActionState.Error(
                         churchResult.exceptionOrNull()?.message ?: "Failed to create church on server"
@@ -924,6 +1000,7 @@ class FinancialViewModel(
                         email = actualAdminEmail,
                         roleId = com.example.orthodoxapp.utils.Constants.ROLE_ADMIN,
                         dioceseId = dioceseId,
+                        intermediateUnitId = intermediateUnitId,
                         churchId = serverChurch.id
                     )
                 )
@@ -1256,16 +1333,56 @@ class FinancialViewModel(
     private fun getRoleFromId(id: Long): UserRole = SecurityManager.getRoleFromId(id) ?: UserRole.MEMBER
 
     fun addChurchAdmin(churchId: Long, name: String, email: String) {
+        assignAdminAccount(
+            defaultName = "Church Admin",
+            name = name,
+            email = email,
+            churchId = churchId
+        )
+    }
+
+    fun addDioceseAdmin(dioceseId: Long, name: String, email: String) {
+        assignAdminAccount(
+            defaultName = "Diocese Admin",
+            name = name,
+            email = email,
+            dioceseId = dioceseId
+        )
+    }
+
+    fun addWoredaAdmin(woreda: com.example.orthodoxapp.data.model.OrganizationEntity, name: String, email: String) {
+        assignAdminAccount(
+            defaultName = "Woreda Admin",
+            name = name,
+            email = email,
+            organizationId = woreda.id,
+            dioceseId = woreda.legacyDioceseId,
+            intermediateUnitId = woreda.legacyIntermediateUnitId
+        )
+    }
+
+    private fun assignAdminAccount(
+        defaultName: String,
+        name: String,
+        email: String,
+        organizationId: Long? = null,
+        dioceseId: Long? = null,
+        intermediateUnitId: Long? = null,
+        churchId: Long? = null
+    ) {
         viewModelScope.launch {
             _actionState.value = ActionState.Loading
             try {
-                val actualName = if (name.isBlank()) "Church Admin" else name.trim()
+                val actualName = if (name.isBlank()) defaultName else name.trim()
                 val created = repository.createManagedAccount(
                     com.example.orthodoxapp.data.network.CreateAccountRequest(
                         name = actualName,
                         email = email.trim().lowercase(),
                         roleId = com.example.orthodoxapp.utils.Constants.ROLE_ADMIN,
-                        churchId = churchId
+                        organizationId = organizationId,
+                        churchId = churchId,
+                        dioceseId = dioceseId,
+                        intermediateUnitId = intermediateUnitId
                     )
                 )
                 if (created.isSuccess) {

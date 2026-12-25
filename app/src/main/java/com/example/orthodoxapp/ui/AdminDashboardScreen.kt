@@ -45,17 +45,45 @@ fun AdminDashboardScreen(
     val churches by viewModel.churches.collectAsState(initial = emptyList())
     val incomes by viewModel.income.collectAsState(initial = emptyList())
     val expenses by viewModel.expenses.collectAsState(initial = emptyList())
+    val auditLogs by viewModel.auditLogs.collectAsState(initial = emptyList())
     val user by viewModel.currentUser.collectAsState(initial = null)
 
-    val totalIncome = incomes.sumOf { it.amount }
-    val totalExpense = expenses.sumOf { it.amount }
+    LaunchedEffect(Unit) {
+        viewModel.refreshData()
+    }
+
+    val approvedIncomes = remember(incomes) { incomes.filter { it.status.equals("APPROVED", ignoreCase = true) } }
+    val approvedExpenses = remember(expenses) { expenses.filter { it.status.equals("APPROVED", ignoreCase = true) } }
+    val totalIncome = approvedIncomes.fold(java.math.BigDecimal.ZERO) { acc, item -> acc + item.amount }
+    val totalExpense = approvedExpenses.fold(java.math.BigDecimal.ZERO) { acc, item -> acc + item.amount }
     val netBalance = totalIncome - totalExpense
     val formatCurrency = { amount: Double -> "ETB ${String.format(java.util.Locale.getDefault(), "%,.2f", amount)}" }
 
     val users by viewModel.users.collectAsState(initial = emptyList())
     val membersCount = users.filter { it.roleId == com.example.orthodoxapp.utils.Constants.ROLE_MEMBER }.size
-    val pendingRecords = incomes.filter { it.status == "PENDING" }
+    val pendingRecords = incomes.filter { it.status.equals("PENDING", ignoreCase = true) || it.status.equals("SUBMITTED", ignoreCase = true) }
     val strings = com.example.orthodoxapp.util.LocalAppStrings.current
+    val dioceseToDeleteState = remember { mutableStateOf<Diocese?>(null) }
+
+    dioceseToDeleteState.value?.let { target ->
+        AlertDialog(
+            onDismissRequest = { dioceseToDeleteState.value = null },
+            title = { Text("Delete Diocese") },
+            text = { Text("Delete or archive ${target.name}?") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.deleteDiocese(target.id)
+                        dioceseToDeleteState.value = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = ErrorRed)
+                ) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { dioceseToDeleteState.value = null }) { Text(strings.cancel) }
+            }
+        )
+    }
 
     Scaffold(
         topBar = {
@@ -206,21 +234,33 @@ fun AdminDashboardScreen(
                             Text("Year-to-Date", fontSize = 12.sp, color = TextSecondary)
                         }
                         Spacer(Modifier.height(24.dp))
-                        Box(Modifier.height(200.dp).fillMaxWidth()) {
-                            val monthlyData = remember(incomes) {
-                                (0..11).map { idx ->
-                                    incomes.filter {
-                                        it.status.equals("APPROVED", ignoreCase = true) &&
-                                            com.example.orthodoxapp.util.EthiopianDateUtils.getEthiopianMonth(it.date) == idx
-                                    }.sumOf { it.amount }.toFloat()
+                        Box(Modifier.height(200.dp).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            val monthlyData = remember(approvedIncomes, approvedExpenses) {
+                                val netByMonth = FloatArray(12)
+                                approvedIncomes.forEach { rec ->
+                                    val calMonth = java.util.Calendar.getInstance().apply { timeInMillis = rec.date }
+                                        .get(java.util.Calendar.MONTH)
+                                    val idx = (calMonth + 4) % 12 // Sep=0 .. Aug=11
+                                    netByMonth[idx] += rec.amount.toFloat()
                                 }
+                                approvedExpenses.forEach { rec ->
+                                    val calMonth = java.util.Calendar.getInstance().apply { timeInMillis = rec.date }
+                                        .get(java.util.Calendar.MONTH)
+                                    val idx = (calMonth + 4) % 12
+                                    netByMonth[idx] = (netByMonth[idx] - rec.amount.toFloat()).coerceAtLeast(0f)
+                                }
+                                netByMonth.toList()
                             }
-                            SimpleBarChart(
-                                data = monthlyData,
-                                labels = strings.ethiopianMonths.take(12),
-                                barColor = OrthodoxBlue,
-                                modifier = Modifier.fillMaxSize()
-                            )
+                            if (monthlyData.all { it == 0f }) {
+                                Text("No approved financial activity recorded yet.", fontSize = 13.sp, color = TextSecondary)
+                            } else {
+                                SimpleBarChart(
+                                    data = monthlyData,
+                                    labels = listOf("Sep", "Oct", "Nov", "Dec", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug"),
+                                    barColor = OrthodoxBlue,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
                         }
                     }
                 }
@@ -281,9 +321,41 @@ fun AdminDashboardScreen(
                     Text("Recent National Activity", fontWeight = FontWeight.Black, fontSize = 20.sp, color = TextPrimary)
                     Spacer(Modifier.height(16.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        ActivityItem("New Church Added", "St. Mary, Gondar Diocese", Icons.Default.AccountBalance, InfoBlue)
                         if (pendingRecords.isNotEmpty()) {
-                            ActivityItem("${pendingRecords.size} Pending Approvals", "Total: ${formatCurrency(pendingRecords.sumOf { it.amount.toDouble() })}", Icons.Default.Warning, WarningOrange)
+                            ActivityItem(
+                                "${pendingRecords.size} Pending Approvals",
+                                "Total: ${formatCurrency(pendingRecords.sumOf { it.amount.toDouble() })}",
+                                Icons.Default.Warning,
+                                WarningOrange
+                            )
+                        }
+                        if (auditLogs.isNotEmpty()) {
+                            auditLogs.take(5).forEach { log ->
+                                ActivityItem(
+                                    log.action.replace("_", " "),
+                                    log.details ?: "",
+                                    Icons.Default.VerifiedUser,
+                                    InfoBlue
+                                )
+                            }
+                        } else {
+                            val recentTransactions = (approvedIncomes.take(3).map {
+                                Triple(it.source, "+${formatCurrency(it.amount.toDouble())}", SuccessGreen)
+                            } + approvedExpenses.take(2).map {
+                                Triple(it.category, "-${formatCurrency(it.amount.toDouble())}", ErrorRed)
+                            })
+                            if (recentTransactions.isEmpty() && pendingRecords.isEmpty()) {
+                                ActivityItem(
+                                    "No Recent National Activity",
+                                    "New transactions and administrative actions will appear here.",
+                                    Icons.Default.History,
+                                    TextSecondary
+                                )
+                            } else {
+                                recentTransactions.forEach { (title, amountLabel, color) ->
+                                    ActivityItem(title, amountLabel, Icons.Default.AccountBalance, color)
+                                }
+                            }
                         }
                     }
                 }
@@ -312,7 +384,8 @@ fun AdminDashboardScreen(
                     churches = dioceseChurches,
                     incomes = incomes,
                     expenses = expenses,
-                    onViewDashboard = { onNavigate(Screen.DioceseDashboard.createRoute(diocese.id)) }
+                    onViewDashboard = { onNavigate(Screen.DioceseDashboard.createRoute(diocese.id)) },
+                    onDeleteDiocese = { dioceseToDeleteState.value = diocese }
                 )
             }
         }
@@ -410,7 +483,8 @@ private fun DioceseListItem(
     churches: List<Church>, 
     incomes: List<Income>,
     expenses: List<Expense>,
-    onViewDashboard: () -> Unit
+    onViewDashboard: () -> Unit,
+    onDeleteDiocese: () -> Unit = {}
 ) {
     var expanded by remember { mutableStateOf(false) }
     
@@ -501,15 +575,27 @@ private fun DioceseListItem(
                     
                     Spacer(Modifier.height(24.dp))
                     
-                    Button(
-                        onClick = onViewDashboard,
-                        modifier = Modifier.fillMaxWidth().height(52.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = OrthodoxBlue),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Icon(Icons.Default.Analytics, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(12.dp))
-                        Text("View Full Regional Audit Dashboard", fontWeight = FontWeight.Bold)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(
+                            onClick = onViewDashboard,
+                            modifier = Modifier.weight(1f).height(52.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = OrthodoxBlue),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Icon(Icons.Default.Analytics, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Audit Dashboard", fontWeight = FontWeight.Bold)
+                        }
+                        OutlinedButton(
+                            onClick = onDeleteDiocese,
+                            modifier = Modifier.height(52.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = ErrorRed),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Icon(Icons.Default.Delete, contentDescription = "Delete Diocese", modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Delete", fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }

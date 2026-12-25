@@ -31,6 +31,7 @@ fun AddOrganizationScreen(
     var name by remember { mutableStateOf("") }
     var location by remember { mutableStateOf("") }
     var selectedDioceseId by remember { mutableStateOf<Long?>(null) }
+    var selectedIntermediateUnitId by remember { mutableStateOf<Long?>(null) }
     var selectedChurchId by remember { mutableStateOf<Long?>(null) }
     var orgType by remember { mutableStateOf(initialType ?: "Church") }
     var adminName by remember { mutableStateOf("") }
@@ -39,6 +40,7 @@ fun AddOrganizationScreen(
     var confirmAdminPassword by remember { mutableStateOf("") }
 
     val dioceses by viewModel.dioceses.collectAsState()
+    val organizations by viewModel.organizations.collectAsState()
     val churches by viewModel.churches.collectAsState()
     val users by viewModel.users.collectAsState()
     val currentUser by viewModel.currentUser.collectAsState()
@@ -47,6 +49,7 @@ fun AddOrganizationScreen(
 
     var typeExpanded by remember { mutableStateOf(false) }
     var dioceseExpanded by remember { mutableStateOf(false) }
+    var woredaExpanded by remember { mutableStateOf(false) }
     var churchExpanded by remember { mutableStateOf(false) }
     val actionState by viewModel.actionState.collectAsState()
     val scope = rememberCoroutineScope()
@@ -85,14 +88,18 @@ fun AddOrganizationScreen(
                         name = c.name
                         location = c.location ?: ""
                         selectedDioceseId = c.dioceseId
+                        selectedIntermediateUnitId = c.intermediateUnitId
                         prefilledOrgId = orgId
                     }
                 }
             }
         } else {
-            // Pre-fill for Diocese Admin
+            // Pre-fill for Diocese / Woreda Admin
             if (currentRole == UserRole.ADMIN && currentUser?.dioceseId != null && selectedDioceseId == null) {
                 selectedDioceseId = currentUser?.dioceseId
+            }
+            if (currentRole == UserRole.ADMIN && currentUser?.intermediateUnitId != null && selectedIntermediateUnitId == null) {
+                selectedIntermediateUnitId = currentUser?.intermediateUnitId
             }
         }
     }
@@ -194,7 +201,50 @@ fun AddOrganizationScreen(
                                 text = { Text(diocese.name) },
                                 onClick = {
                                     selectedDioceseId = diocese.id
+                                    selectedIntermediateUnitId = null
                                     dioceseExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+
+            // Woreda Betekihinet Selector (For Church, filtered by selected Diocese)
+            if (orgType == "Church") {
+                val dioceseOrg = organizations.find { it.legacyDioceseId == selectedDioceseId }
+                val woredasInDiocese = organizations.filter { org ->
+                    org.organizationType.equals(OrganizationTypes.WOREDA, ignoreCase = true) &&
+                        (dioceseOrg == null || org.parentOrganizationId == dioceseOrg.id)
+                }
+                val selectedWoredaName = woredasInDiocese.find {
+                    (it.legacyIntermediateUnitId ?: it.id) == selectedIntermediateUnitId
+                }?.name ?: "Select Woreda Betekihinet"
+
+                ExposedDropdownMenuBox(
+                    expanded = woredaExpanded,
+                    onExpandedChange = { woredaExpanded = !woredaExpanded }
+                ) {
+                    OutlinedTextField(
+                        value = selectedWoredaName,
+                        onValueChange = { _ -> },
+                        readOnly = true,
+                        label = { Text("Woreda Betekihinet") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = woredaExpanded) },
+                        modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    ExposedDropdownMenu(
+                        expanded = woredaExpanded,
+                        onDismissRequest = { woredaExpanded = false }
+                    ) {
+                        woredasInDiocese.forEach { woreda ->
+                            DropdownMenuItem(
+                                text = { Text(woreda.name) },
+                                onClick = {
+                                    selectedIntermediateUnitId = woreda.legacyIntermediateUnitId ?: woreda.id
+                                    woredaExpanded = false
                                 }
                             )
                         }
@@ -323,8 +373,9 @@ fun AddOrganizationScreen(
                             "Diocese" -> viewModel.addDiocese(name, location, null, adminName, adminEmail, adminPassword)
                             "Church" -> {
                                 val targetDioceseId = selectedDioceseId ?: currentUser?.dioceseId
+                                val targetUnitId = selectedIntermediateUnitId ?: currentUser?.intermediateUnitId
                                 if (targetDioceseId != null) {
-                                    viewModel.addChurch(name, location, targetDioceseId, adminName, adminEmail, adminPassword)
+                                    viewModel.addChurch(name, location, targetDioceseId, adminName, adminEmail, adminPassword, targetUnitId)
                                 } else {
                                     scope.launch { snackbarHostState.showSnackbar("Diocese assignment is required.") }
                                 }

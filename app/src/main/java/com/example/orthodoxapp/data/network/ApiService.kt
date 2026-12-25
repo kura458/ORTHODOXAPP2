@@ -62,6 +62,18 @@ interface ApiService {
         @Body request: SetUserStatusRequestDto
     ): Response<UserDto>
 
+    @GET("v1/auth/users")
+    suspend fun getScopedUsers(): Response<List<UserDto>>
+
+    @PUT("v1/auth/users/{userId}")
+    suspend fun updateSubordinateUser(
+        @Path("userId") userId: Long,
+        @Body request: UpdateSubordinateUserRequestDto
+    ): Response<UserDto>
+
+    @DELETE("v1/auth/users/{userId}")
+    suspend fun deleteSubordinateUser(@Path("userId") userId: Long): Response<Unit>
+
     // --- FINANCIAL MODULE (/api/v1/financial) ---
     @GET("v1/financial/income")
     suspend fun getIncome(
@@ -135,6 +147,15 @@ interface ApiService {
     @GET("v1/organization/churches")
     suspend fun getChurches(): Response<List<Church>>
 
+    @DELETE("v1/organization/churches/{id}")
+    suspend fun deleteChurch(@Path("id") id: Long): Response<Unit>
+
+    @DELETE("v1/organization/dioceses/{id}")
+    suspend fun deleteDiocese(@Path("id") id: Long): Response<Unit>
+
+    @DELETE("v1/organization/organizations/{id}")
+    suspend fun deleteOrganization(@Path("id") id: Long): Response<Unit>
+
     @GET("v1/organization/dioceses")
     suspend fun getDioceses(): Response<List<Diocese>>
 
@@ -183,6 +204,13 @@ data class ChangePasswordRequestDto(
 
 data class SetUserStatusRequestDto(
     val isActive: Boolean
+)
+
+data class UpdateSubordinateUserRequestDto(
+    val name: String,
+    val email: String? = null,
+    val phone: String? = null,
+    val roleId: Long? = null
 )
 
 data class AdminResetPasswordRequestDto(val newPassword: String? = null)

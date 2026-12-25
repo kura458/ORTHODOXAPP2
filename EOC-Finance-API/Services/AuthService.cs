@@ -40,6 +40,9 @@ namespace EOC.Finance.API.Services
         Task<UserDto?> UpdateOwnProfileAsync(long userId, UpdateProfileDto dto, CancellationToken ct = default);
         Task<(bool Succeeded, int StatusCode, string? ErrorCode, string? ErrorMessage)> ChangeOwnPasswordAsync(long userId, ChangePasswordDto dto, CancellationToken ct = default);
         Task<(bool Succeeded, int StatusCode, string? ErrorCode, string? ErrorMessage, UserDto? User)> SetUserActiveStatusAsync(long targetUserId, bool isActive, UserScope actorScope, CancellationToken ct = default);
+        Task<List<UserDto>> GetScopedUsersAsync(UserScope actorScope, CancellationToken ct = default);
+        Task<(bool Succeeded, int StatusCode, string? ErrorCode, string? ErrorMessage, UserDto? User)> UpdateSubordinateUserAsync(long targetUserId, UpdateSubordinateUserDto dto, UserScope actorScope, CancellationToken ct = default);
+        Task<(bool Succeeded, int StatusCode, string? ErrorCode, string? ErrorMessage)> DeleteSubordinateUserAsync(long targetUserId, UserScope actorScope, CancellationToken ct = default);
         Task<AdminResetPasswordResult> AdminResetPasswordAsync(long targetUserId, string? newPassword, UserScope actorScope, CancellationToken ct = default);
     }
 
@@ -377,7 +380,33 @@ namespace EOC.Finance.API.Services
                         "Diocese scope is required.", null);
                 }
 
-                if (dto.IntermediateUnitId.HasValue && !dto.ChurchId.HasValue)
+                if (dto.OrganizationId.HasValue && !dto.ChurchId.HasValue)
+                {
+                    var targetOrg = await _context.Organizations
+                        .AsNoTracking()
+                        .Include(o => o.ParentOrganization)
+                        .FirstOrDefaultAsync(o => o.Id == dto.OrganizationId.Value && o.Status != "INACTIVE", ct);
+                    if (targetOrg == null || targetOrg.OrganizationType != OrganizationTypes.Woreda)
+                    {
+                        return new AccountCreationResult(false, 400, "INVALID_ORGANIZATION_ID",
+                            "Target woreda organization does not exist.", null);
+                    }
+
+                    var inDiocese = targetOrg.LegacyDioceseId == actorScope.DioceseId.Value ||
+                                    (actorScope.OrganizationId.HasValue && targetOrg.ParentOrganizationId == actorScope.OrganizationId.Value) ||
+                                    targetOrg.ParentOrganization?.LegacyDioceseId == actorScope.DioceseId.Value;
+                    if (!inDiocese)
+                    {
+                        return new AccountCreationResult(false, 403, "DIOCESE_SCOPE_FORBIDDEN",
+                            "Target woreda is outside your assigned diocese.", null);
+                    }
+
+                    effectiveOrganizationId = targetOrg.Id;
+                    effectiveIntermediateUnitId = dto.IntermediateUnitId ?? targetOrg.LegacyIntermediateUnitId;
+                    effectiveChurchId = null;
+                    effectiveDioceseId = actorScope.DioceseId.Value;
+                }
+                else if (dto.IntermediateUnitId.HasValue && !dto.ChurchId.HasValue)
                 {
                     var unitInDiocese = await _context.IntermediateUnits.AnyAsync(
                         u => u.Id == dto.IntermediateUnitId.Value && u.DioceseId == actorScope.DioceseId.Value, ct);
@@ -406,6 +435,33 @@ namespace EOC.Finance.API.Services
                     }
                     effectiveDioceseId = actorScope.DioceseId.Value;
                 }
+            }
+
+            if (effectiveOrganizationId.HasValue)
+            {
+                var targetOrg = await _context.Organizations
+                    .AsNoTracking()
+                    .Include(o => o.ParentOrganization)
+                    .FirstOrDefaultAsync(o => o.Id == effectiveOrganizationId.Value && o.Status != "INACTIVE", ct);
+                if (targetOrg == null)
+                {
+                    return new AccountCreationResult(false, 400, "INVALID_ORGANIZATION_ID",
+                        "Target organization does not exist.", null);
+                }
+
+                effectiveDioceseId ??= targetOrg.LegacyDioceseId ?? targetOrg.ParentOrganization?.LegacyDioceseId;
+                effectiveIntermediateUnitId ??= targetOrg.LegacyIntermediateUnitId;
+                effectiveChurchId ??= targetOrg.LegacyChurchId;
+            }
+            else if (effectiveDioceseId.HasValue && !effectiveIntermediateUnitId.HasValue && !effectiveChurchId.HasValue)
+            {
+                effectiveOrganizationId = await _context.Organizations
+                    .AsNoTracking()
+                    .Where(o => o.OrganizationType == OrganizationTypes.Diocese &&
+                                o.LegacyDioceseId == effectiveDioceseId.Value &&
+                                o.Status != "INACTIVE")
+                    .Select(o => (long?)o.Id)
+                    .FirstOrDefaultAsync(ct);
             }
 
             if (effectiveDioceseId.HasValue)
@@ -963,6 +1019,249 @@ namespace EOC.Finance.API.Services
                 DepartmentId = target.DepartmentId
             };
             return (true, StatusCodes.Status200OK, null, null, dto);
+        }
+
+        private async Task<(bool Allowed, int StatusCode, string? ErrorCode, string? ErrorMessage)> ValidateSubordinateManageAccessAsync(
+            User target, UserScope actorScope, CancellationToken ct)
+        {
+            if (actorScope.Role != AppRoles.Admin)
+                return (false, StatusCodes.Status403Forbidden, "ROLE_FORBIDDEN", "Only administrators can manage users.");
+
+            if (target.Id == actorScope.UserId)
+                return (false, StatusCodes.Status400BadRequest, "SELF_ACTION_FORBIDDEN", "Administrators cannot modify or delete their own account here.");
+
+            var targetRole = AppRoles.FromRoleId(target.RoleId);
+            var targetOrgType = target.Organization?.OrganizationType ?? InferOrgTypeFromUser(target);
+
+            if (actorScope.OrganizationType != OrganizationTypes.Patriarchate)
+            {
+                var roleAllowed = actorScope.OrganizationType switch
+                {
+                    OrganizationTypes.Diocese => targetRole is AppRoles.Admin or AppRoles.Cashier or AppRoles.Controller or AppRoles.Member &&
+                                                 targetOrgType != OrganizationTypes.Patriarchate &&
+                                                 !(targetRole == AppRoles.Admin && targetOrgType == OrganizationTypes.Diocese),
+                    OrganizationTypes.Woreda => targetRole is AppRoles.Admin or AppRoles.Cashier or AppRoles.Controller or AppRoles.Member &&
+                                                targetOrgType != OrganizationTypes.Patriarchate &&
+                                                targetOrgType != OrganizationTypes.Diocese &&
+                                                !(targetRole == AppRoles.Admin && targetOrgType == OrganizationTypes.Woreda),
+                    OrganizationTypes.LocalChurch => targetRole is AppRoles.Cashier or AppRoles.Controller or AppRoles.Member,
+                    _ => false
+                };
+
+                if (!roleAllowed)
+                    return (false, StatusCodes.Status403Forbidden, "ROLE_HIERARCHY_FORBIDDEN",
+                        $"Admin at {actorScope.OrganizationType} cannot manage {targetRole ?? "this role"} at {targetOrgType}.");
+
+                var inScope = actorScope.OrganizationType switch
+                {
+                    OrganizationTypes.LocalChurch => actorScope.ChurchId.HasValue && target.ChurchId == actorScope.ChurchId.Value,
+                    OrganizationTypes.Woreda => actorScope.IntermediateUnitId.HasValue &&
+                        (target.IntermediateUnitId == actorScope.IntermediateUnitId.Value ||
+                         (target.ChurchId.HasValue && await _context.Churches.AsNoTracking().AnyAsync(
+                             c => c.Id == target.ChurchId.Value && c.IntermediateUnitId == actorScope.IntermediateUnitId.Value, ct))),
+                    OrganizationTypes.Diocese => actorScope.DioceseId.HasValue &&
+                        (target.DioceseId == actorScope.DioceseId.Value ||
+                         (target.ChurchId.HasValue && await _context.Churches.AsNoTracking().AnyAsync(
+                             c => c.Id == target.ChurchId.Value && c.DioceseId == actorScope.DioceseId.Value, ct))),
+                    _ => false
+                };
+
+                if (!inScope)
+                    return (false, StatusCodes.Status403Forbidden, "ORG_SCOPE_FORBIDDEN",
+                        "Target user is outside your assigned organizational scope.");
+            }
+            else if (targetRole == AppRoles.Admin && targetOrgType == OrganizationTypes.Patriarchate)
+            {
+                return (false, StatusCodes.Status403Forbidden, "SAME_LEVEL_ADMIN_FORBIDDEN",
+                    "Patriarchate Admin cannot modify another Patriarchate Admin.");
+            }
+
+            return (true, StatusCodes.Status200OK, null, null);
+        }
+
+        public async Task<List<UserDto>> GetScopedUsersAsync(UserScope actorScope, CancellationToken ct = default)
+        {
+            var query = _context.Users
+                .AsNoTracking()
+                .Include(u => u.Organization)
+                .Include(u => u.Church)
+                .Include(u => u.Diocese)
+                .AsQueryable();
+
+            if (actorScope.OrganizationType == OrganizationTypes.Diocese && actorScope.DioceseId.HasValue)
+            {
+                var dioceseChurchIds = _context.Churches.AsNoTracking()
+                    .Where(c => c.DioceseId == actorScope.DioceseId.Value)
+                    .Select(c => c.Id);
+                query = query.Where(u => u.DioceseId == actorScope.DioceseId.Value ||
+                                         (u.ChurchId.HasValue && dioceseChurchIds.Contains(u.ChurchId.Value)));
+            }
+            else if (actorScope.OrganizationType == OrganizationTypes.Woreda && actorScope.IntermediateUnitId.HasValue)
+            {
+                var woredaChurchIds = _context.Churches.AsNoTracking()
+                    .Where(c => c.IntermediateUnitId == actorScope.IntermediateUnitId.Value)
+                    .Select(c => c.Id);
+                query = query.Where(u => u.IntermediateUnitId == actorScope.IntermediateUnitId.Value ||
+                                         (u.ChurchId.HasValue && woredaChurchIds.Contains(u.ChurchId.Value)));
+            }
+            else if (actorScope.OrganizationType == OrganizationTypes.LocalChurch && actorScope.ChurchId.HasValue)
+            {
+                query = query.Where(u => u.ChurchId == actorScope.ChurchId.Value);
+            }
+
+            var users = await query.OrderBy(u => u.RoleId).ThenBy(u => u.Name).ToListAsync(ct);
+            return users.Select(u => new UserDto
+            {
+                Id = u.Id,
+                Name = u.Name,
+                Email = u.Email,
+                Phone = u.Phone,
+                Address = u.Address,
+                MemberCode = u.MemberCode,
+                VerificationStatus = u.VerificationStatus,
+                IsActive = u.IsActive,
+                RoleId = u.RoleId,
+                RoleName = AppRoles.FromRoleId(u.RoleId) ?? string.Empty,
+                OrganizationId = u.OrganizationId,
+                OrganizationName = u.Organization?.Name,
+                OrganizationType = u.Organization?.OrganizationType ?? InferOrgTypeFromUser(u),
+                ChurchId = u.ChurchId,
+                ChurchName = u.Church?.Name,
+                DioceseId = u.DioceseId,
+                DioceseName = u.Diocese?.Name,
+                IntermediateUnitId = u.IntermediateUnitId,
+                DepartmentId = u.DepartmentId
+            }).ToList();
+        }
+
+        public async Task<(bool Succeeded, int StatusCode, string? ErrorCode, string? ErrorMessage, UserDto? User)> UpdateSubordinateUserAsync(
+            long targetUserId, UpdateSubordinateUserDto dto, UserScope actorScope, CancellationToken ct = default)
+        {
+            var target = await _context.Users
+                .Include(u => u.Organization)
+                .Include(u => u.Church)
+                .Include(u => u.Diocese)
+                .FirstOrDefaultAsync(u => u.Id == targetUserId, ct);
+
+            if (target == null)
+                return (false, StatusCodes.Status404NotFound, "USER_NOT_FOUND", "User not found.", null);
+
+            var access = await ValidateSubordinateManageAccessAsync(target, actorScope, ct);
+            if (!access.Allowed)
+                return (false, access.StatusCode, access.ErrorCode, access.ErrorMessage, null);
+
+            target.Name = dto.Name.Trim();
+            if (!string.IsNullOrWhiteSpace(dto.Email))
+            {
+                var normalizedEmail = dto.Email.Trim().ToLowerInvariant();
+                if (normalizedEmail != target.Email.ToLowerInvariant() &&
+                    await _context.Users.AnyAsync(u => u.Id != target.Id && u.Email.ToLower() == normalizedEmail, ct))
+                {
+                    return (false, StatusCodes.Status409Conflict, "EMAIL_ALREADY_EXISTS", "Email is already in use.", null);
+                }
+                target.Email = normalizedEmail;
+            }
+            if (dto.Phone != null)
+            {
+                var cleanPhone = string.IsNullOrWhiteSpace(dto.Phone) ? null : dto.Phone.Trim();
+                if (cleanPhone != null && await _context.Users.AnyAsync(u => u.Id != target.Id && u.Phone == cleanPhone, ct))
+                {
+                    return (false, StatusCodes.Status409Conflict, "PHONE_ALREADY_EXISTS", "Phone number is already in use.", null);
+                }
+                target.Phone = cleanPhone;
+            }
+            if (dto.RoleId.HasValue && AppRoles.TryFromRoleId(dto.RoleId.Value, out var newRole) && newRole != null)
+            {
+                if (actorScope.OrganizationType == OrganizationTypes.LocalChurch && newRole == AppRoles.Admin)
+                    return (false, StatusCodes.Status403Forbidden, "ROLE_ASSIGNMENT_FORBIDDEN",
+                        "Local church admin cannot assign Admin role.", null);
+                target.RoleId = dto.RoleId.Value;
+            }
+
+            _context.AuditLogs.Add(new AuditLog
+            {
+                UserId = actorScope.UserId,
+                Action = "USER_UPDATED",
+                TableName = "Users",
+                RecordId = target.Id,
+                Details = $"TargetUserId={target.Id}; Name={target.Name}; RoleId={target.RoleId}",
+                Timestamp = DateTime.UtcNow
+            });
+
+            await _context.SaveChangesAsync(ct);
+
+            var updatedDto = new UserDto
+            {
+                Id = target.Id,
+                Name = target.Name,
+                Email = target.Email,
+                Phone = target.Phone,
+                Address = target.Address,
+                MemberCode = target.MemberCode,
+                VerificationStatus = target.VerificationStatus,
+                IsActive = target.IsActive,
+                RoleId = target.RoleId,
+                RoleName = AppRoles.FromRoleId(target.RoleId) ?? string.Empty,
+                OrganizationId = target.OrganizationId,
+                OrganizationName = target.Organization?.Name,
+                OrganizationType = target.Organization?.OrganizationType ?? InferOrgTypeFromUser(target),
+                ChurchId = target.ChurchId,
+                ChurchName = target.Church?.Name,
+                DioceseId = target.DioceseId,
+                DioceseName = target.Diocese?.Name,
+                IntermediateUnitId = target.IntermediateUnitId,
+                DepartmentId = target.DepartmentId
+            };
+            return (true, StatusCodes.Status200OK, null, null, updatedDto);
+        }
+
+        public async Task<(bool Succeeded, int StatusCode, string? ErrorCode, string? ErrorMessage)> DeleteSubordinateUserAsync(
+            long targetUserId, UserScope actorScope, CancellationToken ct = default)
+        {
+            var target = await _context.Users
+                .Include(u => u.Organization)
+                .FirstOrDefaultAsync(u => u.Id == targetUserId, ct);
+
+            if (target == null)
+                return (false, StatusCodes.Status404NotFound, "USER_NOT_FOUND", "User not found.");
+
+            var access = await ValidateSubordinateManageAccessAsync(target, actorScope, ct);
+            if (!access.Allowed)
+                return (false, access.StatusCode, access.ErrorCode, access.ErrorMessage);
+
+            var hasFinancialRefs = await _context.IncomeRecords.AnyAsync(i => i.CreatedBy == target.Id || i.ApprovedBy == target.Id, ct) ||
+                                   await _context.Expenses.AnyAsync(e => e.RequestedBy == target.Id || e.ApprovedBy == target.Id, ct) ||
+                                   await _context.MemberContributions.AnyAsync(c => c.MemberId == target.Id || c.CreatedBy == target.Id, ct);
+
+            if (hasFinancialRefs)
+            {
+                target.IsActive = false;
+                _context.AuditLogs.Add(new AuditLog
+                {
+                    UserId = actorScope.UserId,
+                    Action = "USER_ARCHIVED",
+                    TableName = "Users",
+                    RecordId = target.Id,
+                    Details = $"Deactivated instead of hard-delete due to historical financial records: {target.Email}",
+                    Timestamp = DateTime.UtcNow
+                });
+            }
+            else
+            {
+                _context.AuditLogs.Add(new AuditLog
+                {
+                    UserId = actorScope.UserId,
+                    Action = "USER_DELETED",
+                    TableName = "Users",
+                    RecordId = target.Id,
+                    Details = $"Deleted user {target.Email} (RoleId={target.RoleId})",
+                    Timestamp = DateTime.UtcNow
+                });
+                _context.Users.Remove(target);
+            }
+
+            await _context.SaveChangesAsync(ct);
+            return (true, StatusCodes.Status200OK, null, null);
         }
 
         private static string HashChallengeOtp(string salt, string otp)

@@ -47,8 +47,8 @@ fun OrganizationManagementScreen(
         } else {
             when (currentUser?.organizationType?.uppercase()) {
                 OrganizationTypes.PATRIARCHATE -> listOf("Dioceses", "Woredas", "Churches")
-                OrganizationTypes.DIOCESE,
-                OrganizationTypes.WOREDA -> listOf("Woredas", "Churches")
+                OrganizationTypes.DIOCESE -> listOf("Woredas", "Churches")
+                OrganizationTypes.WOREDA,
                 OrganizationTypes.LOCAL_CHURCH -> listOf("Churches")
                 else -> when {
                     currentUser?.churchId != null -> listOf("Churches")
@@ -60,17 +60,98 @@ fun OrganizationManagementScreen(
     }
     var selectedTab by remember { mutableStateOf(0) }
 
-    var showAdminDialog by remember { mutableStateOf(false) }
-    var targetingChurchId by remember { mutableStateOf<Long?>(null) }
-    var targetingChurchName by remember { mutableStateOf("") }
+    var adminTarget by remember { mutableStateOf<AssignAdminTarget?>(null) }
+    var churchToDelete by remember { mutableStateOf<Church?>(null) }
+    var dioceseToDelete by remember { mutableStateOf<Diocese?>(null) }
+    var woredaToDelete by remember { mutableStateOf<com.example.orthodoxapp.data.model.OrganizationEntity?>(null) }
+    val actionState by viewModel.actionState.collectAsState()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(actionState) {
+        when (actionState) {
+            is ActionState.Error -> {
+                snackbarHostState.showSnackbar((actionState as ActionState.Error).message)
+                viewModel.resetActionState()
+            }
+            is ActionState.Success -> {
+                snackbarHostState.showSnackbar("Organization updated.")
+                viewModel.resetActionState()
+            }
+            else -> {}
+        }
+    }
+
+    if (dioceseToDelete != null) {
+        val target = dioceseToDelete!!
+        AlertDialog(
+            onDismissRequest = { dioceseToDelete = null },
+            title = { Text("Delete Diocese") },
+            text = { Text("Delete or archive ${target.name}?") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.deleteDiocese(target.id)
+                        dioceseToDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626))
+                ) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { dioceseToDelete = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (woredaToDelete != null) {
+        val target = woredaToDelete!!
+        AlertDialog(
+            onDismissRequest = { woredaToDelete = null },
+            title = { Text("Delete Woreda") },
+            text = { Text("Delete or archive ${target.name}?") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.deleteOrganization(target.id)
+                        woredaToDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626))
+                ) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { woredaToDelete = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (churchToDelete != null) {
+        val target = churchToDelete!!
+        AlertDialog(
+            onDismissRequest = { churchToDelete = null },
+            title = { Text("Delete Church") },
+            text = { Text("Delete or archive ${target.name}?") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.deleteChurch(target.id)
+                        churchToDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626))
+                ) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { churchToDelete = null }) { Text("Cancel") }
+            }
+        )
+    }
     
     var adminName by remember { mutableStateOf("") }
     var adminEmail by remember { mutableStateOf("") }
 
-    if (showAdminDialog) {
+    if (adminTarget != null) {
+        val target = adminTarget!!
         AlertDialog(
-            onDismissRequest = { showAdminDialog = false },
-            title = { Text("Assign Admin for $targetingChurchName") },
+            onDismissRequest = { adminTarget = null },
+            title = { Text("Assign Admin for ${target.displayName}") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedTextField(value = adminName, onValueChange = { adminName = it }, label = { Text("Admin Full Name") }, modifier = Modifier.fillMaxWidth())
@@ -80,17 +161,20 @@ fun OrganizationManagementScreen(
             },
             confirmButton = {
                 Button(onClick = {
-                    targetingChurchId?.let { id ->
-                        viewModel.addChurchAdmin(id, adminName, adminEmail)
-                        showAdminDialog = false
+                    when (target) {
+                        is AssignAdminTarget.DioceseTarget -> viewModel.addDioceseAdmin(target.diocese.id, adminName, adminEmail)
+                        is AssignAdminTarget.WoredaTarget -> viewModel.addWoredaAdmin(target.woreda, adminName, adminEmail)
+                        is AssignAdminTarget.ChurchTarget -> viewModel.addChurchAdmin(target.church.id, adminName, adminEmail)
                     }
+                    adminTarget = null
                 }) { Text("Confirm Assignment") }
             },
-            dismissButton = { TextButton(onClick = { showAdminDialog = false }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { adminTarget = null }) { Text("Cancel") } }
         )
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { Text("Church Hierarchy Management", fontWeight = FontWeight.Bold, color = Color.White) },
@@ -141,6 +225,17 @@ fun OrganizationManagementScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 val currentTabTitle = tabs.getOrElse(selectedTab) { "" }
+                val isPatriarchateAdmin = role == UserRole.ADMIN && (
+                    currentUser?.organizationType.equals(OrganizationTypes.PATRIARCHATE, ignoreCase = true) ||
+                        (currentUser?.dioceseId == null && currentUser?.intermediateUnitId == null && currentUser?.churchId == null)
+                    )
+                val isDioceseOrAboveAdmin = role == UserRole.ADMIN && (
+                    isPatriarchateAdmin ||
+                        currentUser?.organizationType.equals(OrganizationTypes.DIOCESE, ignoreCase = true) ||
+                        (currentUser?.dioceseId != null && currentUser?.intermediateUnitId == null && currentUser?.churchId == null)
+                    )
+                val isWoredaOrAboveAdmin = role == UserRole.ADMIN && currentUser?.churchId == null
+
                 when (currentTabTitle) {
                     "Dioceses" -> {
                         items(dioceses) { diocese ->
@@ -149,6 +244,14 @@ fun OrganizationManagementScreen(
                                 subtitle = "Bishop: ${diocese.bishopName ?: "Not Assigned"}", 
                                 icon = Icons.Default.Public,
                                 onEdit = { onEditClick("Diocese", diocese.id) },
+                                showDeleteAction = isPatriarchateAdmin,
+                                onDeleteClick = { dioceseToDelete = diocese },
+                                showAdminAction = isPatriarchateAdmin,
+                                onAdminClick = {
+                                    adminName = ""
+                                    adminEmail = ""
+                                    adminTarget = AssignAdminTarget.DioceseTarget(diocese)
+                                },
                                 onClick = {
                                     val idx = tabs.indexOf("Woredas")
                                     if (idx >= 0) selectedTab = idx
@@ -157,13 +260,24 @@ fun OrganizationManagementScreen(
                         }
                     }
                     "Woredas" -> {
-                        val woredas = organizations.filter { it.organizationType == OrganizationTypes.WOREDA }
+                        val woredas = organizations.filter {
+                            it.organizationType == OrganizationTypes.WOREDA &&
+                                !it.status.equals("INACTIVE", ignoreCase = true)
+                        }
                         items(woredas) { woreda ->
                             val parentName = woreda.parentOrganizationName ?: "Assigned Diocese"
                             OrgItemCard(
                                 title = woreda.name,
                                 subtitle = "Diocese: $parentName" + (woreda.leaderName?.let { " • $it" } ?: ""),
                                 icon = Icons.Default.AccountTree,
+                                showDeleteAction = isDioceseOrAboveAdmin,
+                                onDeleteClick = { woredaToDelete = woreda },
+                                showAdminAction = isDioceseOrAboveAdmin,
+                                onAdminClick = {
+                                    adminName = ""
+                                    adminEmail = ""
+                                    adminTarget = AssignAdminTarget.WoredaTarget(woreda)
+                                },
                                 onClick = {
                                     val idx = tabs.indexOf("Churches")
                                     if (idx >= 0) selectedTab = idx
@@ -172,7 +286,8 @@ fun OrganizationManagementScreen(
                         }
                     }
                     "Churches" -> {
-                        items(churches) { church ->
+                        val activeChurches = churches.filter { !it.status.equals("INACTIVE", ignoreCase = true) }
+                        items(activeChurches) { church ->
                             val parentDiocese = dioceses.find { it.id == church.dioceseId }?.name
                                 ?: church.location
                                 ?: "Assigned Diocese"
@@ -181,11 +296,13 @@ fun OrganizationManagementScreen(
                                 subtitle = "Diocese: $parentDiocese", 
                                 icon = Icons.Default.Church,
                                 onEdit = { onEditClick("Church", church.id) },
-                                showAdminAction = role == UserRole.ADMIN && currentUser?.churchId == null,
+                                showDeleteAction = isWoredaOrAboveAdmin,
+                                onDeleteClick = { churchToDelete = church },
+                                showAdminAction = isWoredaOrAboveAdmin,
                                 onAdminClick = { 
-                                    targetingChurchId = church.id
-                                    targetingChurchName = church.name
-                                    showAdminDialog = true
+                                    adminName = ""
+                                    adminEmail = ""
+                                    adminTarget = AssignAdminTarget.ChurchTarget(church)
                                 }
                             )
                         }
@@ -196,6 +313,12 @@ fun OrganizationManagementScreen(
     }
 }
 
+private sealed class AssignAdminTarget(val displayName: String) {
+    data class DioceseTarget(val diocese: Diocese) : AssignAdminTarget(diocese.name)
+    data class WoredaTarget(val woreda: com.example.orthodoxapp.data.model.OrganizationEntity) : AssignAdminTarget(woreda.name)
+    data class ChurchTarget(val church: Church) : AssignAdminTarget(church.name)
+}
+
 @Composable
 fun OrgItemCard(
     title: String, 
@@ -203,6 +326,8 @@ fun OrgItemCard(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     showAdminAction: Boolean = false,
     onAdminClick: () -> Unit = {},
+    showDeleteAction: Boolean = false,
+    onDeleteClick: () -> Unit = {},
     onEdit: () -> Unit = {},
     onClick: () -> Unit = {}
 ) {
@@ -229,14 +354,19 @@ fun OrgItemCard(
                 Text(subtitle, fontSize = 12.sp, color = Color.Gray)
             }
             
-            Row {
-                IconButton(onClick = onEdit) {
-                    Icon(Icons.Default.Edit, contentDescription = "Edit", tint = Color(0xFF3F3D89))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onEdit, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Default.Edit, contentDescription = "Edit", tint = Color(0xFF3F3D89), modifier = Modifier.size(20.dp))
                 }
                 
                 if (showAdminAction && isActive) {
-                    IconButton(onClick = onAdminClick) {
-                        Icon(Icons.Default.PersonAdd, contentDescription = "Assign Admin", tint = Color(0xFF3F3D89))
+                    IconButton(onClick = onAdminClick, modifier = Modifier.size(36.dp)) {
+                        Icon(Icons.Default.PersonAdd, contentDescription = "Assign Admin", tint = Color(0xFF3F3D89), modifier = Modifier.size(20.dp))
+                    }
+                }
+                if (showDeleteAction) {
+                    IconButton(onClick = onDeleteClick, modifier = Modifier.size(36.dp)) {
+                        Icon(Icons.Default.Delete, contentDescription = "Delete", tint = Color(0xFFDC2626), modifier = Modifier.size(20.dp))
                     }
                 }
             }
