@@ -9,53 +9,49 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.launch
 import com.example.orthodoxapp.ui.theme.PrimaryBlue
-import com.example.orthodoxapp.data.model.*
 
+/**
+ * Public Member Self-Registration Screen (SRS Sec 4).
+ * Strictly creates MEMBER accounts only -> Phone OTP Verification -> PENDING_VERIFICATION
+ * awaiting Local Church staff approval.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RegistrationScreen(
     viewModel: FinancialViewModel,
-    onRegisterSuccess: () -> Unit, 
+    onRegisterSuccess: () -> Unit,
     onBackToLogin: () -> Unit
 ) {
-    var name by remember { mutableStateOf("") }
-    var emailOrPhone by remember { mutableStateOf("") }
+    var fullName by remember { mutableStateOf("") }
+    var memberCode by remember { mutableStateOf("") }
+    var phone by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
+    var address by remember { mutableStateOf("") }
+    var selectedChurchId by remember { mutableStateOf<Long?>(null) }
+    var churchExpanded by remember { mutableStateOf(false) }
     var password by remember { mutableStateOf("") }
     var confirmPassword by remember { mutableStateOf("") }
-    
-    var emailError by remember { mutableStateOf<String?>(null) }
-    var passwordError by remember { mutableStateOf<String?>(null) }
-    var confirmPasswordError by remember { mutableStateOf<String?>(null) }
-    
     var passwordVisible by remember { mutableStateOf(false) }
-    
-    val loginState by viewModel.loginState.collectAsState()
+    var otpCode by remember { mutableStateOf("") }
+
+    val publicChurches by viewModel.publicChurches.collectAsState()
+    val stepResponse by viewModel.memberRegistrationStep.collectAsState()
     val actionState by viewModel.actionState.collectAsState()
     val hostState = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
 
-    val context = androidx.compose.ui.platform.LocalContext.current
-
-    LaunchedEffect(loginState) {
-        if (loginState is LoginState.Success) {
-            android.widget.Toast.makeText(context, "Registration successful! Please log in.", android.widget.Toast.LENGTH_LONG).show()
-            onRegisterSuccess()
-            viewModel.resetLoginState()
-        } else if (loginState is LoginState.Error) {
-            hostState.showSnackbar((loginState as LoginState.Error).message)
-        }
+    LaunchedEffect(Unit) {
+        viewModel.resetMemberRegistrationFlow()
+        viewModel.loadPublicChurches()
     }
 
     LaunchedEffect(actionState) {
@@ -65,188 +61,207 @@ fun RegistrationScreen(
         }
     }
 
-    fun isValidEmail(email: String): Boolean {
-        return android.util.Patterns.EMAIL_ADDRESS.matcher(email).matches()
-    }
-
-    fun isStrongPassword(password: String): Boolean {
-        return password.length >= 6 // Simplified for professional yet usable feel
-    }
-
-    val strings = com.example.orthodoxapp.util.LocalAppStrings.current
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.White)
-            .verticalScroll(rememberScrollState())
-            .padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        SnackbarHost(hostState)
-        Spacer(modifier = Modifier.height(40.dp))
-        
-        Text(
-            text = "Join the Tewahedo Community",
-            fontSize = 24.sp,
-            fontWeight = FontWeight.Bold,
-            color = PrimaryBlue
-        )
-        
-        Text(
-            text = "Enter your details to create a member account",
-            fontSize = 14.sp,
-            color = Color.Gray,
-            modifier = Modifier.padding(top = 8.dp)
-        )
-
-        Spacer(modifier = Modifier.height(32.dp))
-
-        // --- 1. FULL NAME ---
-        OutlinedTextField(
-            value = name,
-            onValueChange = { name = it },
-            label = { Text("Full Name") },
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
-            leadingIcon = { Icon(Icons.Default.Person, contentDescription = null, tint = PrimaryBlue) }
-        )
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        // --- 2. EMAIL ADDRESS ---
-        OutlinedTextField(
-            value = emailOrPhone,
-            onValueChange = { 
-                emailOrPhone = it 
-                emailError = if (it.isNotEmpty() && !isValidEmail(it)) "Invalid email address" else null
-            },
-            label = { Text("Email Address") },
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
-            isError = emailError != null,
-            leadingIcon = { Icon(Icons.Default.Email, contentDescription = null, tint = PrimaryBlue) },
-            supportingText = { emailError?.let { Text(it, color = Color.Red) } }
-        )
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        // --- 3. CHURCH SELECTION ---
-        val churches by viewModel.churches.collectAsState()
-        var selectedChurchId by remember { mutableStateOf<Long?>(null) }
-        var churchExpanded by remember { mutableStateOf(false) }
-
-        Box(modifier = Modifier.fillMaxWidth()) {
-            OutlinedTextField(
-                value = churches.find { it.id == selectedChurchId }?.name ?: "Select Your Church",
-                onValueChange = { _ -> },
-                readOnly = true,
-                label = { Text("Parish / Church") },
-                trailingIcon = { 
-                    IconButton(onClick = { churchExpanded = true }) {
-                        Icon(Icons.Default.ArrowDropDown, contentDescription = null)
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                leadingIcon = { Icon(Icons.Default.Church, contentDescription = null, tint = PrimaryBlue) }
-            )
-            DropdownMenu(
-                expanded = churchExpanded,
-                onDismissRequest = { churchExpanded = false },
-                modifier = Modifier.fillMaxWidth(0.9f)
-            ) {
-                churches.forEach { church ->
-                    DropdownMenuItem(
-                        text = { Text(church.name) },
-                        onClick = {
-                            selectedChurchId = church.id
-                            churchExpanded = false
-                        }
-                    )
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        // --- 4. PASSWORD ---
-        OutlinedTextField(
-            value = password,
-            onValueChange = { 
-                password = it 
-                passwordError = if (it.isNotEmpty() && !isStrongPassword(it)) "Password must be at least 6 characters" else null
-            },
-            label = { Text("Create Password") },
-            visualTransformation = if (passwordVisible) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation(),
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
-            isError = passwordError != null,
-            leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null, tint = PrimaryBlue) },
-            trailingIcon = {
-                val icon = if (passwordVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff
-                IconButton(onClick = { passwordVisible = !passwordVisible }) {
-                    Icon(icon, contentDescription = null)
-                }
-            }
-        )
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        // --- 5. CONFIRM PASSWORD ---
-        OutlinedTextField(
-            value = confirmPassword,
-            onValueChange = { 
-                confirmPassword = it 
-                confirmPasswordError = if (it != password) "Passwords do not match" else null
-            },
-            label = { Text("Confirm Password") },
-            visualTransformation = if (passwordVisible) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation(),
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
-            isError = confirmPasswordError != null,
-            leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null, tint = PrimaryBlue) },
-            trailingIcon = {
-                val icon = if (passwordVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff
-                IconButton(onClick = { passwordVisible = !passwordVisible }) {
-                    Icon(icon, contentDescription = null)
-                }
-            }
-        )
-
-        Spacer(modifier = Modifier.height(24.dp))
-
-        Button(
-            onClick = {
-                if (isValidEmail(emailOrPhone) && name.isNotEmpty() && selectedChurchId != null && password.isNotEmpty() && confirmPassword == password) {
-                    viewModel.register(
-                        name = name,
-                        email = emailOrPhone,
-                        passwordRaw = password,
-                        roleName = "Member",
-                        churchId = selectedChurchId
-                    )
-                }
-            },
-            modifier = Modifier.fillMaxWidth().height(56.dp),
-            enabled = isValidEmail(emailOrPhone) && name.isNotEmpty() && selectedChurchId != null &&
-                      password.isNotEmpty() && confirmPassword == password && loginState !is LoginState.Loading,
-            colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue),
-            shape = RoundedCornerShape(12.dp)
+    Scaffold(
+        snackbarHost = { SnackbarHost(hostState) }
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .background(Color.White)
+                .verticalScroll(rememberScrollState())
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            if (loginState is LoginState.Loading) {
-                CircularProgressIndicator(color = Color.White, modifier = Modifier.size(24.dp))
+            Spacer(modifier = Modifier.height(16.dp))
+            Text("Member Self-Registration", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = PrimaryBlue)
+            Text(
+                "Create a Member account verified by your Local Church",
+                fontSize = 13.sp,
+                color = Color.Gray,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 6.dp)
+            )
+            Spacer(modifier = Modifier.height(20.dp))
+
+            if (stepResponse != null) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFFECFDF5))
+                ) {
+                    Column(modifier = Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Default.VerifiedUser, contentDescription = null, tint = Color(0xFF059669), modifier = Modifier.size(48.dp))
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text("Registration Submitted!", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Color(0xFF065F46))
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text("Member Code: ${stepResponse!!.memberCode}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF065F46))
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            "Your account is PENDING_VERIFICATION. Please contact your Local Church Admin so they can verify and activate your account.",
+                            fontSize = 13.sp,
+                            color = Color(0xFF065F46),
+                            textAlign = TextAlign.Center
+                        )
+                        if (!stepResponse!!.localChurchAdminName.isNullOrBlank() || !stepResponse!!.localChurchAdminPhone.isNullOrBlank()) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                "Admin: ${stepResponse!!.localChurchAdminName ?: "Local Church Admin"}" +
+                                    (stepResponse!!.localChurchAdminPhone?.let { " • $it" } ?: ""),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = PrimaryBlue,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Button(
+                            onClick = {
+                                viewModel.resetMemberRegistrationFlow()
+                                onBackToLogin()
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue)
+                        ) {
+                            Text("Back to Login")
+                        }
+                    }
+                }
             } else {
-                Text("Create Account", fontWeight = FontWeight.Bold)
-            }
-        }
+                OutlinedTextField(
+                    value = fullName,
+                    onValueChange = { fullName = it },
+                    label = { Text("Full Name *") },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    leadingIcon = { Icon(Icons.Default.Person, contentDescription = null, tint = PrimaryBlue) }
+                )
+                Spacer(modifier = Modifier.height(12.dp))
 
-        Spacer(modifier = Modifier.height(24.dp))
+                OutlinedTextField(
+                    value = memberCode,
+                    onValueChange = { memberCode = it },
+                    label = { Text("Member ID (Optional)") },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    leadingIcon = { Icon(Icons.Default.Badge, contentDescription = null, tint = PrimaryBlue) }
+                )
+                Spacer(modifier = Modifier.height(12.dp))
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Already have an account? ", color = Color.Gray)
-            TextButton(onClick = onBackToLogin) {
-                Text("Login", color = PrimaryBlue, fontWeight = FontWeight.Bold)
+                OutlinedTextField(
+                    value = phone,
+                    onValueChange = { phone = it },
+                    label = { Text("Phone Number *") },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    leadingIcon = { Icon(Icons.Default.Phone, contentDescription = null, tint = PrimaryBlue) }
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+
+                OutlinedTextField(
+                    value = email,
+                    onValueChange = { email = it },
+                    label = { Text("Email (Optional)") },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    leadingIcon = { Icon(Icons.Default.Email, contentDescription = null, tint = PrimaryBlue) }
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+
+                OutlinedTextField(
+                    value = address,
+                    onValueChange = { address = it },
+                    label = { Text("Address / Location *") },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    leadingIcon = { Icon(Icons.Default.LocationOn, contentDescription = null, tint = PrimaryBlue) }
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+
+                ExposedDropdownMenuBox(
+                    expanded = churchExpanded,
+                    onExpandedChange = { churchExpanded = !churchExpanded }
+                ) {
+                    OutlinedTextField(
+                        value = publicChurches.find { it.id == selectedChurchId }?.name ?: "Select Local Church *",
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Local Church *") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = churchExpanded) },
+                        modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    ExposedDropdownMenu(
+                        expanded = churchExpanded,
+                        onDismissRequest = { churchExpanded = false }
+                    ) {
+                        publicChurches.forEach { c ->
+                            DropdownMenuItem(
+                                text = { Text(c.name) },
+                                onClick = {
+                                    selectedChurchId = c.id
+                                    churchExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text("Password *") },
+                    visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                            Icon(if (passwordVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff, contentDescription = null)
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp)
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+
+                OutlinedTextField(
+                    value = confirmPassword,
+                    onValueChange = { confirmPassword = it },
+                    label = { Text("Confirm Password *") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp)
+                )
+                Spacer(modifier = Modifier.height(20.dp))
+
+                Button(
+                    onClick = {
+                        selectedChurchId?.let { cid ->
+                            viewModel.registerMember(
+                                fullName = fullName,
+                                phone = phone,
+                                email = email,
+                                address = address,
+                                churchId = cid,
+                                memberCode = memberCode,
+                                password = password,
+                                confirmPassword = confirmPassword
+                            )
+                        }
+                    },
+                    enabled = fullName.isNotBlank() && phone.isNotBlank() && address.isNotBlank() &&
+                        selectedChurchId != null && password.length >= 6 && password == confirmPassword &&
+                        actionState !is ActionState.Loading,
+                    modifier = Modifier.fillMaxWidth().height(54.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("Register as Member", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+                TextButton(onClick = onBackToLogin) {
+                    Text("Already have an account? Login", color = PrimaryBlue, fontWeight = FontWeight.SemiBold)
+                }
             }
         }
     }

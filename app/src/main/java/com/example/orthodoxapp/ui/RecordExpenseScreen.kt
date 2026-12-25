@@ -40,6 +40,7 @@ fun RecordExpenseScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
     var selectedImageUri by remember { mutableStateOf<Uri?>(null) }
     
     val context = LocalContext.current
+    val strings = com.example.orthodoxapp.util.LocalAppStrings.current
     val imagePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
@@ -51,7 +52,7 @@ fun RecordExpenseScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Record Expense", fontWeight = FontWeight.Bold, color = PureLinen) },
+                title = { Text(strings.recordExpense, fontWeight = FontWeight.Bold, color = PureLinen) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = PureLinen)
@@ -80,7 +81,7 @@ fun RecordExpenseScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                     Icon(Icons.Default.Info, contentDescription = null, tint = WarningOrange)
                     Spacer(Modifier.width(12.dp))
                     Text(
-                        "This expense will be submitted for approval. Funds will not be released until approved.",
+                        strings.expenseApprovalNote,
                         fontSize = 12.sp,
                         color = TextPrimary
                     )
@@ -95,6 +96,25 @@ fun RecordExpenseScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
             Text("Expense Details for $churchName", fontWeight = FontWeight.Bold, fontSize = 18.sp)
 
             var isSubmitting by remember { mutableStateOf(false) }
+            val actionState by viewModel.actionState.collectAsState()
+
+            LaunchedEffect(actionState) {
+                if (!isSubmitting) return@LaunchedEffect
+                when (actionState) {
+                    is ActionState.Success -> {
+                        isSubmitting = false
+                        viewModel.resetActionState()
+                        Toast.makeText(context, "Expense submitted for approval!", Toast.LENGTH_LONG).show()
+                        onBack()
+                    }
+                    is ActionState.Error -> {
+                        isSubmitting = false
+                        Toast.makeText(context, (actionState as ActionState.Error).message, Toast.LENGTH_LONG).show()
+                        viewModel.resetActionState()
+                    }
+                    else -> {}
+                }
+            }
 
             // Amount
             OutlinedTextField(
@@ -125,7 +145,7 @@ fun RecordExpenseScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
 
             // Category Selection
             Column {
-                Text("Category", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = TextSecondary)
+                Text(strings.categoryLabel, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = TextSecondary)
                 Spacer(Modifier.height(8.dp))
                 ExposedDropdownMenuBox(
                     expanded = expanded,
@@ -182,7 +202,7 @@ fun RecordExpenseScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
             }
 
             Column {
-                Text("Date", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = TextSecondary)
+                Text(strings.dateLabel, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = TextSecondary)
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = formattedDate,
@@ -201,12 +221,12 @@ fun RecordExpenseScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
 
             // Description
             Column {
-                Text("Description", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = TextSecondary)
+                Text(strings.descriptionLabel, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = TextSecondary)
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = description,
                     onValueChange = { description = it },
-                    label = { Text("Recipient or Purpose") },
+                    label = { Text(strings.recipientOrPurposeLabel) },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
                     leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null, tint = OrthodoxBlue) },
@@ -214,11 +234,11 @@ fun RecordExpenseScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                 )
             }
 
-            val generatedRef = remember { "EXP-${System.currentTimeMillis().toString().takeLast(8)}" }
+            val generatedRef = remember { com.example.orthodoxapp.util.MoneyUtils.generateRealisticReference("EXP") }
 
             // System Generated Reference
             Column {
-                Text("Payment Reference Number", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = TextSecondary)
+                Text(strings.paymentRefNumberLabel, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = TextSecondary)
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = generatedRef,
@@ -256,8 +276,6 @@ fun RecordExpenseScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                             isSubmitting = true
                             val finalRecipient = if (recipient.isNotEmpty()) recipient else description
                             viewModel.addExpense(exactAmount, finalRecipient, 1L, assignedChurchId, selectedCategory, description, paymentMethod = "Cash", referenceNumber = generatedRef)
-                            Toast.makeText(context, "Expense submitted for approval! Ref: $generatedRef", Toast.LENGTH_LONG).show()
-                            onBack()
                         }
                     }
                 },

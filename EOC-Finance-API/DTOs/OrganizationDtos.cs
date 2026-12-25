@@ -8,16 +8,6 @@ namespace EOC.Finance.API.DTOs
         public string? Description { get; set; }
     }
 
-    public class IntermediateUnitDto
-    {
-        public long Id { get; set; }
-        public string Name { get; set; } = string.Empty;
-        public long DioceseId { get; set; }
-        public string? AdministratorName { get; set; }
-        public string? Description { get; set; }
-        public string Status { get; set; } = "ACTIVE";
-    }
-
     public class ChurchDto
     {
         public long Id { get; set; }
@@ -28,6 +18,35 @@ namespace EOC.Finance.API.DTOs
         public long DioceseId { get; set; }
         public long? IntermediateUnitId { get; set; }
         public string? DioceseName { get; set; }
+        public string Status { get; set; } = "ACTIVE";
+    }
+
+    public class OrganizationDto
+    {
+        public long Id { get; set; }
+        public string Name { get; set; } = string.Empty;
+        public string OrganizationType { get; set; } = "LOCAL_CHURCH";
+        public long? ParentOrganizationId { get; set; }
+        public string? ParentOrganizationName { get; set; }
+        public string? Location { get; set; }
+        public string? ContactInformation { get; set; }
+        public string? LeaderName { get; set; }
+        public string Status { get; set; } = "ACTIVE";
+        public DateTime CreatedDate { get; set; }
+        public long? CreatedBy { get; set; }
+        public long? LegacyDioceseId { get; set; }
+        public long? LegacyIntermediateUnitId { get; set; }
+        public long? LegacyChurchId { get; set; }
+    }
+
+    public class CreateOrganizationDto
+    {
+        public string Name { get; set; } = string.Empty;
+        public string OrganizationType { get; set; } = "LOCAL_CHURCH";
+        public long? ParentOrganizationId { get; set; }
+        public string? Location { get; set; }
+        public string? ContactInformation { get; set; }
+        public string? LeaderName { get; set; }
         public string Status { get; set; } = "ACTIVE";
     }
 

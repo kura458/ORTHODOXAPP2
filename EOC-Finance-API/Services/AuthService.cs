@@ -19,9 +19,18 @@ namespace EOC.Finance.API.Services
     public record PasswordResetConfirmResult(bool Succeeded, string? ErrorCode, string? ErrorMessage);
     public record AdminResetPasswordResult(bool Succeeded, int StatusCode, string? ErrorCode, string? ErrorMessage, AdminResetPasswordResponseDto? Response);
 
+    public record MemberRegisterResult(bool Succeeded, int StatusCode, string? ErrorCode, string? ErrorMessage, MemberRegisterResponseDto? Response);
+    public record MemberActionResult(bool Succeeded, int StatusCode, string? ErrorCode, string? ErrorMessage);
+    public record LoginDetailedResult(bool Succeeded, int StatusCode, string? ErrorCode, string? ErrorMessage, AuthResponseDto? Response);
+
     public interface IAuthService
     {
         Task<AuthResponseDto?> LoginAsync(string email, string password);
+        Task<LoginDetailedResult> LoginDetailedAsync(string emailOrPhone, string password, CancellationToken ct = default);
+        Task<MemberRegisterResult> RegisterMemberAsync(MemberRegisterDto dto, bool isDevelopment, CancellationToken ct = default);
+        Task<List<UserDto>> GetPendingMembersAsync(UserScope actorScope, CancellationToken ct = default);
+        Task<MemberActionResult> ApproveMemberAsync(long targetUserId, UserScope actorScope, CancellationToken ct = default);
+        Task<MemberActionResult> RejectMemberAsync(long targetUserId, string reason, UserScope actorScope, CancellationToken ct = default);
         string GenerateJwtToken(User user);
         Task<AccountCreationResult> CreateManagedAccountAsync(CreateAccountDto dto, UserScope actorScope, CancellationToken ct = default);
         Task<AccountSetupResult> CompleteAccountSetupAsync(CompleteAccountSetupDto dto, CancellationToken ct = default);
@@ -29,6 +38,7 @@ namespace EOC.Finance.API.Services
         Task<VerifyOtpResult> VerifyPasswordResetOtpAsync(VerifyPasswordResetOtpDto dto, CancellationToken ct = default);
         Task<PasswordResetConfirmResult> ConfirmPasswordResetAsync(ConfirmPasswordResetDto dto, CancellationToken ct = default);
         Task<UserDto?> UpdateOwnProfileAsync(long userId, UpdateProfileDto dto, CancellationToken ct = default);
+        Task<(bool Succeeded, int StatusCode, string? ErrorCode, string? ErrorMessage)> ChangeOwnPasswordAsync(long userId, ChangePasswordDto dto, CancellationToken ct = default);
         Task<AdminResetPasswordResult> AdminResetPasswordAsync(long targetUserId, string? newPassword, UserScope actorScope, CancellationToken ct = default);
     }
 
@@ -58,19 +68,31 @@ namespace EOC.Finance.API.Services
             string email,
             string password)
         {
-            if (string.IsNullOrWhiteSpace(email) ||
+            var res = await LoginDetailedAsync(email, password);
+            return res.Response;
+        }
+
+        public async Task<LoginDetailedResult> LoginDetailedAsync(
+            string emailOrPhone,
+            string password,
+            CancellationToken ct = default)
+        {
+            if (string.IsNullOrWhiteSpace(emailOrPhone) ||
                 string.IsNullOrWhiteSpace(password))
             {
-                return null;
+                return new LoginDetailedResult(false, 401, "INVALID_CREDENTIALS", "Invalid email or password", null);
             }
 
-            var normalizedEmail = email.Trim().ToLowerInvariant();
+            var trimmed = emailOrPhone.Trim();
+            var normalizedEmail = trimmed.ToLowerInvariant();
 
             var user = await _context.Users
+                .Include(u => u.Organization)
                 .Include(u => u.Church)
                 .Include(u => u.Diocese)
                 .FirstOrDefaultAsync(
-                    u => u.Email.ToLower() == normalizedEmail);
+                    u => u.Email.ToLower() == normalizedEmail ||
+                         (u.Phone != null && u.Phone == trimmed), ct);
 
             if (user == null)
             {
@@ -79,11 +101,24 @@ namespace EOC.Finance.API.Services
                     UserId = null,
                     Action = "LOGIN_FAILED",
                     TableName = "Users",
-                    Details = $"Failed login attempt for unknown account",
+                    Details = "Failed login attempt for unknown account",
                     Timestamp = DateTime.UtcNow
                 });
-                await _context.SaveChangesAsync();
-                return null;
+                await _context.SaveChangesAsync(ct);
+                return new LoginDetailedResult(false, 401, "INVALID_CREDENTIALS", "Invalid email or password", null);
+            }
+
+            if (user.VerificationStatus == "PENDING_VERIFICATION")
+            {
+                return new LoginDetailedResult(false, 403, "PENDING_VERIFICATION", "Your account is pending Local Church verification.", null);
+            }
+
+            if (user.VerificationStatus == "REJECTED")
+            {
+                var msg = string.IsNullOrWhiteSpace(user.RejectionReason)
+                    ? "Your registration was rejected by the Local Church."
+                    : $"Your registration was rejected: {user.RejectionReason}";
+                return new LoginDetailedResult(false, 403, "REGISTRATION_REJECTED", msg, null);
             }
 
             if (!user.IsActive || user.MustSetPassword || string.IsNullOrWhiteSpace(user.PasswordHash))
@@ -97,8 +132,8 @@ namespace EOC.Finance.API.Services
                     Details = $"Account login blocked (Active={user.IsActive}, MustSetPassword={user.MustSetPassword}); ChurchId={user.ChurchId}",
                     Timestamp = DateTime.UtcNow
                 });
-                await _context.SaveChangesAsync();
-                return null;
+                await _context.SaveChangesAsync(ct);
+                return new LoginDetailedResult(false, 403, "ACCOUNT_INACTIVE", "Account is inactive or pending password setup.", null);
             }
 
             var verificationResult =
@@ -118,8 +153,8 @@ namespace EOC.Finance.API.Services
                     Details = $"Invalid password; ChurchId={user.ChurchId}",
                     Timestamp = DateTime.UtcNow
                 });
-                await _context.SaveChangesAsync();
-                return null;
+                await _context.SaveChangesAsync(ct);
+                return new LoginDetailedResult(false, 401, "INVALID_CREDENTIALS", "Invalid email or password", null);
             }
 
             // Upgrade an older password hash when required.
@@ -141,8 +176,8 @@ namespace EOC.Finance.API.Services
                     Details = $"Rejected login for unknown RoleId={user.RoleId}",
                     Timestamp = DateTime.UtcNow
                 });
-                await _context.SaveChangesAsync();
-                return null;
+                await _context.SaveChangesAsync(ct);
+                return new LoginDetailedResult(false, 403, "UNKNOWN_ROLE", "Account role is invalid.", null);
             }
 
             _context.AuditLogs.Add(new AuditLog
@@ -154,12 +189,15 @@ namespace EOC.Finance.API.Services
                 Details = $"Role={roleName}; ChurchId={user.ChurchId}",
                 Timestamp = DateTime.UtcNow
             });
-            await _context.SaveChangesAsync();
+            await _context.SaveChangesAsync(ct);
 
             var token = GenerateJwtToken(user);
             var permissions = _permissionService != null
                 ? (await _permissionService.GetEffectivePermissionsAsync(user.Id, roleName)).OrderBy(p => p).ToList()
                 : AppPermissions.GetDefaultPermissionsForRole(roleName).OrderBy(p => p).ToList();
+
+            var orgType = user.Organization?.OrganizationType ?? InferOrgTypeFromUser(user);
+            var orgName = user.Organization?.Name ?? user.Church?.Name ?? user.Diocese?.Name;
 
             var userDto = new UserDto
             {
@@ -167,9 +205,15 @@ namespace EOC.Finance.API.Services
                 Name = user.Name,
                 Email = user.Email,
                 Phone = user.Phone,
+                Address = user.Address,
+                MemberCode = user.MemberCode,
+                VerificationStatus = user.VerificationStatus,
                 IsActive = user.IsActive,
-                RoleId = user.RoleId,
+                RoleId = AppRoles.ToRoleId(roleName),
                 RoleName = roleName,
+                OrganizationId = user.OrganizationId,
+                OrganizationName = orgName,
+                OrganizationType = orgType,
                 ChurchId = user.ChurchId,
                 ChurchName = user.Church?.Name,
                 DioceseId = user.DioceseId,
@@ -179,11 +223,11 @@ namespace EOC.Finance.API.Services
                 Permissions = permissions
             };
 
-            return new AuthResponseDto
+            return new LoginDetailedResult(true, 200, null, null, new AuthResponseDto
             {
                 Token = token,
                 User = userDto
-            };
+            });
         }
 
         public string GenerateJwtToken(User user)
@@ -220,6 +264,14 @@ namespace EOC.Finance.API.Services
                 new Claim("RoleId", user.RoleId.ToString()),
                 new Claim("token_version", user.TokenVersion.ToString())
             };
+
+            if (user.OrganizationId.HasValue)
+            {
+                claimsList.Add(new Claim("OrganizationId", user.OrganizationId.Value.ToString()));
+            }
+
+            var orgType = user.Organization?.OrganizationType ?? InferOrgTypeFromUser(user);
+            claimsList.Add(new Claim("OrganizationType", orgType));
 
             if (user.ChurchId.HasValue)
             {
@@ -271,28 +323,24 @@ namespace EOC.Finance.API.Services
                     $"Unknown RoleId '{dto.RoleId}'.", null);
             }
 
-            // Enforce role-creation hierarchy (prevent privilege escalation)
-            var allowed = actorScope.Role switch
-            {
-                AppRoles.SynodAdmin => true,
-                AppRoles.DioceseAdmin => targetRole is AppRoles.IntermediateUnitAdmin or AppRoles.ChurchAdmin or AppRoles.Treasurer or AppRoles.FinancialController or AppRoles.Member,
-                AppRoles.IntermediateUnitAdmin => targetRole is AppRoles.ChurchAdmin or AppRoles.Treasurer or AppRoles.FinancialController or AppRoles.Member,
-                AppRoles.ChurchAdmin => targetRole is AppRoles.Treasurer or AppRoles.FinancialController or AppRoles.Member,
-                _ => false
-            };
-
-            if (!allowed)
+            if (actorScope.Role != AppRoles.Admin)
             {
                 return new AccountCreationResult(false, 403, "ROLE_ASSIGNMENT_FORBIDDEN",
-                    $"Role {actorScope.Role} is not permitted to create {targetRole} accounts.", null);
+                    $"Role {actorScope.Role} is not permitted to create accounts.", null);
             }
 
             long? effectiveChurchId = dto.ChurchId;
             long? effectiveDioceseId = dto.DioceseId;
             long? effectiveIntermediateUnitId = dto.IntermediateUnitId;
+            long? effectiveOrganizationId = dto.OrganizationId;
 
-            if (actorScope.Role == AppRoles.ChurchAdmin)
+            if (actorScope.OrganizationType == OrganizationTypes.LocalChurch)
             {
+                if (targetRole == AppRoles.Admin)
+                {
+                    return new AccountCreationResult(false, 403, "ROLE_ASSIGNMENT_FORBIDDEN",
+                        "Local church admins can only create CASHIER, CONTROLLER, or MEMBER accounts.", null);
+                }
                 if (!actorScope.ChurchId.HasValue || (dto.ChurchId.HasValue && dto.ChurchId.Value != actorScope.ChurchId.Value))
                 {
                     return new AccountCreationResult(false, 403, "CHURCH_SCOPE_FORBIDDEN",
@@ -301,8 +349,9 @@ namespace EOC.Finance.API.Services
                 effectiveChurchId = actorScope.ChurchId.Value;
                 effectiveDioceseId = actorScope.DioceseId;
                 effectiveIntermediateUnitId = actorScope.IntermediateUnitId;
+                effectiveOrganizationId ??= actorScope.OrganizationId;
             }
-            else if (actorScope.Role == AppRoles.IntermediateUnitAdmin)
+            else if (actorScope.OrganizationType == OrganizationTypes.Woreda)
             {
                 if (!actorScope.IntermediateUnitId.HasValue || !dto.ChurchId.HasValue)
                 {
@@ -314,12 +363,12 @@ namespace EOC.Finance.API.Services
                 if (!inUnit)
                 {
                     return new AccountCreationResult(false, 403, "INTERMEDIATE_UNIT_SCOPE_FORBIDDEN",
-                        "Target church is outside your assigned intermediate unit.", null);
+                        "Target church is outside your assigned woreda.", null);
                 }
                 effectiveIntermediateUnitId = actorScope.IntermediateUnitId.Value;
                 effectiveDioceseId = actorScope.DioceseId;
             }
-            else if (actorScope.Role == AppRoles.DioceseAdmin)
+            else if (actorScope.OrganizationType == OrganizationTypes.Diocese)
             {
                 if (!actorScope.DioceseId.HasValue)
                 {
@@ -327,19 +376,14 @@ namespace EOC.Finance.API.Services
                         "Diocese scope is required.", null);
                 }
 
-                if (targetRole == AppRoles.IntermediateUnitAdmin)
+                if (dto.IntermediateUnitId.HasValue && !dto.ChurchId.HasValue)
                 {
-                    if (!dto.IntermediateUnitId.HasValue)
-                    {
-                        return new AccountCreationResult(false, 400, "INTERMEDIATE_UNIT_REQUIRED",
-                            "Target IntermediateUnitId is required for INTERMEDIATE_UNIT_ADMIN.", null);
-                    }
                     var unitInDiocese = await _context.IntermediateUnits.AnyAsync(
                         u => u.Id == dto.IntermediateUnitId.Value && u.DioceseId == actorScope.DioceseId.Value, ct);
                     if (!unitInDiocese)
                     {
                         return new AccountCreationResult(false, 403, "DIOCESE_SCOPE_FORBIDDEN",
-                            "Target intermediate unit is outside your assigned diocese.", null);
+                            "Target woreda is outside your assigned diocese.", null);
                     }
                     effectiveIntermediateUnitId = dto.IntermediateUnitId.Value;
                     effectiveChurchId = null;
@@ -411,6 +455,14 @@ namespace EOC.Finance.API.Services
                     "An account with this email already exists.", null);
             }
 
+            var cleanPhone = dto.Phone?.Trim();
+            if (!string.IsNullOrWhiteSpace(cleanPhone) &&
+                await _context.Users.AnyAsync(u => u.Phone == cleanPhone, ct))
+            {
+                return new AccountCreationResult(false, 409, "PHONE_ALREADY_EXISTS",
+                    "An account with this phone number already exists.", null);
+            }
+
             var rawTokenBytes = RandomNumberGenerator.GetBytes(24);
             var rawToken = Convert.ToBase64String(rawTokenBytes)
                 .Replace("+", "-")
@@ -423,12 +475,15 @@ namespace EOC.Finance.API.Services
             {
                 Name = dto.Name.Trim(),
                 Email = normalizedEmail,
+                Phone = dto.Phone?.Trim(),
                 PasswordHash = string.Empty,
                 IsActive = false,
                 MustSetPassword = true,
+                VerificationStatus = "APPROVED",
                 PasswordSetupTokenHash = tokenHash,
                 PasswordSetupExpiresAtUtc = expiresAt,
-                RoleId = dto.RoleId,
+                RoleId = AppRoles.ToRoleId(targetRole),
+                OrganizationId = effectiveOrganizationId,
                 ChurchId = effectiveChurchId,
                 DioceseId = effectiveDioceseId,
                 IntermediateUnitId = effectiveIntermediateUnitId,
@@ -776,6 +831,34 @@ namespace EOC.Finance.API.Services
             };
         }
 
+        public async Task<(bool Succeeded, int StatusCode, string? ErrorCode, string? ErrorMessage)> ChangeOwnPasswordAsync(
+            long userId, ChangePasswordDto dto, CancellationToken ct = default)
+        {
+            var user = await _context.Users.FirstOrDefaultAsync(u => u.Id == userId && u.IsActive, ct);
+            if (user == null)
+                return (false, StatusCodes.Status404NotFound, "USER_NOT_FOUND", "Active user account not found.");
+
+            var verification = _passwordHasher.VerifyHashedPassword(user, user.PasswordHash, dto.CurrentPassword);
+            if (verification == PasswordVerificationResult.Failed)
+                return (false, StatusCodes.Status400BadRequest, "INVALID_CURRENT_PASSWORD", "Current password is incorrect.");
+
+            user.PasswordHash = _passwordHasher.HashPassword(user, dto.NewPassword);
+            user.MustSetPassword = false;
+
+            _context.AuditLogs.Add(new AuditLog
+            {
+                UserId = user.Id,
+                Action = "PASSWORD_CHANGED",
+                TableName = "Users",
+                RecordId = user.Id,
+                Details = "User changed own password",
+                Timestamp = DateTime.UtcNow
+            });
+
+            await _context.SaveChangesAsync(ct);
+            return (true, StatusCodes.Status200OK, null, null);
+        }
+
         private static string HashChallengeOtp(string salt, string otp)
         {
             var bytes = SHA256.HashData(Encoding.UTF8.GetBytes($"{salt}:{otp}"));
@@ -794,27 +877,33 @@ namespace EOC.Finance.API.Services
             UserScope actorScope,
             CancellationToken ct = default)
         {
-            var user = await _context.Users.FirstOrDefaultAsync(u => u.Id == targetUserId, ct);
+            var user = await _context.Users
+                .Include(u => u.Organization)
+                .FirstOrDefaultAsync(u => u.Id == targetUserId, ct);
             if (user == null)
             {
                 return new AdminResetPasswordResult(false, 404, "USER_NOT_FOUND", "User account not found.", null);
             }
 
             var targetRole = AppRoles.FromRoleId(user.RoleId);
-            var inScope = actorScope.Role switch
+            var targetOrgType = user.Organization?.OrganizationType ?? InferOrgTypeFromUser(user);
+
+            bool inScope = false;
+            if (actorScope.Role == AppRoles.Admin)
             {
-                AppRoles.SynodAdmin => true,
-                AppRoles.DioceseAdmin => actorScope.DioceseId.HasValue &&
-                                         user.DioceseId == actorScope.DioceseId.Value &&
-                                         targetRole != AppRoles.SynodAdmin,
-                AppRoles.IntermediateUnitAdmin => actorScope.IntermediateUnitId.HasValue &&
-                                                    user.IntermediateUnitId == actorScope.IntermediateUnitId.Value &&
-                                                    targetRole is not AppRoles.SynodAdmin and not AppRoles.DioceseAdmin,
-                AppRoles.ChurchAdmin => actorScope.ChurchId.HasValue &&
-                                        user.ChurchId == actorScope.ChurchId.Value &&
-                                        targetRole is AppRoles.Treasurer or AppRoles.FinancialController or AppRoles.Member,
-                _ => false
-            };
+                inScope = actorScope.OrganizationType switch
+                {
+                    OrganizationTypes.Patriarchate => true,
+                    OrganizationTypes.Diocese => actorScope.DioceseId.HasValue &&
+                                                 user.DioceseId == actorScope.DioceseId.Value &&
+                                                 targetOrgType != OrganizationTypes.Patriarchate,
+                    OrganizationTypes.Woreda => await IsUserInWoredaScopeAsync(actorScope, user, targetRole, targetOrgType, ct),
+                    OrganizationTypes.LocalChurch => actorScope.ChurchId.HasValue &&
+                                                     user.ChurchId == actorScope.ChurchId.Value &&
+                                                     targetRole is AppRoles.Cashier or AppRoles.Controller or AppRoles.Member,
+                    _ => false
+                };
+            }
 
             if (!inScope)
             {
@@ -855,6 +944,359 @@ namespace EOC.Finance.API.Services
                 Email = user.Email,
                 TemporaryPassword = tempPassword
             });
+        }
+        private async Task<bool> IsUserInWoredaScopeAsync(
+            UserScope actorScope,
+            User targetUser,
+            string? targetRole,
+            string targetOrgType,
+            CancellationToken ct)
+        {
+            // Woreda Admin cannot reset Patriarchate or Diocese level users
+            if (targetOrgType is OrganizationTypes.Patriarchate or OrganizationTypes.Diocese)
+            {
+                return false;
+            }
+
+            // Cannot reset another Woreda Admin unless it's strictly a subordinate Local Church / Woreda staff
+            if (targetOrgType == OrganizationTypes.Woreda && targetRole == AppRoles.Admin)
+            {
+                return false;
+            }
+
+            // Check unified Organizations tree first
+            if (actorScope.OrganizationId.HasValue && targetUser.OrganizationId.HasValue)
+            {
+                if (targetUser.OrganizationId.Value == actorScope.OrganizationId.Value)
+                {
+                    return true;
+                }
+
+                var isChildLocalChurch = await _context.Organizations.AsNoTracking().AnyAsync(
+                    o => o.Id == targetUser.OrganizationId.Value &&
+                         o.OrganizationType == OrganizationTypes.LocalChurch &&
+                         o.ParentOrganizationId == actorScope.OrganizationId.Value,
+                    ct);
+                if (isChildLocalChurch)
+                {
+                    return true;
+                }
+            }
+
+            // Legacy bridge fallback (IntermediateUnitId -> Woreda)
+            if (!actorScope.IntermediateUnitId.HasValue)
+            {
+                return false;
+            }
+
+            if (targetUser.IntermediateUnitId == actorScope.IntermediateUnitId.Value &&
+                targetOrgType is OrganizationTypes.Woreda or OrganizationTypes.LocalChurch)
+            {
+                return true;
+            }
+
+            if (targetUser.ChurchId.HasValue)
+            {
+                return await _context.Churches.AsNoTracking().AnyAsync(
+                    c => c.Id == targetUser.ChurchId.Value &&
+                         c.IntermediateUnitId == actorScope.IntermediateUnitId.Value,
+                    ct);
+            }
+
+            return false;
+        }
+
+        public async Task<MemberRegisterResult> RegisterMemberAsync(
+            MemberRegisterDto dto,
+            bool isDevelopment,
+            CancellationToken ct = default)
+        {
+            if (string.IsNullOrWhiteSpace(dto.FullName) ||
+                string.IsNullOrWhiteSpace(dto.Phone) ||
+                string.IsNullOrWhiteSpace(dto.Address) ||
+                dto.ChurchId <= 0)
+            {
+                return new MemberRegisterResult(false, 400, "INVALID_INPUT",
+                    "Full name, phone number, address, and Local Church are required.", null);
+            }
+
+            if (dto.Password != dto.ConfirmPassword)
+            {
+                return new MemberRegisterResult(false, 400, "PASSWORD_MISMATCH",
+                    "Password and confirmation password do not match.", null);
+            }
+
+            var phone = dto.Phone.Trim();
+            var email = string.IsNullOrWhiteSpace(dto.Email)
+                ? $"member.{new string(phone.Where(char.IsLetterOrDigit).ToArray())}@eoc.et"
+                : dto.Email.Trim().ToLowerInvariant();
+
+            if (await _context.Users.AnyAsync(u => u.Phone == phone, ct))
+            {
+                return new MemberRegisterResult(false, 409, "DUPLICATE_PHONE",
+                    "A member with this phone number already exists.", null);
+            }
+
+            if (await _context.Users.AnyAsync(u => u.Email.ToLower() == email, ct))
+            {
+                return new MemberRegisterResult(false, 409, "DUPLICATE_EMAIL",
+                    "An account with this email already exists.", null);
+            }
+
+            // Derive Diocese & Woreda strictly from server-side Local Church hierarchy (never trust client org IDs)
+            var church = await _context.Churches.AsNoTracking()
+                .FirstOrDefaultAsync(c => c.Id == dto.ChurchId && c.Status == "ACTIVE", ct);
+            if (church == null)
+            {
+                return new MemberRegisterResult(false, 400, "INVALID_CHURCH",
+                    "Selected Local Church was not found or is inactive.", null);
+            }
+
+            var localChurchOrg = await _context.Organizations.AsNoTracking()
+                .FirstOrDefaultAsync(o => o.LegacyChurchId == church.Id ||
+                                          (o.Id == dto.ChurchId && o.OrganizationType == OrganizationTypes.LocalChurch), ct);
+
+            var memberCode = string.IsNullOrWhiteSpace(dto.MemberCode)
+                ? $"MEM-{RandomNumberGenerator.GetInt32(100000, 999999)}"
+                : dto.MemberCode.Trim();
+
+            var user = new User
+            {
+                Name = dto.FullName.Trim(),
+                Email = email,
+                Phone = phone,
+                Address = dto.Address.Trim(),
+                MemberCode = memberCode,
+                RoleId = AppRoles.ToRoleId(AppRoles.Member), // Strictly MEMBER only
+                OrganizationId = localChurchOrg?.Id,
+                ChurchId = church.Id,
+                DioceseId = church.DioceseId,
+                IntermediateUnitId = church.IntermediateUnitId,
+                IsActive = false,
+                MustSetPassword = false,
+                VerificationStatus = "PENDING_VERIFICATION"
+            };
+            user.PasswordHash = _passwordHasher.HashPassword(user, dto.Password);
+
+            _context.Users.Add(user);
+            await _context.SaveChangesAsync(ct);
+
+            var churchAdmins = await _context.Users.AsNoTracking()
+                .Where(u => u.IsActive && u.ChurchId == church.Id && u.RoleId == 1)
+                .Select(u => new { u.Id, u.Name, u.Phone })
+                .ToListAsync(ct);
+
+            foreach (var admin in churchAdmins)
+            {
+                _context.Notifications.Add(new Notification
+                {
+                    UserId = admin.Id,
+                    Title = "Member Registration Pending Verification",
+                    Message = $"{user.Name} ({user.Phone}) registered for {church.Name} and is awaiting your verification.",
+                    Type = "MEMBER_VERIFICATION",
+                    IsRead = false,
+                    CreatedAt = DateTime.UtcNow
+                });
+            }
+
+            _context.AuditLogs.Add(new AuditLog
+            {
+                UserId = user.Id,
+                Action = "MEMBER_SELF_REGISTERED",
+                TableName = "Users",
+                RecordId = user.Id,
+                Details = $"Member registered for ChurchId={church.Id}; Status=PENDING_VERIFICATION",
+                Timestamp = DateTime.UtcNow
+            });
+            await _context.SaveChangesAsync(ct);
+
+            var primaryAdmin = churchAdmins.FirstOrDefault();
+
+            return new MemberRegisterResult(true, 200, null, null, new MemberRegisterResponseDto
+            {
+                UserId = user.Id,
+                MemberCode = memberCode,
+                VerificationStatus = "PENDING_VERIFICATION",
+                Message = "Registration submitted. Please call your Local Church Admin for verification.",
+                LocalChurchAdminName = primaryAdmin?.Name,
+                LocalChurchAdminPhone = primaryAdmin?.Phone
+            });
+        }
+
+        public async Task<List<UserDto>> GetPendingMembersAsync(UserScope actorScope, CancellationToken ct = default)
+        {
+            if (actorScope.Role != AppRoles.Admin)
+            {
+                return new List<UserDto>();
+            }
+
+            var query = _context.Users.AsNoTracking()
+                .Include(u => u.Church)
+                .Include(u => u.Diocese)
+                .Include(u => u.Organization)
+                .Where(u => u.RoleId == 4 && u.VerificationStatus == "PENDING_VERIFICATION");
+
+            query = actorScope.OrganizationType switch
+            {
+                OrganizationTypes.Patriarchate => query,
+                OrganizationTypes.Diocese when actorScope.DioceseId.HasValue =>
+                    query.Where(u => u.DioceseId == actorScope.DioceseId.Value),
+                OrganizationTypes.Woreda when actorScope.IntermediateUnitId.HasValue =>
+                    query.Where(u => u.IntermediateUnitId == actorScope.IntermediateUnitId.Value),
+                OrganizationTypes.LocalChurch when actorScope.ChurchId.HasValue =>
+                    query.Where(u => u.ChurchId == actorScope.ChurchId.Value),
+                _ => query.Where(_ => false)
+            };
+
+            return await query
+                .OrderByDescending(u => u.Id)
+                .Select(u => new UserDto
+                {
+                    Id = u.Id,
+                    Name = u.Name,
+                    Email = u.Email,
+                    Phone = u.Phone,
+                    Address = u.Address,
+                    MemberCode = u.MemberCode,
+                    VerificationStatus = u.VerificationStatus,
+                    IsActive = u.IsActive,
+                    RoleId = u.RoleId,
+                    RoleName = AppRoles.Member,
+                    OrganizationId = u.OrganizationId,
+                    OrganizationName = u.Organization != null ? u.Organization.Name : (u.Church != null ? u.Church.Name : null),
+                    OrganizationType = OrganizationTypes.LocalChurch,
+                    ChurchId = u.ChurchId,
+                    ChurchName = u.Church != null ? u.Church.Name : null,
+                    DioceseId = u.DioceseId,
+                    DioceseName = u.Diocese != null ? u.Diocese.Name : null
+                })
+                .ToListAsync(ct);
+        }
+
+        public async Task<MemberActionResult> ApproveMemberAsync(
+            long targetUserId,
+            UserScope actorScope,
+            CancellationToken ct = default)
+        {
+            if (actorScope.Role != AppRoles.Admin)
+            {
+                return new MemberActionResult(false, 403, "FORBIDDEN", "Only authorized staff admins can approve members.");
+            }
+
+            var user = await _context.Users.FirstOrDefaultAsync(u => u.Id == targetUserId && u.RoleId == 4, ct);
+            if (user == null)
+            {
+                return new MemberActionResult(false, 404, "MEMBER_NOT_FOUND", "Member account not found.");
+            }
+
+            if (!IsMemberInActorScope(actorScope, user))
+            {
+                return new MemberActionResult(false, 403, "ORG_SCOPE_FORBIDDEN", "Member is outside your organization scope.");
+            }
+
+            if (user.VerificationStatus != "PENDING_VERIFICATION")
+            {
+                return new MemberActionResult(false, 400, "INVALID_STATE", "Only PENDING_VERIFICATION members can be approved.");
+            }
+
+            user.VerificationStatus = "APPROVED";
+            user.IsActive = true;
+            user.ReviewedByUserId = actorScope.UserId;
+            user.ReviewedAtUtc = DateTime.UtcNow;
+            user.RejectionReason = null;
+
+            _context.Notifications.Add(new Notification
+            {
+                UserId = user.Id,
+                Title = "Membership Approved",
+                Message = "Your Local Church membership has been verified and activated. You can now sign in.",
+                Type = "MEMBER_APPROVED",
+                IsRead = false,
+                CreatedAt = DateTime.UtcNow
+            });
+
+            _context.AuditLogs.Add(new AuditLog
+            {
+                UserId = actorScope.UserId,
+                Action = "MEMBER_APPROVED",
+                TableName = "Users",
+                RecordId = user.Id,
+                Details = $"Approved Member UserId={user.Id} ChurchId={user.ChurchId}",
+                Timestamp = DateTime.UtcNow
+            });
+
+            await _context.SaveChangesAsync(ct);
+            return new MemberActionResult(true, 200, null, null);
+        }
+
+        public async Task<MemberActionResult> RejectMemberAsync(
+            long targetUserId,
+            string reason,
+            UserScope actorScope,
+            CancellationToken ct = default)
+        {
+            if (actorScope.Role != AppRoles.Admin)
+            {
+                return new MemberActionResult(false, 403, "FORBIDDEN", "Only authorized staff admins can reject members.");
+            }
+
+            if (string.IsNullOrWhiteSpace(reason))
+            {
+                return new MemberActionResult(false, 400, "REASON_REQUIRED", "Rejection reason is required.");
+            }
+
+            var user = await _context.Users.FirstOrDefaultAsync(u => u.Id == targetUserId && u.RoleId == 4, ct);
+            if (user == null)
+            {
+                return new MemberActionResult(false, 404, "MEMBER_NOT_FOUND", "Member account not found.");
+            }
+
+            if (!IsMemberInActorScope(actorScope, user))
+            {
+                return new MemberActionResult(false, 403, "ORG_SCOPE_FORBIDDEN", "Member is outside your organization scope.");
+            }
+
+            if (user.VerificationStatus != "PENDING_VERIFICATION")
+            {
+                return new MemberActionResult(false, 400, "INVALID_STATE", "Only PENDING_VERIFICATION members can be rejected.");
+            }
+
+            user.VerificationStatus = "REJECTED";
+            user.IsActive = false;
+            user.RejectionReason = reason.Trim();
+            user.ReviewedByUserId = actorScope.UserId;
+            user.ReviewedAtUtc = DateTime.UtcNow;
+
+            _context.AuditLogs.Add(new AuditLog
+            {
+                UserId = actorScope.UserId,
+                Action = "MEMBER_REJECTED",
+                TableName = "Users",
+                RecordId = user.Id,
+                Details = $"Rejected Member UserId={user.Id}; Reason={user.RejectionReason}",
+                Timestamp = DateTime.UtcNow
+            });
+
+            await _context.SaveChangesAsync(ct);
+            return new MemberActionResult(true, 200, null, null);
+        }
+
+        private static bool IsMemberInActorScope(UserScope actorScope, User member) =>
+            actorScope.OrganizationType switch
+            {
+                OrganizationTypes.Patriarchate => true,
+                OrganizationTypes.Diocese => actorScope.DioceseId.HasValue && member.DioceseId == actorScope.DioceseId.Value,
+                OrganizationTypes.Woreda => actorScope.IntermediateUnitId.HasValue && member.IntermediateUnitId == actorScope.IntermediateUnitId.Value,
+                OrganizationTypes.LocalChurch => actorScope.ChurchId.HasValue && member.ChurchId == actorScope.ChurchId.Value,
+                _ => false
+            };
+
+        private static string InferOrgTypeFromUser(User user)
+        {
+            if (user.ChurchId.HasValue) return OrganizationTypes.LocalChurch;
+            if (user.IntermediateUnitId.HasValue) return OrganizationTypes.Woreda;
+            if (user.DioceseId.HasValue) return OrganizationTypes.Diocese;
+            return OrganizationTypes.Patriarchate;
         }
     }
 }

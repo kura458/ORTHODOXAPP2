@@ -24,6 +24,116 @@ namespace EOC.Finance.API.Controllers
             _scopeService = scopeService;
         }
 
+        [HttpGet("organizations")]
+        public async Task<IActionResult> GetOrganizations(
+            [FromQuery] string? type = null,
+            [FromQuery] long? parentId = null,
+            CancellationToken ct = default)
+        {
+            var scopedIds = await _scopeService.GetScopedOrganizationIdsAsync(User, ct);
+            var query = _context.Organizations
+                .AsNoTracking()
+                .Include(o => o.ParentOrganization)
+                .AsQueryable();
+
+            if (scopedIds != null)
+            {
+                if (scopedIds.Count == 0) return Ok(Array.Empty<OrganizationDto>());
+                query = query.Where(o => scopedIds.Contains(o.Id));
+            }
+
+            if (!string.IsNullOrWhiteSpace(type))
+            {
+                var normalizedType = type.Trim().ToUpperInvariant();
+                query = query.Where(o => o.OrganizationType == normalizedType);
+            }
+
+            if (parentId.HasValue)
+            {
+                query = query.Where(o => o.ParentOrganizationId == parentId.Value);
+            }
+
+            var items = await query
+                .OrderBy(o => o.OrganizationType)
+                .ThenBy(o => o.Name)
+                .Select(o => new OrganizationDto
+                {
+                    Id = o.Id,
+                    Name = o.Name,
+                    OrganizationType = o.OrganizationType,
+                    ParentOrganizationId = o.ParentOrganizationId,
+                    ParentOrganizationName = o.ParentOrganization != null ? o.ParentOrganization.Name : null,
+                    Location = o.Location,
+                    ContactInformation = o.ContactInformation,
+                    LeaderName = o.LeaderName,
+                    Status = o.Status,
+                    CreatedDate = o.CreatedDate,
+                    CreatedBy = o.CreatedBy,
+                    LegacyDioceseId = o.LegacyDioceseId,
+                    LegacyIntermediateUnitId = o.LegacyIntermediateUnitId,
+                    LegacyChurchId = o.LegacyChurchId
+                })
+                .ToListAsync(ct);
+
+            return Ok(items);
+        }
+
+        [Authorize(Roles = AppRoles.Admin)]
+        [HttpPost("organizations")]
+        public async Task<IActionResult> CreateOrganization([FromBody] CreateOrganizationDto dto, CancellationToken ct = default)
+        {
+            var scope = _scopeService.GetUserScope(User);
+            if (scope == null) return Unauthorized();
+            if (string.IsNullOrWhiteSpace(dto.Name))
+                return BadRequest(new { message = "Organization name is required." });
+
+            var orgType = dto.OrganizationType.Trim().ToUpperInvariant();
+            if (!OrganizationTypes.IsValid(orgType))
+                return BadRequest(new { message = "Invalid OrganizationType. Allowed: PATRIARCHATE, DIOCESE, WOREDA, LOCAL_CHURCH." });
+
+            if (scope.OrganizationType == OrganizationTypes.LocalChurch)
+                return StatusCode(StatusCodes.Status403Forbidden, new { message = "Local church admins cannot create child organizations." });
+
+            if (scope.OrganizationType == OrganizationTypes.Diocese && orgType is OrganizationTypes.Patriarchate or OrganizationTypes.Diocese)
+                return StatusCode(StatusCodes.Status403Forbidden, new { message = "Diocese admins can only create WOREDA or LOCAL_CHURCH." });
+
+            if (scope.OrganizationType == OrganizationTypes.Woreda && orgType != OrganizationTypes.LocalChurch)
+                return StatusCode(StatusCodes.Status403Forbidden, new { message = "Woreda admins can only create LOCAL_CHURCH." });
+
+            if (dto.ParentOrganizationId.HasValue && !await _scopeService.CanAccessOrganizationAsync(User, dto.ParentOrganizationId.Value, ct))
+                return StatusCode(StatusCodes.Status403Forbidden, new { message = "Parent organization is outside your scope." });
+
+            var org = new Organization
+            {
+                Name = dto.Name.Trim(),
+                OrganizationType = orgType,
+                ParentOrganizationId = dto.ParentOrganizationId ?? scope.OrganizationId,
+                Location = dto.Location?.Trim(),
+                ContactInformation = dto.ContactInformation?.Trim(),
+                LeaderName = dto.LeaderName?.Trim(),
+                Status = string.IsNullOrWhiteSpace(dto.Status) ? "ACTIVE" : dto.Status.Trim(),
+                CreatedDate = DateTime.UtcNow,
+                CreatedBy = scope.UserId
+            };
+
+            _context.Organizations.Add(org);
+            await _context.SaveChangesAsync(ct);
+
+            return Ok(new OrganizationDto
+            {
+                Id = org.Id,
+                Name = org.Name,
+                OrganizationType = org.OrganizationType,
+                ParentOrganizationId = org.ParentOrganizationId,
+                Location = org.Location,
+                ContactInformation = org.ContactInformation,
+                LeaderName = org.LeaderName,
+                Status = org.Status,
+                CreatedDate = org.CreatedDate,
+                CreatedBy = org.CreatedBy
+            });
+        }
+
         [HttpGet("churches")]
         public async Task<IActionResult> GetChurches(CancellationToken ct = default)
         {
@@ -46,21 +156,19 @@ namespace EOC.Finance.API.Controllers
             var scope = _scopeService.GetUserScope(User);
             if (scope == null) return Unauthorized();
 
-            if (scope.Role == AppRoles.SynodAdmin)
+            if (scope.OrganizationType == OrganizationTypes.Patriarchate && scope.Role != AppRoles.Member)
             {
                 return Ok(await _context.Dioceses.AsNoTracking().OrderBy(d => d.Name).ToListAsync(ct));
             }
 
-            if (scope.Role == AppRoles.DioceseAdmin)
+            if (scope.DioceseId.HasValue)
             {
-                if (!scope.DioceseId.HasValue) return Ok(Array.Empty<object>());
                 var dioceses = await _context.Dioceses.AsNoTracking()
                     .Where(d => d.Id == scope.DioceseId.Value)
                     .ToListAsync(ct);
                 return Ok(dioceses);
             }
 
-            // Church-level roles see only the diocese of their assigned church
             if (!scope.ChurchId.HasValue) return Ok(Array.Empty<object>());
             var churchDioceseId = await _context.Churches.AsNoTracking()
                 .Where(c => c.Id == scope.ChurchId.Value)
@@ -80,20 +188,26 @@ namespace EOC.Finance.API.Controllers
             var scope = _scopeService.GetUserScope(User);
             if (scope == null) return Unauthorized();
 
-            var query = _context.IntermediateUnits.AsNoTracking();
-            if (scope.Role == AppRoles.SynodAdmin)
+            if (scope.OrganizationType == OrganizationTypes.Patriarchate && scope.Role != AppRoles.Member)
             {
-                return Ok(await query.OrderBy(u => u.Name).ToListAsync(ct));
+                return Ok(await _context.IntermediateUnits.AsNoTracking().OrderBy(u => u.Name).ToListAsync(ct));
             }
-            if (scope.Role == AppRoles.DioceseAdmin)
+
+            if (scope.IntermediateUnitId.HasValue)
             {
-                if (!scope.DioceseId.HasValue) return Ok(Array.Empty<object>());
-                return Ok(await query.Where(u => u.DioceseId == scope.DioceseId.Value).OrderBy(u => u.Name).ToListAsync(ct));
+                var unit = await _context.IntermediateUnits.AsNoTracking()
+                    .Where(u => u.Id == scope.IntermediateUnitId.Value)
+                    .ToListAsync(ct);
+                return Ok(unit);
             }
-            if (scope.Role == AppRoles.IntermediateUnitAdmin)
+
+            if (scope.DioceseId.HasValue)
             {
-                if (!scope.IntermediateUnitId.HasValue) return Ok(Array.Empty<object>());
-                return Ok(await query.Where(u => u.Id == scope.IntermediateUnitId.Value).ToListAsync(ct));
+                var units = await _context.IntermediateUnits.AsNoTracking()
+                    .Where(u => u.DioceseId == scope.DioceseId.Value)
+                    .OrderBy(u => u.Name)
+                    .ToListAsync(ct);
+                return Ok(units);
             }
 
             if (!scope.ChurchId.HasValue) return Ok(Array.Empty<object>());
@@ -103,7 +217,10 @@ namespace EOC.Finance.API.Controllers
                 .FirstOrDefaultAsync(ct);
 
             if (!churchUnitId.HasValue) return Ok(Array.Empty<object>());
-            return Ok(await query.Where(u => u.Id == churchUnitId.Value).ToListAsync(ct));
+            var assignedUnit = await _context.IntermediateUnits.AsNoTracking()
+                .Where(u => u.Id == churchUnitId.Value)
+                .ToListAsync(ct);
+            return Ok(assignedUnit);
         }
 
         [HttpGet("departments")]
@@ -128,10 +245,14 @@ namespace EOC.Finance.API.Controllers
             return Ok(await query.OrderBy(d => d.Name).ToListAsync(ct));
         }
 
-        [Authorize(Roles = AppRoles.SynodAdmin)]
+        [Authorize(Roles = AppRoles.Admin)]
         [HttpPost("dioceses")]
         public async Task<IActionResult> CreateDiocese([FromBody] DioceseDto dto, CancellationToken ct = default)
         {
+            var scope = _scopeService.GetUserScope(User);
+            if (scope == null) return Unauthorized();
+            if (scope.OrganizationType != OrganizationTypes.Patriarchate)
+                return StatusCode(StatusCodes.Status403Forbidden, new { message = "Only Patriarchate admin can create dioceses." });
             if (string.IsNullOrWhiteSpace(dto.Name))
                 return BadRequest(new { message = "Diocese name is required." });
 
@@ -143,13 +264,37 @@ namespace EOC.Finance.API.Controllers
             };
             _context.Dioceses.Add(diocese);
             await _context.SaveChangesAsync(ct);
+
+            var patriarchateId = await _context.Organizations
+                .Where(o => o.OrganizationType == OrganizationTypes.Patriarchate)
+                .Select(o => (long?)o.Id)
+                .FirstOrDefaultAsync(ct);
+
+            _context.Organizations.Add(new Organization
+            {
+                Name = diocese.Name,
+                OrganizationType = OrganizationTypes.Diocese,
+                ParentOrganizationId = patriarchateId,
+                LeaderName = diocese.BishopName,
+                Status = "ACTIVE",
+                CreatedDate = DateTime.UtcNow,
+                CreatedBy = scope.UserId,
+                LegacyDioceseId = diocese.Id
+            });
+            await _context.SaveChangesAsync(ct);
+
             return Ok(diocese);
         }
 
-        [Authorize(Roles = AppRoles.SynodAdmin)]
+        [Authorize(Roles = AppRoles.Admin)]
         [HttpPut("dioceses/{id:long}")]
         public async Task<IActionResult> UpdateDiocese(long id, [FromBody] DioceseDto dto, CancellationToken ct = default)
         {
+            var scope = _scopeService.GetUserScope(User);
+            if (scope == null) return Unauthorized();
+            if (scope.OrganizationType != OrganizationTypes.Patriarchate)
+                return StatusCode(StatusCodes.Status403Forbidden, new { message = "Only Patriarchate admin can update dioceses." });
+
             var diocese = await _context.Dioceses.FirstOrDefaultAsync(d => d.Id == id, ct);
             if (diocese == null)
                 return NotFound(new { message = "Diocese not found." });
@@ -161,24 +306,33 @@ namespace EOC.Finance.API.Controllers
             if (dto.Description != null)
                 diocese.Description = dto.Description.Trim();
 
+            var org = await _context.Organizations.FirstOrDefaultAsync(o => o.LegacyDioceseId == id, ct);
+            if (org != null)
+            {
+                org.Name = diocese.Name;
+                org.LeaderName = diocese.BishopName;
+            }
+
             await _context.SaveChangesAsync(ct);
             return Ok(diocese);
         }
 
-        [Authorize(Roles = $"{AppRoles.SynodAdmin},{AppRoles.DioceseAdmin}")]
+        [Authorize(Roles = AppRoles.Admin)]
         [HttpPost("churches")]
         public async Task<IActionResult> CreateChurch([FromBody] ChurchDto dto, CancellationToken ct = default)
         {
             var scope = _scopeService.GetUserScope(User);
             if (scope == null) return Unauthorized();
+            if (scope.OrganizationType == OrganizationTypes.LocalChurch)
+                return StatusCode(StatusCodes.Status403Forbidden, new { message = "Local church admin cannot create churches." });
             if (string.IsNullOrWhiteSpace(dto.Name))
                 return BadRequest(new { message = "Church name is required." });
 
-            var targetDioceseId = scope.Role == AppRoles.DioceseAdmin
+            var targetDioceseId = scope.OrganizationType == OrganizationTypes.Diocese
                 ? scope.DioceseId ?? dto.DioceseId
                 : dto.DioceseId;
 
-            if (scope.Role == AppRoles.DioceseAdmin && scope.DioceseId.HasValue && dto.DioceseId != scope.DioceseId.Value)
+            if (scope.OrganizationType == OrganizationTypes.Diocese && scope.DioceseId.HasValue && dto.DioceseId != scope.DioceseId.Value)
                 return StatusCode(StatusCodes.Status403Forbidden, new { message = "You can only create churches in your assigned diocese." });
 
             if (!await _context.Dioceses.AnyAsync(d => d.Id == targetDioceseId, ct))
@@ -196,28 +350,57 @@ namespace EOC.Finance.API.Controllers
             };
             _context.Churches.Add(church);
             await _context.SaveChangesAsync(ct);
+
+            long? parentOrgId = null;
+            if (church.IntermediateUnitId.HasValue)
+            {
+                parentOrgId = await _context.Organizations
+                    .Where(o => o.LegacyIntermediateUnitId == church.IntermediateUnitId.Value)
+                    .Select(o => (long?)o.Id)
+                    .FirstOrDefaultAsync(ct);
+            }
+            parentOrgId ??= await _context.Organizations
+                .Where(o => o.LegacyDioceseId == church.DioceseId)
+                .Select(o => (long?)o.Id)
+                .FirstOrDefaultAsync(ct);
+
+            _context.Organizations.Add(new Organization
+            {
+                Name = church.Name,
+                OrganizationType = OrganizationTypes.LocalChurch,
+                ParentOrganizationId = parentOrgId,
+                Location = church.Location,
+                Status = church.Status,
+                CreatedDate = DateTime.UtcNow,
+                CreatedBy = scope.UserId,
+                LegacyChurchId = church.Id
+            });
+            await _context.SaveChangesAsync(ct);
+
             return Ok(church);
         }
 
-        [Authorize(Roles = $"{AppRoles.SynodAdmin},{AppRoles.DioceseAdmin}")]
+        [Authorize(Roles = AppRoles.Admin)]
         [HttpPut("churches/{id:long}")]
         public async Task<IActionResult> UpdateChurch(long id, [FromBody] ChurchDto dto, CancellationToken ct = default)
         {
             var scope = _scopeService.GetUserScope(User);
             if (scope == null) return Unauthorized();
+            if (scope.OrganizationType == OrganizationTypes.LocalChurch)
+                return StatusCode(StatusCodes.Status403Forbidden, new { message = "Local church admin cannot update churches." });
 
             var church = await _context.Churches.FirstOrDefaultAsync(c => c.Id == id, ct);
             if (church == null)
                 return NotFound(new { message = "Church not found." });
 
-            if (scope.Role == AppRoles.DioceseAdmin && (!scope.DioceseId.HasValue || church.DioceseId != scope.DioceseId.Value))
+            if (scope.OrganizationType == OrganizationTypes.Diocese && (!scope.DioceseId.HasValue || church.DioceseId != scope.DioceseId.Value))
                 return StatusCode(StatusCodes.Status403Forbidden, new { message = "You can only update churches in your assigned diocese." });
 
             if (!string.IsNullOrWhiteSpace(dto.Name))
                 church.Name = dto.Name.Trim();
             if (dto.Location != null)
                 church.Location = dto.Location.Trim();
-            if (dto.DioceseId > 0 && scope.Role == AppRoles.SynodAdmin)
+            if (dto.DioceseId > 0 && scope.OrganizationType == OrganizationTypes.Patriarchate)
             {
                 if (!await _context.Dioceses.AnyAsync(d => d.Id == dto.DioceseId, ct))
                     return BadRequest(new { message = "Target diocese does not exist." });
@@ -226,43 +409,18 @@ namespace EOC.Finance.API.Controllers
             if (dto.IntermediateUnitId.HasValue)
                 church.IntermediateUnitId = dto.IntermediateUnitId;
 
+            var org = await _context.Organizations.FirstOrDefaultAsync(o => o.LegacyChurchId == id, ct);
+            if (org != null)
+            {
+                org.Name = church.Name;
+                org.Location = church.Location;
+            }
+
             await _context.SaveChangesAsync(ct);
             return Ok(church);
         }
 
-        [Authorize(Roles = $"{AppRoles.SynodAdmin},{AppRoles.DioceseAdmin}")]
-        [HttpPost("intermediate-units")]
-        public async Task<IActionResult> CreateIntermediateUnit([FromBody] IntermediateUnitDto dto, CancellationToken ct = default)
-        {
-            var scope = _scopeService.GetUserScope(User);
-            if (scope == null) return Unauthorized();
-            if (string.IsNullOrWhiteSpace(dto.Name))
-                return BadRequest(new { message = "Intermediate unit name is required." });
-
-            var targetDioceseId = scope.Role == AppRoles.DioceseAdmin
-                ? scope.DioceseId ?? dto.DioceseId
-                : dto.DioceseId;
-
-            if (scope.Role == AppRoles.DioceseAdmin && scope.DioceseId.HasValue && dto.DioceseId != scope.DioceseId.Value)
-                return StatusCode(StatusCodes.Status403Forbidden, new { message = "You can only create intermediate units in your assigned diocese." });
-
-            if (!await _context.Dioceses.AnyAsync(d => d.Id == targetDioceseId, ct))
-                return BadRequest(new { message = "Target diocese does not exist." });
-
-            var unit = new IntermediateUnit
-            {
-                Name = dto.Name.Trim(),
-                DioceseId = targetDioceseId,
-                AdministratorName = dto.AdministratorName?.Trim(),
-                Description = dto.Description?.Trim(),
-                Status = string.IsNullOrWhiteSpace(dto.Status) ? "ACTIVE" : dto.Status.Trim()
-            };
-            _context.IntermediateUnits.Add(unit);
-            await _context.SaveChangesAsync(ct);
-            return Ok(unit);
-        }
-
-        [Authorize(Roles = $"{AppRoles.SynodAdmin},{AppRoles.DioceseAdmin},{AppRoles.IntermediateUnitAdmin},{AppRoles.ChurchAdmin}")]
+        [Authorize(Roles = AppRoles.Admin)]
         [HttpPost("departments")]
         public async Task<IActionResult> CreateDepartment([FromBody] ChurchDepartmentDto dto, CancellationToken ct = default)
         {
@@ -271,11 +429,11 @@ namespace EOC.Finance.API.Controllers
             if (string.IsNullOrWhiteSpace(dto.Name))
                 return BadRequest(new { message = "Department name is required." });
 
-            var targetChurchId = scope.Role == AppRoles.ChurchAdmin
+            var targetChurchId = scope.OrganizationType == OrganizationTypes.LocalChurch
                 ? scope.ChurchId ?? dto.ChurchId
                 : dto.ChurchId;
 
-            if (scope.Role == AppRoles.ChurchAdmin && scope.ChurchId.HasValue && dto.ChurchId != scope.ChurchId.Value)
+            if (scope.OrganizationType == OrganizationTypes.LocalChurch && scope.ChurchId.HasValue && dto.ChurchId != scope.ChurchId.Value)
                 return StatusCode(StatusCodes.Status403Forbidden, new { message = "You can only create departments in your assigned church." });
 
             if (!await _context.Churches.AnyAsync(c => c.Id == targetChurchId, ct))

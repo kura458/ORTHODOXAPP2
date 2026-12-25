@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using EOC.Finance.API.Constants;
 using EOC.Finance.API.Data;
+using EOC.Finance.API.Models;
 using Microsoft.EntityFrameworkCore;
 
 namespace EOC.Finance.API.Services;
@@ -11,11 +12,17 @@ public sealed record UserScope(
     long? ChurchId,
     long? DioceseId,
     long? IntermediateUnitId = null,
-    long? DepartmentId = null);
+    long? DepartmentId = null,
+    long? OrganizationId = null,
+    string? OrganizationType = null);
 
 public interface IChurchScopeService
 {
     UserScope? GetUserScope(ClaimsPrincipal user);
+    bool IsPatriarchateStaff(ClaimsPrincipal user);
+    bool IsDioceseOrPatriarchateStaff(ClaimsPrincipal user);
+    Task<bool> CanAccessOrganizationAsync(ClaimsPrincipal user, long targetOrganizationId, CancellationToken ct = default);
+    Task<IReadOnlyList<long>?> GetScopedOrganizationIdsAsync(ClaimsPrincipal user, CancellationToken ct = default);
     Task<bool> CanAccessChurchAsync(ClaimsPrincipal user, long targetChurchId, CancellationToken ct = default);
     Task<bool> CanAccessIntermediateUnitAsync(ClaimsPrincipal user, long targetIntermediateUnitId, CancellationToken ct = default);
     Task<bool> CanAccessDepartmentAsync(ClaimsPrincipal user, long targetDepartmentId, CancellationToken ct = default);
@@ -24,8 +31,9 @@ public interface IChurchScopeService
 }
 
 /// <summary>
-/// Enforces server-side 5-level ecclesiastical hierarchy ownership (Synod -> Diocese ->
-/// IntermediateUnit -> Church -> ChurchDepartment) using authenticated JWT claims.
+/// Enforces server-side 4-level ecclesiastical hierarchy ownership (SRS Sec 2 & 3):
+/// PATRIARCHATE -> DIOCESE -> WOREDA -> LOCAL_CHURCH
+/// using Role + Organization Scope (OrganizationId / OrganizationType) + Permission.
 /// </summary>
 public sealed class ChurchScopeService : IChurchScopeService
 {
@@ -39,9 +47,10 @@ public sealed class ChurchScopeService : IChurchScopeService
     public UserScope? GetUserScope(ClaimsPrincipal user)
     {
         var userIdStr = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-        var role = user.FindFirst(ClaimTypes.Role)?.Value;
+        var rawRole = user.FindFirst(ClaimTypes.Role)?.Value;
+        var role = AppRoles.NormalizeRole(rawRole);
 
-        if (!long.TryParse(userIdStr, out var userId) || string.IsNullOrWhiteSpace(role) || !AppRoles.IsKnownRole(role))
+        if (!long.TryParse(userIdStr, out var userId) || role == null)
         {
             return null;
         }
@@ -50,8 +59,116 @@ public sealed class ChurchScopeService : IChurchScopeService
         long? dioceseId = long.TryParse(user.FindFirst("DioceseId")?.Value, out var did) ? did : null;
         long? intermediateUnitId = long.TryParse(user.FindFirst("IntermediateUnitId")?.Value, out var iuid) ? iuid : null;
         long? departmentId = long.TryParse(user.FindFirst("DepartmentId")?.Value, out var deptId) ? deptId : null;
+        long? organizationId = long.TryParse(user.FindFirst("OrganizationId")?.Value, out var oid) ? oid : null;
+        var organizationType = user.FindFirst("OrganizationType")?.Value;
 
-        return new UserScope(userId, role, churchId, dioceseId, intermediateUnitId, departmentId);
+        if (string.IsNullOrWhiteSpace(organizationType))
+        {
+            organizationType = InferOrganizationType(churchId, intermediateUnitId, dioceseId, rawRole);
+        }
+
+        return new UserScope(userId, role, churchId, dioceseId, intermediateUnitId, departmentId, organizationId, organizationType);
+    }
+
+    private static string InferOrganizationType(long? churchId, long? intermediateUnitId, long? dioceseId, string? rawRole)
+    {
+        if (churchId.HasValue) return OrganizationTypes.LocalChurch;
+        if (intermediateUnitId.HasValue) return OrganizationTypes.Woreda;
+        if (dioceseId.HasValue) return OrganizationTypes.Diocese;
+        if (string.Equals(rawRole, AppRoles.LegacySynodAdmin, StringComparison.OrdinalIgnoreCase))
+            return OrganizationTypes.Patriarchate;
+        return OrganizationTypes.Patriarchate;
+    }
+
+    public bool IsPatriarchateStaff(ClaimsPrincipal user)
+    {
+        var scope = GetUserScope(user);
+        return scope != null &&
+               scope.Role != AppRoles.Member &&
+               scope.OrganizationType == OrganizationTypes.Patriarchate;
+    }
+
+    public bool IsDioceseOrPatriarchateStaff(ClaimsPrincipal user)
+    {
+        var scope = GetUserScope(user);
+        return scope != null &&
+               scope.Role != AppRoles.Member &&
+               scope.OrganizationType is OrganizationTypes.Patriarchate or OrganizationTypes.Diocese;
+    }
+
+    public async Task<bool> CanAccessOrganizationAsync(ClaimsPrincipal user, long targetOrganizationId, CancellationToken ct = default)
+    {
+        var scope = GetUserScope(user);
+        if (scope == null || targetOrganizationId <= 0)
+        {
+            return false;
+        }
+
+        if (scope.OrganizationType == OrganizationTypes.Patriarchate && scope.Role != AppRoles.Member)
+        {
+            return await _context.Organizations.AsNoTracking().AnyAsync(o => o.Id == targetOrganizationId, ct);
+        }
+
+        if (!scope.OrganizationId.HasValue)
+        {
+            return false;
+        }
+
+        var scopedIds = await GetScopedOrganizationIdsAsync(user, ct);
+        return scopedIds == null || scopedIds.Contains(targetOrganizationId);
+    }
+
+    public async Task<IReadOnlyList<long>?> GetScopedOrganizationIdsAsync(ClaimsPrincipal user, CancellationToken ct = default)
+    {
+        var scope = GetUserScope(user);
+        if (scope == null)
+        {
+            return Array.Empty<long>();
+        }
+
+        if (scope.OrganizationType == OrganizationTypes.Patriarchate && scope.Role != AppRoles.Member)
+        {
+            return null; // Unrestricted national Patriarchate scope
+        }
+
+        if (!scope.OrganizationId.HasValue)
+        {
+            return Array.Empty<long>();
+        }
+
+        var allOrgs = await _context.Organizations.AsNoTracking()
+            .Select(o => new { o.Id, o.ParentOrganizationId })
+            .ToListAsync(ct);
+
+        var childrenByParent = allOrgs
+            .Where(o => o.ParentOrganizationId.HasValue)
+            .GroupBy(o => o.ParentOrganizationId!.Value)
+            .ToDictionary(g => g.Key, g => g.Select(x => x.Id).ToList());
+
+        var result = new HashSet<long>();
+        var queue = new Queue<long>();
+        if (allOrgs.Any(o => o.Id == scope.OrganizationId.Value))
+        {
+            result.Add(scope.OrganizationId.Value);
+            queue.Enqueue(scope.OrganizationId.Value);
+        }
+
+        while (queue.Count > 0)
+        {
+            var current = queue.Dequeue();
+            if (childrenByParent.TryGetValue(current, out var kids))
+            {
+                foreach (var kid in kids)
+                {
+                    if (result.Add(kid))
+                    {
+                        queue.Enqueue(kid);
+                    }
+                }
+            }
+        }
+
+        return result.ToList();
     }
 
     public async Task<bool> CanAccessChurchAsync(ClaimsPrincipal user, long targetChurchId, CancellationToken ct = default)
@@ -62,93 +179,53 @@ public sealed class ChurchScopeService : IChurchScopeService
             return false;
         }
 
-        if (scope.Role == AppRoles.SynodAdmin)
+        if (scope.OrganizationType == OrganizationTypes.Patriarchate && scope.Role != AppRoles.Member)
         {
             return await _context.Churches.AnyAsync(c => c.Id == targetChurchId, ct);
         }
 
-        if (scope.Role == AppRoles.DioceseAdmin)
-        {
-            return scope.DioceseId.HasValue && await _context.Churches.AnyAsync(
-                c => c.Id == targetChurchId && c.DioceseId == scope.DioceseId.Value, ct);
-        }
-
-        if (scope.Role == AppRoles.IntermediateUnitAdmin)
-        {
-            return scope.IntermediateUnitId.HasValue && await _context.Churches.AnyAsync(
-                c => c.Id == targetChurchId && c.IntermediateUnitId == scope.IntermediateUnitId.Value, ct);
-        }
-
-        if (scope.Role == AppRoles.FinancialController)
-        {
-            return await CanFinancialControllerAccessChurchAsync(scope, targetChurchId, ct);
-        }
-
-        if (scope.Role is AppRoles.ChurchAdmin or AppRoles.Treasurer or AppRoles.Member)
+        if (scope.Role == AppRoles.Member || scope.OrganizationType == OrganizationTypes.LocalChurch)
         {
             return scope.ChurchId.HasValue && scope.ChurchId.Value == targetChurchId;
         }
 
-        return false;
-    }
-
-    private async Task<bool> CanFinancialControllerAccessChurchAsync(UserScope scope, long targetChurchId, CancellationToken ct)
-    {
-        if (scope.DepartmentId.HasValue)
+        if (scope.OrganizationType == OrganizationTypes.Woreda)
         {
-            return await _context.ChurchDepartments.AsNoTracking().AnyAsync(
-                d => d.Id == scope.DepartmentId.Value && d.ChurchId == targetChurchId, ct);
-        }
-
-        if (scope.ChurchId.HasValue)
-        {
-            return scope.ChurchId.Value == targetChurchId;
-        }
-
-        if (scope.IntermediateUnitId.HasValue)
-        {
-            return await _context.Churches.AsNoTracking().AnyAsync(
+            return scope.IntermediateUnitId.HasValue && await _context.Churches.AsNoTracking().AnyAsync(
                 c => c.Id == targetChurchId && c.IntermediateUnitId == scope.IntermediateUnitId.Value, ct);
         }
 
-        if (scope.DioceseId.HasValue)
+        if (scope.OrganizationType == OrganizationTypes.Diocese)
         {
-            return await _context.Churches.AsNoTracking().AnyAsync(
+            return scope.DioceseId.HasValue && await _context.Churches.AsNoTracking().AnyAsync(
                 c => c.Id == targetChurchId && c.DioceseId == scope.DioceseId.Value, ct);
         }
 
-        return false;
+        return scope.ChurchId.HasValue && scope.ChurchId.Value == targetChurchId;
     }
 
     public async Task<bool> CanAccessIntermediateUnitAsync(ClaimsPrincipal user, long targetIntermediateUnitId, CancellationToken ct = default)
     {
         var scope = GetUserScope(user);
-        if (scope == null || targetIntermediateUnitId <= 0)
+        if (scope == null || targetIntermediateUnitId <= 0 || scope.Role == AppRoles.Member)
         {
             return false;
         }
 
-        if (scope.Role == AppRoles.SynodAdmin)
+        if (scope.OrganizationType == OrganizationTypes.Patriarchate)
         {
             return await _context.IntermediateUnits.AnyAsync(u => u.Id == targetIntermediateUnitId, ct);
         }
 
-        if (scope.Role == AppRoles.DioceseAdmin)
+        if (scope.OrganizationType == OrganizationTypes.Diocese)
         {
             return scope.DioceseId.HasValue && await _context.IntermediateUnits.AnyAsync(
                 u => u.Id == targetIntermediateUnitId && u.DioceseId == scope.DioceseId.Value, ct);
         }
 
-        if (scope.Role == AppRoles.IntermediateUnitAdmin ||
-            (scope.Role == AppRoles.FinancialController && scope.IntermediateUnitId.HasValue && !scope.ChurchId.HasValue && !scope.DepartmentId.HasValue))
+        if (scope.OrganizationType == OrganizationTypes.Woreda)
         {
             return scope.IntermediateUnitId.HasValue && scope.IntermediateUnitId.Value == targetIntermediateUnitId;
-        }
-
-        if (scope.Role == AppRoles.FinancialController && scope.DioceseId.HasValue && !scope.IntermediateUnitId.HasValue && !scope.ChurchId.HasValue && !scope.DepartmentId.HasValue)
-        {
-            return await _context.IntermediateUnits.AsNoTracking().AnyAsync(
-                u => u.Id == targetIntermediateUnitId && u.DioceseId == scope.DioceseId.Value, ct);
         }
 
         return false;
@@ -198,7 +275,7 @@ public sealed class ChurchScopeService : IChurchScopeService
     }
 
     /// <summary>
-    /// Returns null for SYNOD_ADMIN (unrestricted), or the list of accessible ChurchIds for scoped roles.
+    /// Returns null for PATRIARCHATE staff (unrestricted), or the list of accessible ChurchIds for scoped roles.
     /// </summary>
     public async Task<IReadOnlyList<long>?> GetScopedChurchIdsAsync(ClaimsPrincipal user, CancellationToken ct = default)
     {
@@ -208,25 +285,19 @@ public sealed class ChurchScopeService : IChurchScopeService
             return Array.Empty<long>();
         }
 
-        if (scope.Role == AppRoles.SynodAdmin)
+        if (scope.OrganizationType == OrganizationTypes.Patriarchate && scope.Role != AppRoles.Member)
         {
             return null;
         }
 
-        if (scope.Role == AppRoles.DioceseAdmin)
+        if (scope.Role == AppRoles.Member || scope.OrganizationType == OrganizationTypes.LocalChurch)
         {
-            if (!scope.DioceseId.HasValue)
-            {
-                return Array.Empty<long>();
-            }
-
-            return await _context.Churches
-                .Where(c => c.DioceseId == scope.DioceseId.Value)
-                .Select(c => c.Id)
-                .ToListAsync(ct);
+            return scope.ChurchId.HasValue
+                ? new[] { scope.ChurchId.Value }
+                : Array.Empty<long>();
         }
 
-        if (scope.Role == AppRoles.IntermediateUnitAdmin)
+        if (scope.OrganizationType == OrganizationTypes.Woreda)
         {
             if (!scope.IntermediateUnitId.HasValue)
             {
@@ -239,39 +310,17 @@ public sealed class ChurchScopeService : IChurchScopeService
                 .ToListAsync(ct);
         }
 
-        if (scope.Role == AppRoles.FinancialController)
+        if (scope.OrganizationType == OrganizationTypes.Diocese)
         {
-            if (scope.DepartmentId.HasValue)
+            if (!scope.DioceseId.HasValue)
             {
-                return await _context.ChurchDepartments
-                    .Where(d => d.Id == scope.DepartmentId.Value)
-                    .Select(d => d.ChurchId)
-                    .Distinct()
-                    .ToListAsync(ct);
+                return Array.Empty<long>();
             }
 
-            if (scope.ChurchId.HasValue)
-            {
-                return new[] { scope.ChurchId.Value };
-            }
-
-            if (scope.IntermediateUnitId.HasValue)
-            {
-                return await _context.Churches
-                    .Where(c => c.IntermediateUnitId == scope.IntermediateUnitId.Value)
-                    .Select(c => c.Id)
-                    .ToListAsync(ct);
-            }
-
-            if (scope.DioceseId.HasValue)
-            {
-                return await _context.Churches
-                    .Where(c => c.DioceseId == scope.DioceseId.Value)
-                    .Select(c => c.Id)
-                    .ToListAsync(ct);
-            }
-
-            return Array.Empty<long>();
+            return await _context.Churches
+                .Where(c => c.DioceseId == scope.DioceseId.Value)
+                .Select(c => c.Id)
+                .ToListAsync(ct);
         }
 
         return scope.ChurchId.HasValue

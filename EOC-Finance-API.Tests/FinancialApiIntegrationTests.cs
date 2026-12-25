@@ -121,13 +121,13 @@ public class TestApiFactory : WebApplicationFactory<Program>
         var users = new[]
         {
             CreateUser(hasher, 1, "Synod Admin", "synod@test.local", 1, null, null, true),
-            CreateUser(hasher, 2, "Diocese1 Admin", "diocese1@test.local", 2, null, 1, true),
-            CreateUser(hasher, 3, "ChurchA Admin", "adminA@test.local", 3, 10, 1, true),
-            CreateUser(hasher, 4, "ChurchA Treasurer", "treasurerA@test.local", 4, 10, 1, true),
-            CreateUser(hasher, 5, "ChurchA Approver", "approverA@test.local", 5, 10, 1, true),
-            CreateUser(hasher, 6, "ChurchA Auditor", "auditorA@test.local", 5, 10, 1, true),
-            CreateUser(hasher, 7, "ChurchB Approver", "approverB@test.local", 5, 20, 1, true),
-            CreateUser(hasher, 8, "Inactive User", "inactive@test.local", 4, 10, 1, false),
+            CreateUser(hasher, 2, "Diocese1 Admin", "diocese1@test.local", 1, null, 1, true),
+            CreateUser(hasher, 3, "ChurchA Admin", "adminA@test.local", 1, 10, 1, true),
+            CreateUser(hasher, 4, "ChurchA Treasurer", "treasurerA@test.local", 2, 10, 1, true),
+            CreateUser(hasher, 5, "ChurchA Approver", "approverA@test.local", 3, 10, 1, true),
+            CreateUser(hasher, 6, "ChurchA Auditor", "auditorA@test.local", 3, 10, 1, true),
+            CreateUser(hasher, 7, "ChurchB Approver", "approverB@test.local", 3, 20, 1, true),
+            CreateUser(hasher, 8, "Inactive User", "inactive@test.local", 2, 10, 1, false),
         };
         db.Users.AddRange(users);
 
@@ -207,7 +207,7 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
         Assert.Equal(HttpStatusCode.Unauthorized, wrongPass.StatusCode);
 
         var inactive = await client.PostAsJsonAsync("/api/auth/login", new { email = "inactive@test.local", password = "Pass@123!" });
-        Assert.Equal(HttpStatusCode.Unauthorized, inactive.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, inactive.StatusCode);
     }
 
     [Fact]
@@ -462,17 +462,17 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
         var adminA = await CreateAuthenticatedClientAsync("adminA@test.local");
         var synod = await CreateAuthenticatedClientAsync("synod@test.local");
 
-        // Non-admin (Treasurer) cannot create accounts -> 403
+        // Non-admin (Treasurer/Cashier) cannot create accounts -> 403
         var treasResp = await treasurerA.PostAsJsonAsync("/api/v1/auth/accounts", new
         {
             name = "Blocked User",
             email = "blocked@test.local",
-            roleId = 4,
+            roleId = 2,
             churchId = 10
         });
         Assert.Equal(HttpStatusCode.Forbidden, treasResp.StatusCode);
 
-        // Church Admin cannot create SYNOD_ADMIN -> 403
+        // Church Admin cannot create ADMIN -> 403
         var escalationResp = await adminA.PostAsJsonAsync("/api/v1/auth/accounts", new
         {
             name = "Escalated",
@@ -481,12 +481,12 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
         });
         Assert.Equal(HttpStatusCode.Forbidden, escalationResp.StatusCode);
 
-        // Synod Admin creates a new Church A Treasurer without any default password
+        // Synod Admin creates a new Church A Cashier without any default password
         var createResp = await synod.PostAsJsonAsync("/api/v1/auth/accounts", new
         {
             name = "New Treasurer",
             email = "newtreasurer@test.local",
-            roleId = 4,
+            roleId = 2,
             churchId = 10,
             dioceseId = 1
         });
@@ -503,7 +503,7 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
             email = "newtreasurer@test.local",
             password = created.SetupToken
         });
-        Assert.Equal(HttpStatusCode.Unauthorized, earlyLogin.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, earlyLogin.StatusCode);
 
         // Complete setup with single-use token
         var setupResp = await anonClient.PostAsJsonAsync("/api/v1/auth/complete-setup", new
@@ -555,7 +555,7 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
                 {
                     Name = "Reset Test User",
                     Email = "resetuser@test.local",
-                    RoleId = 4,
+                    RoleId = 2,
                     ChurchId = 10,
                     IsActive = true
                 };
@@ -1526,7 +1526,7 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
         Assert.NotNull(updated);
         Assert.Equal("Abba Treasurer Updated", updated!.Name);
         Assert.Equal("+251911000111", updated.Phone);
-        Assert.Equal(4L, updated.RoleId); // Role cannot be escalated via profile update
+        Assert.Equal(2L, updated.RoleId); // Role cannot be escalated via profile update
 
         var logs = await synod.GetFromJsonAsync<List<AuditLog>>("/api/v1/financial/audit-logs");
         Assert.Contains(logs!, l => l.Action == "PROFILE_UPDATED" && l.Details != null && l.Details.Contains("Abba Treasurer Updated"));
@@ -1670,7 +1670,7 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
                     Id = 150L,
                     Name = "Woreda Admin",
                     Email = "woreda100@test.local",
-                    RoleId = 8L,
+                    RoleId = 1L,
                     DioceseId = 1L,
                     IntermediateUnitId = 100L,
                     IsActive = true
@@ -1682,7 +1682,7 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
                     Id = 151L,
                     Name = "Sunday School Manager",
                     Email = "dept501@test.local",
-                    RoleId = 3L,
+                    RoleId = 1L,
                     DioceseId = 1L,
                     ChurchId = 10L,
                     DepartmentId = 501L,
@@ -1789,7 +1789,7 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
                 Id = 161L,
                 Name = "Sunday School Manager",
                 Email = "dept601@test.local",
-                RoleId = 3L,
+                RoleId = 1L,
                 DioceseId = 1L,
                 ChurchId = 10L,
                 DepartmentId = 601L,
@@ -1962,7 +1962,7 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
 
         var client = isolatedFactory.CreateClient();
         var loginResp = await client.PostAsJsonAsync("/api/auth/login", new { email = "unknownrole@test.local", password = "Pass@123!" });
-        Assert.Equal(HttpStatusCode.Unauthorized, loginResp.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, loginResp.StatusCode);
     }
 
     [Fact]
@@ -2136,7 +2136,7 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
                 Id = 710L,
                 Name = "Dept 701 Treasurer",
                 Email = "dept701@test.local",
-                RoleId = 4L,
+                RoleId = 2L,
                 DioceseId = 1L,
                 ChurchId = 10L,
                 DepartmentId = 701L,
@@ -2421,7 +2421,7 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
                 Id = 920L,
                 Name = "Church B Treasurer",
                 Email = "treasB920@test.local",
-                RoleId = 4L,
+                RoleId = 2L,
                 ChurchId = 20L,
                 DioceseId = 1L,
                 IsActive = true
@@ -2529,7 +2529,7 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
             var deptATreas = new User
             {
                 Id = 821L, Name = "Dept A Treas", Email = "depta@test.local",
-                RoleId = 4L, DioceseId = 1L, ChurchId = 10L, DepartmentId = 811L, IsActive = true
+                RoleId = 2L, DioceseId = 1L, ChurchId = 10L, DepartmentId = 811L, IsActive = true
             };
             deptATreas.PasswordHash = hasher.HashPassword(deptATreas, "Pass@123!");
             db.Users.Add(deptATreas);
@@ -2555,16 +2555,16 @@ public class FinancialApiIntegrationTests : IClassFixture<TestApiFactory>
             new { amount = 60m, source = "Tamper", category = "Tithe", departmentId = 812L });
         Assert.Equal(HttpStatusCode.Forbidden, crossDeptEdit.StatusCode);
 
-        // SCOPE-04: Diocese 1 admin can create INTERMEDIATE_UNIT_ADMIN for Unit 801 without ChurchId -> 200, and denied for Unit 802 -> 403
+        // SCOPE-04: Diocese 1 admin can create Woreda Admin for Unit 801 without ChurchId -> 200, and denied for Unit 802 -> 403
         var okUnitAdmin = await diocese1.PostAsJsonAsync("/api/v1/auth/accounts", new
         {
-            name = "Unit 1 Admin", email = "unit801@test.local", roleId = 8L, intermediateUnitId = 801L
+            name = "Unit 1 Admin", email = "unit801@test.local", roleId = 1L, intermediateUnitId = 801L
         });
         Assert.Equal(HttpStatusCode.OK, okUnitAdmin.StatusCode);
 
         var badUnitAdmin = await diocese1.PostAsJsonAsync("/api/v1/auth/accounts", new
         {
-            name = "Unit 2 Admin", email = "unit802@test.local", roleId = 8L, intermediateUnitId = 802L
+            name = "Unit 2 Admin", email = "unit802@test.local", roleId = 1L, intermediateUnitId = 802L
         });
         Assert.Equal(HttpStatusCode.Forbidden, badUnitAdmin.StatusCode);
 

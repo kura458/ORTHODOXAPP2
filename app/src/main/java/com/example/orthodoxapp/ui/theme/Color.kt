@@ -26,9 +26,12 @@ val TextSecondary = Color(0xFF64748B)
 
 // Accent Status Colors (Real Production Shades)
 val SuccessGreen = Color(0xFF10B981)
-val ErrorRed = Color(0xFF4CAF50)
+val ErrorRed = Color(0xFFDC2626)
+val ErrorContainerLight = Color(0xFFFEE2E2)
 val WarningOrange = Color(0xFFF59E0B)
 val InfoBlue = Color(0xFF3B82F6)
+val SurfaceVariantLight = Color(0xFFF1F5F9)
+val OutlineLight = Color(0xFFCBD5E1)
 
 // Glassmorphism / Shadow
 val ShadowColor = Color(0x1A000000)

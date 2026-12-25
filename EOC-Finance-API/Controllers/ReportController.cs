@@ -186,13 +186,10 @@ namespace EOC.Finance.API.Controllers
             if (scope == null) return Unauthorized();
             if (await EnsureReportPermissionAsync(ct) is { } denied) return denied;
 
-            var allowed = scope.Role == AppRoles.SynodAdmin ||
-                          (scope.Role == AppRoles.DioceseAdmin && scope.DioceseId == dioceseId) ||
-                          (scope.Role == AppRoles.FinancialController &&
+            var allowed = _scopeService.IsPatriarchateStaff(User) ||
+                          (scope.OrganizationType == OrganizationTypes.Diocese &&
                            scope.DioceseId == dioceseId &&
-                           !scope.IntermediateUnitId.HasValue &&
-                           !scope.ChurchId.HasValue &&
-                           !scope.DepartmentId.HasValue);
+                           scope.Role is AppRoles.Admin or AppRoles.Controller or AppRoles.Cashier);
             if (!allowed)
             {
                 return StatusCode(StatusCodes.Status403Forbidden, new
@@ -206,9 +203,17 @@ namespace EOC.Finance.API.Controllers
         }
 
         [HttpGet("national/summary")]
-        [Authorize(Roles = AppRoles.SynodAdmin)]
+        [Authorize(Roles = AppRoles.Admin)]
         public async Task<IActionResult> GetNationalSummary([FromQuery] string period = "ALL", CancellationToken ct = default)
         {
+            if (!_scopeService.IsPatriarchateStaff(User))
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new
+                {
+                    code = "PATRIARCHATE_SCOPE_REQUIRED",
+                    message = "National summary is restricted to Patriarchate staff."
+                });
+            }
             if (await EnsureReportPermissionAsync(ct) is { } denied) return denied;
 
             return Ok(await _reportService.GenerateNationalReportAsync(period, ct));

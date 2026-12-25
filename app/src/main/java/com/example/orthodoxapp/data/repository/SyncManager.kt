@@ -132,6 +132,29 @@ class SyncManager(
         val stableClientTxId = income.clientTransactionId?.takeIf { it.isNotBlank() }
             ?: "INC-${income.churchId}-${income.id}-${income.date}"
 
+        val currentUser = SecurityManager.getAuthenticatedUser()
+        val isMemberActor = SecurityManager.getCurrentRole() == com.example.orthodoxapp.data.model.UserRole.MEMBER
+
+        if (isMemberActor && currentUser != null) {
+            val contribRequest = com.example.orthodoxapp.data.network.CreateContributionRequestDto(
+                churchId = income.churchId,
+                memberId = currentUser.id,
+                amount = income.amount,
+                currency = income.originalCurrency ?: "ETB",
+                category = income.category ?: "Tithe",
+                referenceNumber = income.referenceNumber,
+                notes = income.description,
+                clientTransactionId = stableClientTxId,
+                status = "SUBMITTED"
+            )
+            val response = api.recordContribution(contribRequest)
+            if (response.isSuccessful) {
+                val serverStatus = response.body()?.status?.takeIf { it.isNotBlank() } ?: "SUBMITTED"
+                financeDao.updateIncomeStatus(id, serverStatus)
+            }
+            return classifyHttpResponse(response.isSuccessful, response.code(), response.message())
+        }
+
         val request = CreateIncomeRequestDto(
             churchId = income.churchId,
             departmentId = income.departmentId,
@@ -235,17 +258,20 @@ class SyncManager(
         )
         syncDao.updateQueueItem(updated)
         if (isPermanent) {
-            val currentUserId = SecurityManager.getStoredUserId().takeIf { it > 0 } ?: 1L
-            runCatching {
-                financeDao.insertNotification(
-                    com.example.orthodoxapp.data.model.Notification(
-                        userId = currentUserId,
-                        title = "Sync Failed",
-                        message = "${item.entityType} #${item.entityId} failed to sync: $error",
-                        type = "SYNC_FAILURE",
-                        entityId = item.entityId
+            val currentUserId = SecurityManager.getStoredUserId()
+            if (currentUserId > 0) {
+                val label = item.entityType.lowercase().replaceFirstChar { it.uppercase() }
+                runCatching {
+                    financeDao.insertNotification(
+                        com.example.orthodoxapp.data.model.Notification(
+                            userId = currentUserId,
+                            title = "Sync Attention Needed",
+                            message = "$label #${item.entityId} could not be synced to the server. Please refresh and try again.",
+                            type = "SYNC_FAILURE",
+                            entityId = item.entityId
+                        )
                     )
-                )
+                }
             }
         }
         runCatching {

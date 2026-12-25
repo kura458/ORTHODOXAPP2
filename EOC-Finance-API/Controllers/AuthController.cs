@@ -1,9 +1,11 @@
 using EOC.Finance.API.Constants;
+using EOC.Finance.API.Data;
 using EOC.Finance.API.DTOs;
 using EOC.Finance.API.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.EntityFrameworkCore;
 
 namespace EOC.Finance.API.Controllers;
 
@@ -15,26 +17,104 @@ public class AuthController : ControllerBase
     private readonly IAuthService _authService;
     private readonly IChurchScopeService _scopeService;
     private readonly IPermissionService _permissionService;
+    private readonly AppDbContext _context;
+    private readonly IWebHostEnvironment _env;
 
-    public AuthController(IAuthService authService, IChurchScopeService scopeService, IPermissionService permissionService)
+    public AuthController(
+        IAuthService authService,
+        IChurchScopeService scopeService,
+        IPermissionService permissionService,
+        AppDbContext context,
+        IWebHostEnvironment env)
     {
         _authService = authService;
         _scopeService = scopeService;
         _permissionService = permissionService;
+        _context = context;
+        _env = env;
     }
 
     [AllowAnonymous]
     [EnableRateLimiting("login")]
     [HttpPost("login")]
-    public async Task<IActionResult> Login([FromBody] LoginDto loginDto)
+    public async Task<IActionResult> Login([FromBody] LoginDto loginDto, CancellationToken ct = default)
     {
-        var response = await _authService.LoginAsync(loginDto.Email, loginDto.Password);
-        if (response == null)
+        var result = await _authService.LoginDetailedAsync(loginDto.Email, loginDto.Password, ct);
+        if (!result.Succeeded || result.Response == null)
         {
-            return Unauthorized(new { message = "Invalid email or password" });
+            return StatusCode(result.StatusCode, new { code = result.ErrorCode, message = result.ErrorMessage ?? "Invalid email or password" });
         }
 
-        return Ok(response);
+        return Ok(result.Response);
+    }
+
+    [AllowAnonymous]
+    [HttpGet("public-churches")]
+    public async Task<IActionResult> GetPublicChurches(CancellationToken ct = default)
+    {
+        var churches = await _context.Churches.AsNoTracking()
+            .Where(c => c.Status == "ACTIVE")
+            .OrderBy(c => c.Name)
+            .Select(c => new { c.Id, c.Name, c.Location, c.DioceseId })
+            .ToListAsync(ct);
+        return Ok(churches);
+    }
+
+    [AllowAnonymous]
+    [EnableRateLimiting("login")]
+    [HttpPost("register-member")]
+    public async Task<IActionResult> RegisterMember([FromBody] MemberRegisterDto dto, CancellationToken ct = default)
+    {
+        var result = await _authService.RegisterMemberAsync(dto, _env.IsDevelopment(), ct);
+        if (!result.Succeeded)
+        {
+            return StatusCode(result.StatusCode, new { code = result.ErrorCode, message = result.ErrorMessage });
+        }
+
+        return Ok(result.Response);
+    }
+
+    [Authorize(Roles = AppRoles.Admin)]
+    [HttpGet("pending-members")]
+    public async Task<IActionResult> GetPendingMembers(CancellationToken ct = default)
+    {
+        var scope = _scopeService.GetUserScope(User);
+        if (scope == null) return Unauthorized();
+
+        var items = await _authService.GetPendingMembersAsync(scope, ct);
+        return Ok(items);
+    }
+
+    [Authorize(Roles = AppRoles.Admin)]
+    [HttpPost("members/{userId:long}/approve")]
+    public async Task<IActionResult> ApproveMember(long userId, CancellationToken ct = default)
+    {
+        var scope = _scopeService.GetUserScope(User);
+        if (scope == null) return Unauthorized();
+
+        var result = await _authService.ApproveMemberAsync(userId, scope, ct);
+        if (!result.Succeeded)
+        {
+            return StatusCode(result.StatusCode, new { code = result.ErrorCode, message = result.ErrorMessage });
+        }
+
+        return Ok(new { userId, verificationStatus = "APPROVED", message = "Member approved and activated." });
+    }
+
+    [Authorize(Roles = AppRoles.Admin)]
+    [HttpPost("members/{userId:long}/reject")]
+    public async Task<IActionResult> RejectMember(long userId, [FromBody] RejectMemberDto dto, CancellationToken ct = default)
+    {
+        var scope = _scopeService.GetUserScope(User);
+        if (scope == null) return Unauthorized();
+
+        var result = await _authService.RejectMemberAsync(userId, dto.Reason, scope, ct);
+        if (!result.Succeeded)
+        {
+            return StatusCode(result.StatusCode, new { code = result.ErrorCode, message = result.ErrorMessage });
+        }
+
+        return Ok(new { userId, verificationStatus = "REJECTED", message = "Member registration rejected." });
     }
 
     [Authorize(Roles = $"{AppRoles.SynodAdmin},{AppRoles.DioceseAdmin},{AppRoles.IntermediateUnitAdmin},{AppRoles.ChurchAdmin}")]
@@ -148,6 +228,22 @@ public class AuthController : ControllerBase
         if (updated == null) return NotFound(new { message = "Active user account not found." });
 
         return Ok(updated);
+    }
+
+    [Authorize]
+    [HttpPost("change-password")]
+    public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordDto dto, CancellationToken ct = default)
+    {
+        var scope = _scopeService.GetUserScope(User);
+        if (scope == null) return Unauthorized();
+
+        var result = await _authService.ChangeOwnPasswordAsync(scope.UserId, dto, ct);
+        if (!result.Succeeded)
+        {
+            return StatusCode(result.StatusCode, new { code = result.ErrorCode, message = result.ErrorMessage });
+        }
+
+        return Ok(new { message = "Password changed successfully." });
     }
 
     [Authorize(Roles = $"{AppRoles.SynodAdmin},{AppRoles.DioceseAdmin},{AppRoles.IntermediateUnitAdmin},{AppRoles.ChurchAdmin}")]

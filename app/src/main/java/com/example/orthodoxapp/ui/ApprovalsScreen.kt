@@ -36,6 +36,7 @@ fun ApprovalsScreen(viewModel: FinancialViewModel, onBack: () -> Unit, @Suppress
     val incomeList by viewModel.income.collectAsState(initial = emptyList())
     val expenseList by viewModel.expenses.collectAsState(initial = emptyList())
     val currentRole by viewModel.currentRole.collectAsState()
+    val currentUserId = viewModel.currentUser.collectAsState().value?.id
     val canApprove = remember(currentRole) { canApproveInApprovalsUi(currentRole) }
     val canReject = remember(currentRole) { canRejectInApprovalsUi(currentRole) }
 
@@ -45,6 +46,7 @@ fun ApprovalsScreen(viewModel: FinancialViewModel, onBack: () -> Unit, @Suppress
     var pendingDialog by remember { mutableStateOf<PendingApprovalAction?>(null) }
     var rejectReason by remember { mutableStateOf("") }
     var rejectReasonError by remember { mutableStateOf(false) }
+    val strings = com.example.orthodoxapp.util.LocalAppStrings.current
 
     pendingDialog?.let { action ->
         AlertDialog(
@@ -55,7 +57,7 @@ fun ApprovalsScreen(viewModel: FinancialViewModel, onBack: () -> Unit, @Suppress
             },
             title = {
                 Text(
-                    text = if (action.isApprove) "Confirm Approval" else "Reject Transaction",
+                    text = if (action.isApprove) strings.confirmApproval else strings.rejectTransaction,
                     fontWeight = FontWeight.Bold
                 )
             },
@@ -75,7 +77,7 @@ fun ApprovalsScreen(viewModel: FinancialViewModel, onBack: () -> Unit, @Suppress
                                 rejectReason = it
                                 rejectReasonError = false
                             },
-                            label = { Text("Rejection Reason *") },
+                            label = { Text(strings.rejectionReason) },
                             isError = rejectReasonError,
                             supportingText = if (rejectReasonError) {
                                 { Text("A rejection reason is required.") }
@@ -105,7 +107,7 @@ fun ApprovalsScreen(viewModel: FinancialViewModel, onBack: () -> Unit, @Suppress
                         containerColor = if (action.isApprove) OrthodoxBlue else ErrorRed
                     )
                 ) {
-                    Text(if (action.isApprove) "Confirm Approve" else "Confirm Reject")
+                    Text(if (action.isApprove) strings.approve else strings.reject)
                 }
             },
             dismissButton = {
@@ -114,7 +116,7 @@ fun ApprovalsScreen(viewModel: FinancialViewModel, onBack: () -> Unit, @Suppress
                     rejectReason = ""
                     rejectReasonError = false
                 }) {
-                    Text("Cancel")
+                    Text(strings.cancel)
                 }
             }
         )
@@ -204,6 +206,7 @@ fun ApprovalsScreen(viewModel: FinancialViewModel, onBack: () -> Unit, @Suppress
             if (selectedTab == 0) {
                 PendingIncomeList(
                     items = pendingIncome,
+                    currentUserId = currentUserId,
                     canApprove = canApprove,
                     canReject = canReject,
                     onApprove = { inc -> pendingDialog = PendingApprovalAction(inc.id, inc.source, isIncome = true, isApprove = true) },
@@ -213,6 +216,7 @@ fun ApprovalsScreen(viewModel: FinancialViewModel, onBack: () -> Unit, @Suppress
             } else {
                 PendingExpenseList(
                     items = pendingExpenses,
+                    currentUserId = currentUserId,
                     canApprove = canApprove,
                     canReject = canReject,
                     onApprove = { exp -> pendingDialog = PendingApprovalAction(exp.id, exp.recipient ?: exp.category, isIncome = false, isApprove = true) },
@@ -227,6 +231,7 @@ fun ApprovalsScreen(viewModel: FinancialViewModel, onBack: () -> Unit, @Suppress
 @Composable
 fun PendingIncomeList(
     items: List<Income>,
+    currentUserId: Long?,
     canApprove: Boolean,
     canReject: Boolean,
     onApprove: (Income) -> Unit,
@@ -238,14 +243,15 @@ fun PendingIncomeList(
     } else {
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             items(items, key = { it.id }) { income ->
+                val isOwn = currentUserId != null && income.createdBy == currentUserId
                 ApprovalCard(
                     title = income.source,
                     amount = EthiopianDateUtils.formatCurrency(income.amount, income.originalCurrency ?: "ETB"),
                     category = income.category ?: "Tithe",
                     status = income.status,
                     date = EthiopianDateUtils.formatEthiopianDate(income.date),
-                    canApprove = canApprove,
-                    canReject = canReject,
+                    canApprove = canApprove && !isOwn,
+                    canReject = canReject && !isOwn,
                     onApprove = { onApprove(income) },
                     onReject = { onReject(income) },
                     onSuggestCorrection = { onSuggestCorrection(income) },
@@ -259,6 +265,7 @@ fun PendingIncomeList(
 @Composable
 fun PendingExpenseList(
     items: List<Expense>,
+    currentUserId: Long?,
     canApprove: Boolean,
     canReject: Boolean,
     onApprove: (Expense) -> Unit,
@@ -270,14 +277,15 @@ fun PendingExpenseList(
     } else {
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             items(items, key = { it.id }) { expense ->
+                val isOwn = currentUserId != null && expense.requestedBy == currentUserId
                 ApprovalCard(
                     title = expense.recipient ?: "Parish Expense",
                     amount = EthiopianDateUtils.formatCurrency(expense.amount),
                     category = expense.category,
                     status = expense.status,
                     date = EthiopianDateUtils.formatEthiopianDate(expense.date),
-                    canApprove = canApprove,
-                    canReject = canReject,
+                    canApprove = canApprove && !isOwn,
+                    canReject = canReject && !isOwn,
                     onApprove = { onApprove(expense) },
                     onReject = { onReject(expense) },
                     onSuggestCorrection = { onSuggestCorrection(expense) },
@@ -390,9 +398,8 @@ private fun Icon(icon: androidx.compose.ui.graphics.vector.ImageVector, contentD
 }
 
 internal fun canApproveInApprovalsUi(role: UserRole): Boolean {
-    if (role == UserRole.SYNOD_ADMIN) return true
     val perms = com.example.orthodoxapp.security.SecurityManager.getPermissions()
-    if (role == UserRole.FINANCIAL_CONTROLLER || perms.isNotEmpty()) {
+    if (perms.isNotEmpty()) {
         return com.example.orthodoxapp.security.SecurityManager.hasPermission(
             com.example.orthodoxapp.utils.AppPermissions.APPROVE_TRANSACTIONS
         )
@@ -405,9 +412,8 @@ internal fun canApproveInApprovalsUi(role: UserRole): Boolean {
 }
 
 internal fun canRejectInApprovalsUi(role: UserRole): Boolean {
-    if (role == UserRole.SYNOD_ADMIN) return true
     val perms = com.example.orthodoxapp.security.SecurityManager.getPermissions()
-    if (role == UserRole.FINANCIAL_CONTROLLER || perms.isNotEmpty()) {
+    if (perms.isNotEmpty()) {
         return com.example.orthodoxapp.security.SecurityManager.hasPermission(
             com.example.orthodoxapp.utils.AppPermissions.REJECT_TRANSACTIONS
         )

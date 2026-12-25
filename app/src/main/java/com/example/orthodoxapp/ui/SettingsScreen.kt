@@ -32,14 +32,73 @@ import com.example.orthodoxapp.ui.theme.*
 @Composable
 fun SettingsScreen(viewModel: FinancialViewModel, onBack: () -> Unit, onNavigate: (String) -> Unit) {
     val context = LocalContext.current
+    val strings = com.example.orthodoxapp.util.LocalAppStrings.current
+    val currentRole by viewModel.currentRole.collectAsState()
     var useLocalServer by remember { mutableStateOf(SecurityManager.isUseLocalServer()) }
     var localServerUrl by remember { mutableStateOf(SecurityManager.getLocalServerUrl()) }
     var localSyncStatus by remember { mutableStateOf<String?>(null) }
+    var showChangePasswordDialog by remember { mutableStateOf(false) }
+
+    if (showChangePasswordDialog) {
+        var currentPass by remember { mutableStateOf("") }
+        var newPass by remember { mutableStateOf("") }
+        var confirmPass by remember { mutableStateOf("") }
+
+        AlertDialog(
+            onDismissRequest = { showChangePasswordDialog = false },
+            title = { Text(strings.changePassword, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedTextField(
+                        value = currentPass,
+                        onValueChange = { currentPass = it },
+                        label = { Text(strings.currentPasswordLabel) },
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = newPass,
+                        onValueChange = { newPass = it },
+                        label = { Text(strings.newPasswordLabel) },
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = confirmPass,
+                        onValueChange = { confirmPass = it },
+                        label = { Text(strings.confirmPasswordLabel) },
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.changePassword(currentPass, newPass)
+                        showChangePasswordDialog = false
+                        localSyncStatus = "Password updated."
+                    },
+                    enabled = currentPass.isNotBlank() && newPass.length >= 6 && newPass == confirmPass
+                ) {
+                    Text(strings.save)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showChangePasswordDialog = false }) {
+                    Text(strings.cancel)
+                }
+            }
+        )
+    }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Settings", fontWeight = FontWeight.Bold, color = PureLinen) },
+                title = { Text(strings.settings, fontWeight = FontWeight.Bold, color = PureLinen) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = PureLinen)
@@ -56,89 +115,91 @@ fun SettingsScreen(viewModel: FinancialViewModel, onBack: () -> Unit, onNavigate
                 .verticalScroll(rememberScrollState())
                 .background(MaterialTheme.colorScheme.background)
         ) {
-            SettingsSectionHeader("Account & Security")
+            SettingsSectionHeader(strings.accountAndSecurity)
 
             ListItem(
-                headlineContent = { Text("Change / Reset Password") },
-                supportingContent = { Text("Reset your password via server-verified OTP") },
+                headlineContent = { Text(strings.changePassword) },
+                supportingContent = { Text(strings.updatePasswordSubtitle) },
                 leadingContent = { Icon(Icons.Default.Lock, contentDescription = null, tint = OrthodoxBlue) },
-                modifier = Modifier.clickable { onNavigate("forgot_password") }
+                modifier = Modifier.clickable { showChangePasswordDialog = true }
             )
             HorizontalDivider()
 
-            SettingsSectionHeader("Preferences")
+            SettingsSectionHeader(strings.preferences)
 
             ListItem(
-                headlineContent = { Text("App Language") },
-                supportingContent = { Text("Current: English (አማርኛ available)") },
+                headlineContent = { Text(strings.appLanguage) },
+                supportingContent = { Text("${strings.languageLabel}: English / አማርኛ") },
                 trailingContent = { Icon(Icons.Default.Language, contentDescription = null, tint = OrthodoxBlue) },
                 modifier = Modifier.clickable { onNavigate("language") }
             )
             HorizontalDivider()
 
             ListItem(
-                headlineContent = { Text("Push Notifications") },
-                supportingContent = { Text("Remote push notifications are disabled in this MVP build") },
-                leadingContent = { Icon(Icons.Default.Notifications, contentDescription = null, tint = Color.Gray) }
+                headlineContent = { Text(strings.notifications) },
+                supportingContent = { Text(strings.notificationsEnabledDesc) },
+                leadingContent = { Icon(Icons.Default.Notifications, contentDescription = null, tint = OrthodoxBlue) }
             )
             HorizontalDivider()
 
-            SettingsSectionHeader("Local Network Sync (Wi-Fi / LAN)")
+            if (currentRole != UserRole.MEMBER) {
+                SettingsSectionHeader("Parish Office Connection")
 
-            ListItem(
-                headlineContent = { Text("Use Local Parish Server") },
-                supportingContent = { Text("Sync offline records over church Wi-Fi/LAN without internet") },
-                trailingContent = {
-                    Switch(
-                        checked = useLocalServer,
-                        onCheckedChange = { checked ->
-                            useLocalServer = checked
-                            SecurityManager.setLocalServerConfig(checked, localServerUrl)
-                        }
-                    )
-                }
-            )
-
-            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                OutlinedTextField(
-                    value = localServerUrl,
-                    onValueChange = { localServerUrl = it },
-                    label = { Text("Local Server URL (e.g. http://192.168.1.50:5000/api/)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                ListItem(
+                    headlineContent = { Text("Use Local Parish Office") },
+                    supportingContent = { Text("Connect over your parish office Wi-Fi network") },
+                    trailingContent = {
+                        Switch(
+                            checked = useLocalServer,
+                            onCheckedChange = { checked ->
+                                useLocalServer = checked
+                                SecurityManager.setLocalServerConfig(checked, localServerUrl)
+                            }
+                        )
+                    }
                 )
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = {
-                            SecurityManager.setLocalServerConfig(useLocalServer, localServerUrl)
-                            SyncWorker.enqueueLocalSync(context)
-                            localSyncStatus = "Active API: ${NetworkClient.getActiveBaseUrl()} (sync queued)"
+
+                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    OutlinedTextField(
+                        value = localServerUrl,
+                        onValueChange = { localServerUrl = it },
+                        label = { Text("Office Address") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                SecurityManager.setLocalServerConfig(useLocalServer, localServerUrl)
+                                SyncWorker.enqueueLocalSync(context)
+                                localSyncStatus = "Connection settings saved."
+                            }
+                        ) {
+                            Text(strings.save)
                         }
-                    ) {
-                        Text("Save & Sync Now")
+                    }
+                    localSyncStatus?.let { msg ->
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(msg, fontSize = 12.sp, color = OrthodoxBlue)
                     }
                 }
-                localSyncStatus?.let { msg ->
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(msg, fontSize = 12.sp, color = OrthodoxBlue)
-                }
+                HorizontalDivider()
             }
-            HorizontalDivider()
 
-            SettingsSectionHeader("System")
+            SettingsSectionHeader(strings.accountSection)
             
             ListItem(
-                headlineContent = { Text("Logout") },
-                supportingContent = { Text("Securely sign out of your account") },
+                headlineContent = { Text(strings.signOut) },
+                supportingContent = { Text(strings.signOutDesc) },
                 leadingContent = { Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, tint = ErrorRed) },
                 modifier = Modifier.clickable { viewModel.logout() }
             )
             HorizontalDivider()
             
             ListItem(
-                headlineContent = { Text("App Version") },
-                supportingContent = { Text("1.5.0 (Tewahedo Edition)") },
+                headlineContent = { Text(strings.appVersionLabel) },
+                supportingContent = { Text("1.5.0") },
                 leadingContent = { Icon(Icons.Default.Info, contentDescription = null, tint = Color.Gray) }
             )
         }

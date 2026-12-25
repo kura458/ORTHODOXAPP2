@@ -8,6 +8,28 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface FinanceDao {
 
+    // --- UNIFIED 4-LEVEL ORGANIZATIONS ---
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertOrganizations(organizations: List<OrganizationEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertOrganization(organization: OrganizationEntity)
+
+    @Query("SELECT * FROM organizations ORDER BY organizationType ASC, name ASC")
+    fun getAllOrganizations(): Flow<List<OrganizationEntity>>
+
+    @Query("SELECT * FROM organizations WHERE organizationType = :type ORDER BY name ASC")
+    fun getOrganizationsByType(type: String): Flow<List<OrganizationEntity>>
+
+    @Query("SELECT * FROM organizations WHERE parentOrganizationId = :parentId ORDER BY name ASC")
+    fun getChildOrganizations(parentId: Long): Flow<List<OrganizationEntity>>
+
+    @Query("SELECT * FROM organizations WHERE legacyDioceseId = :dioceseId LIMIT 1")
+    suspend fun getOrganizationByLegacyDioceseId(dioceseId: Long): OrganizationEntity?
+
+    @Query("DELETE FROM organizations WHERE id NOT IN (:validIds)")
+    suspend fun deleteOrganizationsNotIn(validIds: List<Long>)
+
     // --- DIOCESE & CHURCH ---
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertDiocese(diocese: Diocese): Long
@@ -15,11 +37,23 @@ interface FinanceDao {
     @Query("SELECT * FROM dioceses ORDER BY name ASC")
     fun getAllDioceses(): Flow<List<Diocese>>
 
+    @Query("SELECT * FROM dioceses WHERE id = :id LIMIT 1")
+    suspend fun getDioceseByIdSync(id: Long): Diocese?
+
     @Update
     suspend fun updateDiocese(diocese: Diocese)
 
     @Query("DELETE FROM dioceses WHERE id NOT IN (:validIds)")
     suspend fun deleteDiocesesNotIn(validIds: List<Long>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertIntermediateUnit(unit: IntermediateUnit): Long
+
+    @Query("SELECT * FROM intermediate_units WHERE id = :id LIMIT 1")
+    suspend fun getIntermediateUnitByIdSync(id: Long): IntermediateUnit?
+
+    @Query("DELETE FROM intermediate_units WHERE id NOT IN (:validIds)")
+    suspend fun deleteIntermediateUnitsNotIn(validIds: List<Long>)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertChurch(church: Church): Long

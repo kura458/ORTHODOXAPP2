@@ -117,7 +117,11 @@ class FinancialViewModel(
         viewModelScope.launch {
             _gatewayPaymentState.value = GatewayPaymentState.Initiating
             try {
-                val actorId = currentUser.value?.id ?: 1L
+                val actorId = currentUser.value?.id
+                if (actorId == null) {
+                    _gatewayPaymentState.value = GatewayPaymentState.Failed("Authenticated session required to record payment.")
+                    return@launch
+                }
                 val targetAccountId = repository.getAccountsByChurch(churchId).first().firstOrNull()?.id ?: 1L
                 repository.addIncome(
                     amount = amount,
@@ -125,16 +129,17 @@ class FinancialViewModel(
                     accountId = targetAccountId,
                     churchId = churchId,
                     category = paymentType,
-                    status = "SUBMITTED",
+                    status = "LOCAL_DRAFT",
                     userId = actorId,
-                    description = "Simulated local payment via $paymentMethod",
+                    description = "$paymentType contribution via $paymentMethod (Ref: $referenceNumber)",
                     paymentMethod = paymentMethod,
                     referenceNumber = referenceNumber
                 )
                 _gatewayPaymentState.value = GatewayPaymentState.Verified(referenceNumber)
             } catch (e: Exception) {
+                com.example.orthodoxapp.util.ErrorHandler.logError(currentUser.value?.id, "SIMULATE_LOCAL_PAYMENT", e, "churchId=$churchId")
                 _gatewayPaymentState.value = GatewayPaymentState.Failed(
-                    e.message ?: "Failed to simulate local payment."
+                    com.example.orthodoxapp.util.ErrorHandler.toUserMessage(e)
                 )
             }
         }
@@ -157,7 +162,7 @@ class FinancialViewModel(
                     originalAmount = originalAmount,
                     currencyCode = currencyCode,
                     churchId = churchId,
-                    memberId = currentUser.value?.id,
+                    memberId = if (currentRole.value == UserRole.MEMBER) currentUser.value?.id else null,
                     paymentMethod = paymentMethod,
                     referenceNumber = referenceNumber
                 )
@@ -233,6 +238,9 @@ class FinancialViewModel(
             try {
                 val syncResult = repository.syncPendingQueue()
                 val reconcileResult = repository.reconcileFromServer()
+                if (currentRole.value == UserRole.MEMBER) {
+                    repository.getMyContributionsFromServer().onSuccess { _memberContributions.value = it }
+                }
                 fetchExchangeRates()
                 runCatching { repository.checkInactiveMembers() }
 
@@ -342,8 +350,8 @@ class FinancialViewModel(
     }.flatMapLatest { it }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val assets: StateFlow<List<ChurchAsset>> = combine(currentUser, currentRole) { user, role ->
-        when (role) {
-            UserRole.SYNOD_ADMIN -> repository.allAssets
+        when {
+            role != UserRole.MEMBER && user != null && com.example.orthodoxapp.security.SecurityManager.isPatriarchateScope(user) -> repository.allAssets
             else -> user?.churchId?.let { repository.getAssetsByChurch(it) } ?: flowOf(emptyList())
         }
     }.flatMapLatest { it }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -428,20 +436,27 @@ class FinancialViewModel(
     }
 
     private fun restoreSession() {
-        val role = SecurityManager.getCurrentRole()
-        if (role != null) {
-            currentRole.value = role
+        if (!SecurityManager.isTokenValid()) {
+            currentUser.value = null
+            currentRole.value = UserRole.MEMBER
+            return
         }
-        val userId = SecurityManager.getAuthenticatedUser()?.id ?: SecurityManager.getStoredUserId()
-        val hasToken = !SecurityManager.getAuthToken().isNullOrBlank()
+        val restoredUser = SecurityManager.getAuthenticatedUser()
+        if (restoredUser != null) {
+            currentUser.value = restoredUser
+            currentRole.value = restoredUser.roleId?.let { SecurityManager.getRoleFromId(it) }
+                ?: UserRole.fromString(restoredUser.role)
+        } else {
+            SecurityManager.getCurrentRole()?.let { currentRole.value = it }
+        }
+        onAuthenticated()
+        val userId = restoredUser?.id ?: SecurityManager.getStoredUserId()
         if (userId != -1L) {
-            if (hasToken) {
-                onAuthenticated()
-            }
             viewModelScope.launch {
                 try {
-                    repository.allUsers.first().find { it.id == userId }?.let {
-                        currentUser.value = it
+                    repository.syncOrganizationsFromServer()
+                    repository.allUsers.first().find { it.id == userId }?.let { dbUser ->
+                        if (currentUser.value == null) currentUser.value = dbUser
                     }
                     repository.checkInactiveMembers()
                 } catch (_: Exception) {}
@@ -468,7 +483,7 @@ class FinancialViewModel(
                         _loginState.value = LoginState.Error("Authentication failed: invalid server token.")
                         return@launch
                     }
-                    loginWithSession(auth.user.toUserEntity(), auth.token)
+                    loginWithSession(auth.user.toUserEntity(), auth.token, auth.user.permissions)
                 } else {
                     val message = result.exceptionOrNull()?.message ?: "Invalid email or password."
                     _loginState.value = LoginState.Error(message)
@@ -532,6 +547,20 @@ class FinancialViewModel(
         }
     }
 
+    fun changePassword(currentPassword: String, newPassword: String) {
+        viewModelScope.launch {
+            _actionState.value = ActionState.Loading
+            val result = repository.changePasswordOnServer(currentPassword, newPassword)
+            if (result.isSuccess) {
+                _actionState.value = ActionState.Success
+            } else {
+                _actionState.value = ActionState.Error(
+                    result.exceptionOrNull()?.message ?: "Failed to change password."
+                )
+            }
+        }
+    }
+
     fun confirmPasswordReset(email: String, newPasswordRaw: String) {
         viewModelScope.launch {
             val resetToken = _serverResetToken
@@ -568,10 +597,10 @@ class FinancialViewModel(
         }
     }
 
-    private fun loginWithSession(user: User, token: String) {
+    private fun loginWithSession(user: User, token: String, permissions: Collection<String> = emptyList()) {
         currentUser.value = user
         currentRole.value = user.roleId?.let { SecurityManager.getRoleFromId(it) } ?: UserRole.MEMBER
-        SecurityManager.authenticate(user, token)
+        SecurityManager.authenticate(user, token, permissions)
         if (token.isNotBlank()) {
             onAuthenticated()
             viewModelScope.launch { repository.syncOrganizationsFromServer() }
@@ -627,13 +656,7 @@ class FinancialViewModel(
     }
 
     fun setRole(roleString: String) {
-        val newRole = when (roleString) {
-            "synod_admin" -> UserRole.SYNOD_ADMIN
-            "diocese_admin" -> UserRole.DIOCESE_ADMIN
-            "church_admin" -> UserRole.CHURCH_ADMIN
-            else -> UserRole.MEMBER
-        }
-        currentRole.value = newRole
+        currentRole.value = UserRole.fromString(roleString)
     }
 
     fun logout() {
@@ -700,20 +723,22 @@ class FinancialViewModel(
     }
 
     val income: StateFlow<List<Income>> = combine(currentUser, currentRole) { user, role ->
-        when (role) {
-            UserRole.SYNOD_ADMIN -> repository.allIncome
-            UserRole.DIOCESE_ADMIN -> user?.dioceseId?.let { repository.getIncomeByDiocese(it) } ?: flowOf(emptyList())
-            UserRole.MEMBER -> user?.id?.let { repository.getIncomeByUserId(it) } ?: flowOf(emptyList())
-            else -> user?.churchId?.let { repository.getIncomeByChurch(it) } ?: flowOf(emptyList())
+        when {
+            role == UserRole.MEMBER -> user?.id?.let { repository.getIncomeByUserId(it) } ?: flowOf(emptyList())
+            user != null && com.example.orthodoxapp.security.SecurityManager.isPatriarchateScope(user) -> repository.allIncome
+            user?.churchId != null -> repository.getIncomeByChurch(user.churchId)
+            user?.dioceseId != null -> repository.getIncomeByDiocese(user.dioceseId)
+            else -> flowOf(emptyList())
         }
     }.flatMapLatest { it }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val expenses: StateFlow<List<Expense>> = combine(currentUser, currentRole) { user, role ->
-        when (role) {
-            UserRole.SYNOD_ADMIN -> repository.allExpenses
-            UserRole.DIOCESE_ADMIN -> user?.dioceseId?.let { repository.getExpensesByDiocese(it) } ?: flowOf(emptyList())
-            UserRole.MEMBER -> flowOf(emptyList())
-            else -> user?.churchId?.let { repository.getExpensesByChurch(it) } ?: flowOf(emptyList())
+        when {
+            role == UserRole.MEMBER -> flowOf(emptyList())
+            user != null && com.example.orthodoxapp.security.SecurityManager.isPatriarchateScope(user) -> repository.allExpenses
+            user?.churchId != null -> repository.getExpensesByChurch(user.churchId)
+            user?.dioceseId != null -> repository.getExpensesByDiocese(user.dioceseId)
+            else -> flowOf(emptyList())
         }
     }.flatMapLatest { it }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -721,23 +746,32 @@ class FinancialViewModel(
     
     val allChurches: StateFlow<List<Church>> = repository.allChurches.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val organizations: StateFlow<List<OrganizationEntity>> = repository.allOrganizations
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     val churches: StateFlow<List<Church>> = combine(currentRole, currentUser) { role, user ->
         if (user == null) {
             repository.allChurches
         } else {
-            when (role) {
-                UserRole.SYNOD_ADMIN -> repository.allChurches
-                UserRole.DIOCESE_ADMIN -> user.dioceseId?.let { repository.getChurchesByDiocese(it) } ?: flowOf(emptyList())
-                else -> user.churchId?.let { id -> repository.allChurches.map { list -> list.filter { it.id == id } } } ?: flowOf(emptyList())
+            when {
+                role != UserRole.MEMBER && com.example.orthodoxapp.security.SecurityManager.isPatriarchateScope(user) -> repository.allChurches
+                user.churchId != null -> repository.allChurches.map { list -> list.filter { it.id == user.churchId } }
+                user.intermediateUnitId != null -> repository.allChurches.map { list -> list.filter { it.intermediateUnitId == user.intermediateUnitId } }
+                user.dioceseId != null -> repository.getChurchesByDiocese(user.dioceseId)
+                else -> flowOf(emptyList())
             }
         }
     }.flatMapLatest { it }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val users: StateFlow<List<User>> = combine(currentUser, currentRole) { user, role ->
-        when (role) {
-            UserRole.SYNOD_ADMIN -> repository.allUsers
-            UserRole.DIOCESE_ADMIN -> user?.dioceseId?.let { repository.getUsersByDiocese(it) } ?: flowOf(emptyList())
-            else -> user?.churchId?.let { repository.getUsersByChurch(it) } ?: flowOf(emptyList())
+        when {
+            role != UserRole.MEMBER && user != null && com.example.orthodoxapp.security.SecurityManager.isPatriarchateScope(user) -> repository.allUsers
+            user?.churchId != null -> repository.getUsersByChurch(user.churchId)
+            user?.intermediateUnitId != null -> repository.allUsers.map { list ->
+                list.filter { it.intermediateUnitId == user.intermediateUnitId || it.organizationId == user.organizationId }
+            }
+            user?.dioceseId != null -> repository.getUsersByDiocese(user.dioceseId)
+            else -> flowOf(emptyList())
         }
     }.flatMapLatest { it }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -759,24 +793,32 @@ class FinancialViewModel(
             return
         }
         val ref = referenceNumber ?: "INC-${System.currentTimeMillis().toString().takeLast(8)}"
-        viewModelScope.launch { 
-            val targetAccountId = if (accountId == 1L) {
-                repository.getAccountsByChurch(churchId).first().firstOrNull()?.id ?: 1L
-            } else accountId
-            repository.addIncome(
-                amount, 
-                source, 
-                targetAccountId, 
-                churchId, 
-                category ?: "Other", 
-                "PENDING", 
-                actorUserId, 
-                description, 
-                paymentMethod, 
-                ref,
-                originalAmount,
-                originalCurrency
-            ) 
+        viewModelScope.launch {
+            _actionState.value = ActionState.Loading
+            try {
+                val targetAccountId = if (accountId == 1L) {
+                    repository.getAccountsByChurch(churchId).first().firstOrNull()?.id ?: 1L
+                } else accountId
+                repository.addIncome(
+                    amount,
+                    source,
+                    targetAccountId,
+                    churchId,
+                    category ?: "Other",
+                    "LOCAL_DRAFT",
+                    actorUserId,
+                    description,
+                    paymentMethod,
+                    ref,
+                    originalAmount,
+                    originalCurrency
+                )
+                runCatching { repository.syncPendingQueue() }
+                _actionState.value = ActionState.Success
+            } catch (e: Exception) {
+                com.example.orthodoxapp.util.ErrorHandler.logError(actorUserId, "ADD_INCOME", e, "churchId=$churchId")
+                _actionState.value = ActionState.Error(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(e))
+            }
         }
     }
 
@@ -787,11 +829,19 @@ class FinancialViewModel(
             return
         }
         val ref = referenceNumber ?: "EXP-${System.currentTimeMillis().toString().takeLast(8)}"
-        viewModelScope.launch { 
-            val targetAccountId = if (accountId == 1L) {
-                repository.getAccountsByChurch(churchId).first().firstOrNull()?.id ?: 1L
-            } else accountId
-            repository.addExpense(amount, recipient, targetAccountId, churchId, category ?: "Other", "PENDING", actorUserId, description, paymentMethod, ref) 
+        viewModelScope.launch {
+            _actionState.value = ActionState.Loading
+            try {
+                val targetAccountId = if (accountId == 1L) {
+                    repository.getAccountsByChurch(churchId).first().firstOrNull()?.id ?: 1L
+                } else accountId
+                repository.addExpense(amount, recipient, targetAccountId, churchId, category ?: "Other", "LOCAL_DRAFT", actorUserId, description, paymentMethod, ref)
+                runCatching { repository.syncPendingQueue() }
+                _actionState.value = ActionState.Success
+            } catch (e: Exception) {
+                com.example.orthodoxapp.util.ErrorHandler.logError(actorUserId, "ADD_EXPENSE", e, "churchId=$churchId")
+                _actionState.value = ActionState.Error(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(e))
+            }
         }
     }
 
@@ -823,7 +873,7 @@ class FinancialViewModel(
                     com.example.orthodoxapp.data.network.CreateAccountRequest(
                         name = adminName?.takeIf { it.isNotBlank() } ?: "Admin of $cleanName",
                         email = actualAdminEmail,
-                        roleId = com.example.orthodoxapp.utils.Constants.ROLE_DIOCESE_ADMIN,
+                        roleId = com.example.orthodoxapp.utils.Constants.ROLE_ADMIN,
                         dioceseId = serverDiocese.id
                     )
                 )
@@ -858,7 +908,7 @@ class FinancialViewModel(
                     com.example.orthodoxapp.data.network.CreateAccountRequest(
                         name = adminName?.takeIf { it.isNotBlank() } ?: "Admin of $cleanName",
                         email = actualAdminEmail,
-                        roleId = com.example.orthodoxapp.utils.Constants.ROLE_CHURCH_ADMIN,
+                        roleId = com.example.orthodoxapp.utils.Constants.ROLE_ADMIN,
                         dioceseId = dioceseId,
                         churchId = serverChurch.id
                     )
@@ -874,14 +924,14 @@ class FinancialViewModel(
         }
     }
 
-    fun addIntermediateUnit(name: String, dioceseId: Long, adminName: String? = null, description: String? = null) {
+    fun addWoreda(name: String, dioceseId: Long, adminName: String? = null, location: String? = null) {
         viewModelScope.launch {
             _actionState.value = ActionState.Loading
-            val res = repository.createIntermediateUnitOnServer(name, dioceseId, adminName, description)
+            val res = repository.createWoredaOnServer(name, dioceseId, adminName, location)
             if (res.isSuccess) {
                 _actionState.value = ActionState.Success
             } else {
-                _actionState.value = ActionState.Error(res.exceptionOrNull()?.message ?: "Failed to create intermediate unit")
+                _actionState.value = ActionState.Error(res.exceptionOrNull()?.message ?: "Failed to create woreda")
             }
         }
     }
@@ -918,7 +968,7 @@ class FinancialViewModel(
                 val cleanLocation = location?.trim()?.takeIf { it.isNotEmpty() } ?: existing.location
 
                 val existingBishopEmail = repository.allUsers.first()
-                    .find { it.dioceseId == dioceseId && it.roleId == com.example.orthodoxapp.utils.Constants.ROLE_DIOCESE_ADMIN }
+                    .find { it.dioceseId == dioceseId && it.churchId == null && it.roleId == com.example.orthodoxapp.utils.Constants.ROLE_ADMIN }
                     ?.email
                     ?.trim()
                     ?.lowercase()
@@ -929,7 +979,7 @@ class FinancialViewModel(
                         com.example.orthodoxapp.data.network.CreateAccountRequest(
                             name = cleanBishop ?: "Bishop of $cleanName",
                             email = targetEmail,
-                            roleId = com.example.orthodoxapp.utils.Constants.ROLE_DIOCESE_ADMIN,
+                            roleId = com.example.orthodoxapp.utils.Constants.ROLE_ADMIN,
                             dioceseId = dioceseId
                         )
                     )
@@ -1014,7 +1064,7 @@ class FinancialViewModel(
                     com.example.orthodoxapp.data.network.CreateAccountRequest(
                         name = adminName?.takeIf { it.isNotBlank() } ?: "Admin of $cleanDioceseName",
                         email = actualAdminEmail,
-                        roleId = com.example.orthodoxapp.utils.Constants.ROLE_CHURCH_ADMIN
+                        roleId = com.example.orthodoxapp.utils.Constants.ROLE_ADMIN
                     )
                 )
                 if (created.isSuccess) {
@@ -1061,6 +1111,27 @@ class FinancialViewModel(
             currentUser.value?.churchId?.let { churchId ->
                 repository.pushNotificationToChurch(churchId, title, message, "ALERT")
             }
+        }
+    }
+
+    fun submitSupportInquiry(churchId: Long, subject: String, message: String) {
+        val actor = currentUser.value ?: return
+        val cleanSubject = subject.trim()
+        val cleanMessage = message.trim()
+        if (cleanSubject.isBlank() || cleanMessage.isBlank()) return
+        viewModelScope.launch {
+            repository.pushNotificationToChurch(
+                churchId = churchId,
+                title = "Member Inquiry: $cleanSubject",
+                message = "From ${actor.name} (${actor.email}): $cleanMessage",
+                type = "ALERT"
+            )
+            logAudit(
+                action = "SUPPORT_INQUIRY",
+                details = "Inquiry '$cleanSubject' submitted for church=$churchId",
+                tableName = "notifications",
+                recordId = churchId
+            )
         }
     }
 
@@ -1178,7 +1249,7 @@ class FinancialViewModel(
                     com.example.orthodoxapp.data.network.CreateAccountRequest(
                         name = actualName,
                         email = email.trim().lowercase(),
-                        roleId = com.example.orthodoxapp.utils.Constants.ROLE_CHURCH_ADMIN,
+                        roleId = com.example.orthodoxapp.utils.Constants.ROLE_ADMIN,
                         churchId = churchId
                     )
                 )
@@ -1189,6 +1260,100 @@ class FinancialViewModel(
                 }
             } catch (e: Exception) {
                 _actionState.value = ActionState.Error("Failed to assign admin: ${e.message}")
+            }
+        }
+    }
+
+    private val _publicChurches = MutableStateFlow<List<com.example.orthodoxapp.data.network.PublicChurchDto>>(emptyList())
+    val publicChurches: StateFlow<List<com.example.orthodoxapp.data.network.PublicChurchDto>> = _publicChurches
+
+    private val _pendingMembers = MutableStateFlow<List<com.example.orthodoxapp.data.network.UserDto>>(emptyList())
+    val pendingMembers: StateFlow<List<com.example.orthodoxapp.data.network.UserDto>> = _pendingMembers
+
+    private val _memberContributions = MutableStateFlow<List<com.example.orthodoxapp.data.network.MemberContributionDto>>(emptyList())
+    val memberContributions: StateFlow<List<com.example.orthodoxapp.data.network.MemberContributionDto>> = _memberContributions
+
+    private val _memberRegistrationStep = MutableStateFlow<com.example.orthodoxapp.data.network.MemberRegisterResponseDto?>(null)
+    val memberRegistrationStep: StateFlow<com.example.orthodoxapp.data.network.MemberRegisterResponseDto?> = _memberRegistrationStep
+
+    fun loadPublicChurches() {
+        viewModelScope.launch {
+            repository.getPublicChurches().onSuccess { _publicChurches.value = it }
+        }
+    }
+
+    fun registerMember(
+        fullName: String,
+        phone: String,
+        email: String?,
+        address: String,
+        churchId: Long,
+        memberCode: String?,
+        password: String,
+        confirmPassword: String
+    ) {
+        viewModelScope.launch {
+            _actionState.value = ActionState.Loading
+            val res = repository.registerMemberOnServer(
+                com.example.orthodoxapp.data.network.MemberRegisterRequestDto(
+                    fullName = fullName,
+                    phone = phone,
+                    email = email?.takeIf { it.isNotBlank() },
+                    address = address,
+                    churchId = churchId,
+                    memberCode = memberCode?.takeIf { it.isNotBlank() },
+                    password = password,
+                    confirmPassword = confirmPassword
+                )
+            )
+            if (res.isSuccess) {
+                _memberRegistrationStep.value = res.getOrThrow()
+                _actionState.value = ActionState.Success
+            } else {
+                _actionState.value = ActionState.Error(res.exceptionOrNull()?.message ?: "Member registration failed.")
+            }
+        }
+    }
+
+    fun resetMemberRegistrationFlow() {
+        _memberRegistrationStep.value = null
+    }
+
+    fun loadPendingMembers() {
+        viewModelScope.launch {
+            repository.getPendingMembersFromServer().onSuccess { _pendingMembers.value = it }
+        }
+    }
+
+    fun loadMyContributions() {
+        if (currentRole.value != UserRole.MEMBER) return
+        viewModelScope.launch {
+            repository.getMyContributionsFromServer().onSuccess { _memberContributions.value = it }
+        }
+    }
+
+    fun approvePendingMember(userId: Long) {
+        viewModelScope.launch {
+            _actionState.value = ActionState.Loading
+            val res = repository.approveMemberOnServer(userId)
+            if (res.isSuccess) {
+                loadPendingMembers()
+                _actionState.value = ActionState.Success
+            } else {
+                _actionState.value = ActionState.Error(res.exceptionOrNull()?.message ?: "Failed to approve member.")
+            }
+        }
+    }
+
+    fun rejectPendingMember(userId: Long, reason: String) {
+        viewModelScope.launch {
+            _actionState.value = ActionState.Loading
+            val res = repository.rejectMemberOnServer(userId, reason)
+            if (res.isSuccess) {
+                loadPendingMembers()
+                _actionState.value = ActionState.Success
+            } else {
+                _actionState.value = ActionState.Error(res.exceptionOrNull()?.message ?: "Failed to reject member.")
             }
         }
     }

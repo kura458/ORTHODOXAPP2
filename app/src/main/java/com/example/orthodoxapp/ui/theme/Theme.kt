@@ -18,8 +18,15 @@ private val DarkColorScheme = darkColorScheme(
     tertiary = OrthodoxGold,
     background = Color(0xFF000F26),
     surface = Color(0xFF001A45),
+    surfaceVariant = Color(0xFF0F2954),
     onPrimary = Color.White,
     onSecondary = Color.Black,
+    onBackground = PureLinen,
+    onSurface = PureLinen,
+    onSurfaceVariant = Color(0xFFCBD5E1),
+    error = Color(0xFFF87171),
+    onError = Color(0xFF450A0A),
+    outline = Color(0xFF334155)
 )
 
 private val LightColorScheme = lightColorScheme(
@@ -28,10 +35,17 @@ private val LightColorScheme = lightColorScheme(
     tertiary = OrthodoxGold,
     background = BackgroundLight,
     surface = SurfaceWhite,
+    surfaceVariant = SurfaceVariantLight,
     onPrimary = SurfaceWhite,
     onSecondary = Color.Black,
     onBackground = TextPrimary,
     onSurface = TextPrimary,
+    onSurfaceVariant = TextSecondary,
+    error = ErrorRed,
+    onError = Color.White,
+    errorContainer = ErrorContainerLight,
+    onErrorContainer = Color(0xFF7F1D1D),
+    outline = OutlineLight
 )
 
 @Composable

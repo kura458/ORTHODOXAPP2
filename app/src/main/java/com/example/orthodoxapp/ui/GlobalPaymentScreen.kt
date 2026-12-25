@@ -1,4 +1,4 @@
-﻿package com.example.orthodoxapp.ui
+package com.example.orthodoxapp.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -50,21 +50,12 @@ fun GlobalPaymentScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
     val donationTypes = listOf("Tithe", "Building Fund", "Monthly Offering", "Vow", "Donation", "Charity", "Other")
     var selectedDonationType by remember { mutableStateOf(donationTypes.first()) }
     
-    val currencies = remember {
-        listOf(
-            com.example.orthodoxapp.data.model.Currency("ETB", "ðŸ‡ªðŸ‡¹", 1.0)
-        )
-    }
-    var selectedCurrency by remember(currencies) { mutableStateOf<com.example.orthodoxapp.data.model.Currency>(currencies.first()) }
+    val currencyCode = "ETB"
     var amountInput by remember { mutableStateOf("") }
-    var userRefInput by remember { mutableStateOf("") }
-    var cardNumber by remember { mutableStateOf("") }
-    var cardExpiry by remember { mutableStateOf("") }
-    var cardCvv by remember { mutableStateOf("") }
     
     val localMethods = listOf(
-        PaymentMethod("Telebirr", "Mobile Money (Local Simulation)", Icons.Default.AccountBalance, Color(0xFF0066FF)),
-        PaymentMethod("Bank Transfer", "Ethiopian Banks (Local Simulation)", Icons.Default.AccountBalance, Color(0xFFB45309))
+        PaymentMethod("Telebirr", "Mobile Money", Icons.Default.AccountBalance, Color(0xFF0066FF)),
+        PaymentMethod("Bank Transfer", "Ethiopian Banks", Icons.Default.AccountBalance, Color(0xFFB45309))
     )
 
     val currentMethods = localMethods
@@ -99,14 +90,38 @@ fun GlobalPaymentScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
     var showBankSelector by remember { mutableStateOf(false) }
     var generatedRef by remember { mutableStateOf("") }
     
-    LaunchedEffect(Unit) {
-        generatedRef = "REF-${System.currentTimeMillis().toString().takeLast(8)}"
+    LaunchedEffect(selectedMethod.name) {
+        val prefix = if (selectedMethod.name == "Bank Transfer") "BNK" else "TLB"
+        generatedRef = com.example.orthodoxapp.util.MoneyUtils.generateRealisticReference(prefix)
     }
 
     val churches by viewModel.churches.collectAsState(initial = emptyList())
+    val publicChurches by viewModel.publicChurches.collectAsState()
+    val currentUser by viewModel.currentUser.collectAsState()
+    val currentRole by viewModel.currentRole.collectAsState()
+
+    LaunchedEffect(Unit) {
+        viewModel.loadPublicChurches()
+    }
+
+    val availableChurches = remember(publicChurches, churches) {
+        if (publicChurches.isNotEmpty()) {
+            publicChurches.map { pc -> Church(id = pc.id, name = pc.name, location = pc.location) }
+        } else {
+            churches
+        }
+    }
+    var selectedChurchId by remember(currentUser?.churchId, availableChurches) {
+        mutableStateOf(
+            currentUser?.churchId?.takeIf { id -> availableChurches.any { it.id == id } }
+                ?: availableChurches.firstOrNull()?.id
+        )
+    }
+    var showChurchSelector by remember { mutableStateOf(false) }
     val gatewayState by viewModel.gatewayPaymentState.collectAsState()
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+    val strings = com.example.orthodoxapp.util.LocalAppStrings.current
 
     DisposableEffect(Unit) {
         onDispose { viewModel.resetGatewayPaymentState() }
@@ -123,7 +138,7 @@ fun GlobalPaymentScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
-                title = { Text("Sacred Giving / Donation", color = PureLinen, fontWeight = FontWeight.Bold) },
+                title = { Text(strings.sacredGiving, color = PureLinen, fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = PureLinen)
@@ -146,9 +161,9 @@ fun GlobalPaymentScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                         
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Column {
-                                Text("Total Amount", fontSize = 12.sp, color = TextSecondary)
+                                Text(strings.amount, fontSize = 12.sp, color = TextSecondary)
                                 Text(
-                                    com.example.orthodoxapp.util.MoneyUtils.formatBigDecimal(displayAmount, selectedCurrency.code),
+                                    com.example.orthodoxapp.util.MoneyUtils.formatBigDecimal(displayAmount, currencyCode),
                                     fontSize = 20.sp,
                                     fontWeight = FontWeight.Black,
                                     color = OrthodoxBlue
@@ -157,24 +172,32 @@ fun GlobalPaymentScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                             
                             Button(
                                 onClick = {
-                                    val targetChurchId = viewModel.currentUser.value?.churchId ?: churches.firstOrNull()?.id
+                                    val targetChurchId = if (currentRole == UserRole.MEMBER) {
+                                        selectedChurchId ?: viewModel.currentUser.value?.churchId ?: availableChurches.firstOrNull()?.id
+                                    } else {
+                                        viewModel.currentUser.value?.churchId ?: availableChurches.firstOrNull()?.id
+                                    }
+                                    val validRef = com.example.orthodoxapp.util.MoneyUtils.normalizeTransactionReferenceOrNull(generatedRef)
                                     if (parsedAmount == null || parsedAmount <= java.math.BigDecimal.ZERO) {
                                         scope.launch {
                                             snackbarHostState.showSnackbar("Please enter a valid positive amount (up to 2 decimal places).")
+                                        }
+                                    } else if (validRef == null) {
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar("Unable to generate a valid transaction reference. Please try again.")
                                         }
                                     } else if (targetChurchId == null) {
                                         scope.launch {
                                             snackbarHostState.showSnackbar("No parish found. Please add or select a parish first.")
                                         }
                                     } else {
-                                        val finalRef = if (userRefInput.isNotBlank()) userRefInput.trim() else generatedRef
                                         val methodDetail = if (selectedMethod.name == "Bank Transfer") "Bank Transfer - $selectedBank" else "Telebirr"
                                         viewModel.simulateLocalPayment(
                                             paymentType = if (selectedDonationType.contains("Tithe")) "Tithe" else "Offering",
                                             amount = parsedAmount,
                                             churchId = targetChurchId,
                                             paymentMethod = methodDetail,
-                                            referenceNumber = finalRef
+                                            referenceNumber = validRef
                                         )
                                     }
                                 },
@@ -182,7 +205,7 @@ fun GlobalPaymentScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                                 colors = ButtonDefaults.buttonColors(containerColor = OrthodoxBlue),
                                 enabled = parsedAmount != null && parsedAmount > java.math.BigDecimal.ZERO
                             ) {
-                                Text("Simulate Payment", fontWeight = FontWeight.Bold)
+                                Text(strings.submitPayment, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -206,9 +229,9 @@ fun GlobalPaymentScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                 ) {
                     CircularProgressIndicator(color = OrthodoxBlue, modifier = Modifier.size(48.dp), strokeWidth = 4.dp)
                     Spacer(Modifier.height(24.dp))
-                    Text("Creating Secure Payment Request...", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+                    Text(strings.submittingPayment, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
                     Spacer(Modifier.height(8.dp))
-                    Text("Registering pending transaction with backend.", fontSize = 13.sp, color = TextSecondary, textAlign = TextAlign.Center)
+                    Text(strings.pleaseWaitContribution, fontSize = 13.sp, color = TextSecondary, textAlign = TextAlign.Center)
                 }
             }
             is FinancialViewModel.GatewayPaymentState.PendingConfirmation -> {
@@ -223,12 +246,12 @@ fun GlobalPaymentScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                 ) {
                     Icon(Icons.Default.Security, contentDescription = null, tint = OrthodoxGold, modifier = Modifier.size(56.dp))
                     Spacer(Modifier.height(20.dp))
-                    Text("Awaiting Gateway Confirmation", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+                    Text("Awaiting Payment Confirmation", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
                     Spacer(Modifier.height(8.dp))
                     Text("Receipt: ${state.receiptNumber}", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = OrthodoxBlue)
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        "Complete your payment with ${state.provider}. Your contribution will only enter the church ledger after the backend verifies the provider confirmation.",
+                        "Complete your payment with ${state.provider}. Your contribution will be recorded once confirmed.",
                         fontSize = 13.sp,
                         color = TextSecondary,
                         textAlign = TextAlign.Center
@@ -257,28 +280,81 @@ fun GlobalPaymentScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                     .padding(24.dp),
                 verticalArrangement = Arrangement.spacedBy(24.dp)
             ) {
-                val enteredAmount = amountInput.toDoubleOrNull() ?: 0.0
+                val parsedDisplayAmount = com.example.orthodoxapp.util.MoneyUtils.parseExactOrNull(amountInput)
+                    ?.takeIf { it > java.math.BigDecimal.ZERO } ?: java.math.BigDecimal.ZERO
 
-                // Security Banner
+                // Contribution Notice Banner
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
-                    color = SuccessGreen.copy(alpha = 0.1f)
+                    color = OrthodoxBlue.copy(alpha = 0.08f)
                 ) {
                     Row(
                         modifier = Modifier.padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center
                     ) {
-                        Icon(Icons.Default.Security, contentDescription = null, tint = SuccessGreen, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.Payments, contentDescription = null, tint = OrthodoxBlue, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Secure SSL-Encrypted Transaction", fontSize = 12.sp, color = SuccessGreen, fontWeight = FontWeight.Bold)
+                        Text(strings.donationApprovalNotice, fontSize = 12.sp, color = OrthodoxBlue, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+
+                // 0. Select Church / Parish (Members can give to any active church)
+                if (currentRole == UserRole.MEMBER && availableChurches.isNotEmpty()) {
+                    val chosenChurch = availableChurches.find { it.id == selectedChurchId } ?: availableChurches.first()
+                    Column {
+                        Text(strings.churches, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = TextPrimary)
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = { showChurchSelector = true },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, OrthodoxBlue.copy(alpha = 0.5f))
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(chosenChurch.name, color = TextPrimary, modifier = Modifier.weight(1f))
+                                Icon(Icons.Default.AccountBalance, contentDescription = null, tint = OrthodoxBlue)
+                            }
+                        }
+                        if (showChurchSelector) {
+                            AlertDialog(
+                                onDismissRequest = { showChurchSelector = false },
+                                title = { Text(strings.churches) },
+                                text = {
+                                    Column(modifier = Modifier.verticalScroll(rememberScrollState()).heightIn(max = 360.dp)) {
+                                        availableChurches.forEach { ch ->
+                                            Text(
+                                                text = ch.name,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clickable {
+                                                        selectedChurchId = ch.id
+                                                        showChurchSelector = false
+                                                    }
+                                                    .padding(16.dp),
+                                                color = if (selectedChurchId == ch.id) OrthodoxBlue else TextPrimary,
+                                                fontWeight = if (selectedChurchId == ch.id) FontWeight.Bold else FontWeight.Normal
+                                            )
+                                            HorizontalDivider(color = Color.LightGray.copy(alpha = 0.3f))
+                                        }
+                                    }
+                                },
+                                confirmButton = {
+                                    TextButton(onClick = { showChurchSelector = false }) { Text(strings.close) }
+                                }
+                            )
+                        }
                     }
                 }
 
                 // 1. Donation Purpose
                 Column {
-                    Text("Donation Purpose", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = TextPrimary)
+                    Text(strings.donationPurpose, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = TextPrimary)
                     Spacer(Modifier.height(12.dp))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(donationTypes) { type: String ->
@@ -296,32 +372,25 @@ fun GlobalPaymentScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                     }
                 }
 
-                // 2. Select Currency & Enter Amount
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(0.4f)) {
-                        Text("Currency", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                // 2. Currency (ETB / Birr only) & Enter Amount
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Top) {
+                    Column(modifier = Modifier.weight(0.35f)) {
+                        Text(strings.currency, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                         Spacer(Modifier.height(8.dp))
-                        Box {
-                            var expanded by remember { mutableStateOf(false) }
-                            OutlinedButton(
-                                onClick = { expanded = true },
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Text("${selectedCurrency.flag} ${selectedCurrency.code}")
-                            }
-                            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                                currencies.forEach { c ->
-                                    DropdownMenuItem(
-                                        text = { Text("${c.flag} ${c.code}") },
-                                        onClick = { selectedCurrency = c; expanded = false }
-                                    )
-                                }
-                            }
-                        }
+                        OutlinedTextField(
+                            value = "Birr (ETB)",
+                            onValueChange = { _ -> },
+                            readOnly = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                unfocusedBorderColor = TextSecondary.copy(alpha = 0.4f),
+                                focusedBorderColor = OrthodoxBlue
+                            )
+                        )
                     }
-                    Column(modifier = Modifier.weight(0.6f)) {
-                        Text("Enter Amount", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Column(modifier = Modifier.weight(0.65f)) {
+                        Text(strings.amount, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                         Spacer(Modifier.height(8.dp))
                         OutlinedTextField(
                             value = amountInput,
@@ -329,27 +398,16 @@ fun GlobalPaymentScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp),
                             placeholder = { Text("0.00") },
-                            suffix = { Text(selectedCurrency.code) },
+                            suffix = { Text(currencyCode) },
                             colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = OrthodoxBlue),
-                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal)
                         )
-                        
-                        if (selectedCurrency.code != "ETB" && enteredAmount > 0) {
-                            val convertedAmount = enteredAmount * selectedCurrency.rateToEtb
-                            Text(
-                                text = "Ã¢â€°Ë† ETB ${String.format("%,.2f", convertedAmount)}",
-                                fontSize = 12.sp,
-                                color = SuccessGreen,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(top = 4.dp, start = 4.dp)
-                            )
-                        }
                     }
                 }
 
                 // 3. Payment Method
                 Column {
-                    Text("Select Payment Method", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = TextPrimary)
+                    Text(strings.paymentMethod, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = TextPrimary)
                     Spacer(Modifier.height(12.dp))
                     
                     currentMethods.forEach { method ->
@@ -430,18 +488,22 @@ fun GlobalPaymentScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                     }
                 }
 
-                // 4. Reference Number (MANDATORY for all)
+                // 4. System-Generated Transaction Reference (Read-only)
                 Column {
-                    Text("Transaction Reference", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = TextPrimary)
-                    Text("Enter the unique ID / Reference from your payment provider", fontSize = 12.sp, color = TextSecondary)
+                    Text(strings.transactionReference, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = TextPrimary)
+                    Text(strings.autoRefDesc, fontSize = 12.sp, color = TextSecondary)
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
-                        value = userRefInput,
-                        onValueChange = { input: String -> userRefInput = input },
+                        value = generatedRef,
+                        onValueChange = { _ -> },
+                        readOnly = true,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
-                        placeholder = { Text("Reference Number") },
-                        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = OrthodoxBlue)
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            unfocusedBorderColor = OrthodoxBlue.copy(alpha = 0.5f),
+                            focusedBorderColor = OrthodoxBlue
+                        )
                     )
                 }
 
@@ -453,14 +515,19 @@ fun GlobalPaymentScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                 ) {
                     Column(modifier = Modifier.fillMaxWidth().padding(20.dp)) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Amount to Pay:", fontSize = 14.sp)
-                            Text("${selectedCurrency.code} ${String.format("%,.2f", enteredAmount)}", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = OrthodoxBlue)
+                            Text("Amount:", fontSize = 14.sp)
+                            Text(
+                                com.example.orthodoxapp.util.MoneyUtils.formatBigDecimal(parsedDisplayAmount, currencyCode),
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = OrthodoxBlue
+                            )
                         }
                         Spacer(Modifier.height(12.dp))
                         HorizontalDivider(color = OrthodoxGold.copy(alpha = 0.1f))
                         Spacer(Modifier.height(12.dp))
-                        Text("Payment Instruction:", fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                        Text("Please use the code below as the 'Reason' or 'Remark' in your transfer for verification.", fontSize = 12.sp, color = TextSecondary)
+                        Text(strings.transferRemarkCode, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        Text(strings.transferRemarkDesc, fontSize = 12.sp, color = TextSecondary)
                         Spacer(Modifier.height(8.dp))
                         Surface(
                             color = OrthodoxBlue.copy(alpha = 0.05f),
@@ -476,12 +543,6 @@ fun GlobalPaymentScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                                 textAlign = TextAlign.Center,
                                 letterSpacing = 2.sp
                             )
-                        }
-                        Spacer(Modifier.height(16.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.AutoMirrored.Filled.Help, contentDescription = null, tint = OrthodoxBlue, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Need help? Contact Parish Treasury: +251 911...", fontSize = 11.sp, color = OrthodoxBlue)
                         }
                     }
                 }
@@ -506,16 +567,17 @@ fun PaymentSuccessScreen(reference: String, onBack: () -> Unit) {
             Icon(Icons.Default.CheckCircle, contentDescription = null, tint = SuccessGreen, modifier = Modifier.padding(24.dp))
         }
         Spacer(Modifier.height(24.dp))
-        Text("Payment Verified!", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+        val strings = com.example.orthodoxapp.util.LocalAppStrings.current
+        Text(strings.contributionRecorded, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
         Spacer(Modifier.height(8.dp))
-        Text("Receipt: $reference", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = OrthodoxBlue)
+        Text("${strings.transactionReference}: $reference", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = OrthodoxBlue)
         Spacer(Modifier.height(24.dp))
-        Text("The backend has verified your payment with the gateway and recorded your contribution in the church ledger.", textAlign = TextAlign.Center, color = TextSecondary, lineHeight = 20.sp)
+        Text(strings.contributionSavedDesc, textAlign = TextAlign.Center, color = TextSecondary, lineHeight = 20.sp)
         
         Spacer(Modifier.height(48.dp))
         
         Button(onClick = onBack, modifier = Modifier.fillMaxWidth().height(56.dp), colors = ButtonDefaults.buttonColors(containerColor = OrthodoxBlue)) {
-            Text("Back to Dashboard", fontWeight = FontWeight.Bold, color = PureLinen)
+            Text(strings.dashboard, fontWeight = FontWeight.Bold, color = PureLinen)
         }
     }
 }

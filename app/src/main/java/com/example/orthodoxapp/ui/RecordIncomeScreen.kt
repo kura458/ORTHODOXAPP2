@@ -38,23 +38,19 @@ fun RecordIncomeScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
     val isMember = currentRole == UserRole.MEMBER
 
     var amount by remember { mutableStateOf("") }
-    val currencies = remember {
-        listOf(
-            com.example.orthodoxapp.data.model.Currency("ETB", "🇪🇹", 1.0)
-        )
-    }
-    var selectedCurrency by remember(currencies) { mutableStateOf<com.example.orthodoxapp.data.model.Currency>(currencies.first()) }
+    val currencyCode = "ETB"
     
     var source by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("Tithe") }
     var paymentMethod by remember { mutableStateOf("Cash") }
-    var referenceNumber by remember { mutableStateOf("REC-${System.currentTimeMillis().toString().takeLast(6)}") }
+    val referenceNumber = remember { com.example.orthodoxapp.util.MoneyUtils.generateRealisticReference("REC") }
     var description by remember { mutableStateOf("") }
     var expanded by remember { mutableStateOf(false) }
     var methodExpanded by remember { mutableStateOf(false) }
     var selectedImageUri by remember { mutableStateOf<Uri?>(null) }
     
     val context = LocalContext.current
+    val strings = com.example.orthodoxapp.util.LocalAppStrings.current
     val imagePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
@@ -76,11 +72,31 @@ fun RecordIncomeScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
     var selectedMobilePlatform by remember { mutableStateOf("") }
     var bankExpanded by remember { mutableStateOf(false) }
     var mobileExpanded by remember { mutableStateOf(false) }
+    var isSubmitting by remember { mutableStateOf(false) }
+    val actionState by viewModel.actionState.collectAsState()
+
+    LaunchedEffect(actionState) {
+        if (!isSubmitting) return@LaunchedEffect
+        when (actionState) {
+            is ActionState.Success -> {
+                isSubmitting = false
+                viewModel.resetActionState()
+                Toast.makeText(context, "Income recorded! Ref: $referenceNumber", Toast.LENGTH_LONG).show()
+                onBack()
+            }
+            is ActionState.Error -> {
+                isSubmitting = false
+                Toast.makeText(context, (actionState as ActionState.Error).message, Toast.LENGTH_LONG).show()
+                viewModel.resetActionState()
+            }
+            else -> {}
+        }
+    }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (isMember) "Contribute" else "Record Parish Income", fontWeight = FontWeight.Bold, color = PureLinen) },
+                title = { Text(if (isMember) strings.give else strings.recordParishIncome, fontWeight = FontWeight.Bold, color = PureLinen) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = PureLinen)
@@ -109,42 +125,28 @@ fun RecordIncomeScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                     Icon(Icons.Default.Info, contentDescription = null, tint = OrthodoxGold)
                     Spacer(Modifier.width(16.dp))
                     Text(
-                        if (isMember) "Your contribution helps our parish grow and serve the community." 
-                        else "Ensure all tithes are recorded accurately for church accountability.",
+                        if (isMember) strings.memberContributeNote else strings.incomeAccountabilityNote,
                         fontSize = 13.sp, color = TextPrimary, fontWeight = FontWeight.Medium
                     )
                 }
             }
 
-            // Amount Input
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(0.4f)) {
-                    Text("Currency", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = TextSecondary)
+            // Amount Input (ETB / Birr only)
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Top) {
+                Column(modifier = Modifier.weight(0.35f)) {
+                    Text(strings.currency, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = TextSecondary)
                     Spacer(Modifier.height(8.dp))
-                    var currencyExpanded by remember { mutableStateOf(false) }
-                    ExposedDropdownMenuBox(
-                        expanded = currencyExpanded,
-                        onExpandedChange = { currencyExpanded = !currencyExpanded }
-                    ) {
-                        OutlinedTextField(
-                            value = "${selectedCurrency.flag} ${selectedCurrency.code}",
-                            onValueChange = { _ -> },
-                            readOnly = true,
-                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = currencyExpanded) },
-                            modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable),
-                            shape = RoundedCornerShape(16.dp),
-                            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = OrthodoxBlue)
-                        )
-                        ExposedDropdownMenu(expanded = currencyExpanded, onDismissRequest = { currencyExpanded = false }) {
-                            currencies.forEach { c ->
-                                DropdownMenuItem(text = { Text("${c.flag} ${c.code}") }, onClick = { selectedCurrency = c; currencyExpanded = false })
-                            }
-                        }
-                    }
+                    OutlinedTextField(
+                        value = "Birr (ETB)",
+                        onValueChange = { _ -> },
+                        readOnly = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = OrthodoxBlue)
+                    )
                 }
-                Column(modifier = Modifier.weight(0.6f)) {
-                    val enteredAmt = amount.toDoubleOrNull() ?: 0.0
-                    Text("Amount (${selectedCurrency.code})", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = TextSecondary)
+                Column(modifier = Modifier.weight(0.65f)) {
+                    Text("${strings.amount} ($currencyCode)", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = TextSecondary)
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
                         value = amount,
@@ -154,22 +156,15 @@ fun RecordIncomeScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                         placeholder = { Text("0.00") },
                         leadingIcon = { Icon(Icons.Default.Payments, contentDescription = null, tint = OrthodoxBlue) },
                         colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = OrthodoxBlue),
-                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal)
                     )
-                    if (selectedCurrency.code != "ETB" && enteredAmt > 0) {
-                        Text(
-                            "≈ ETB ${String.format("%,.2f", enteredAmt * selectedCurrency.rateToEtb)}",
-                            fontSize = 11.sp, color = SuccessGreen, fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(top = 4.dp, start = 4.dp)
-                        )
-                    }
                 }
             }
 
             // Source Input
             if (!isMember) {
                 Column {
-                    Text("Member Name / Source", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = TextSecondary)
+                    Text(strings.sourceLabel, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = TextSecondary)
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
                         value = source,
@@ -187,7 +182,7 @@ fun RecordIncomeScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
 
             // Category Selection
             Column {
-                Text("Income Category", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = TextSecondary)
+                Text(strings.categoryLabel, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = TextSecondary)
                 Spacer(Modifier.height(8.dp))
                 ExposedDropdownMenuBox(
                     expanded = expanded,
@@ -223,7 +218,7 @@ fun RecordIncomeScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
 
             // Payment Method Selection
             Column {
-                Text("Payment Method", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = TextSecondary)
+                Text(strings.paymentMethod, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = TextSecondary)
                 Spacer(Modifier.height(8.dp))
                 ExposedDropdownMenuBox(
                     expanded = methodExpanded,
@@ -356,7 +351,7 @@ fun RecordIncomeScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
             }
 
             Column {
-                Text("Date", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = TextSecondary)
+                Text(strings.dateLabel, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = TextSecondary)
                 Spacer(Modifier.height(8.dp))
                 Box(modifier = Modifier.fillMaxWidth().clickable { showDatePicker = true }) {
                     OutlinedTextField(
@@ -379,41 +374,49 @@ fun RecordIncomeScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
 
             // Description
             Column {
-                Text("Description", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = TextSecondary)
+                Text(strings.descriptionLabel, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = TextSecondary)
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = description,
                     onValueChange = { description = it },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
-                    placeholder = { Text("Note about this income...") },
+                    placeholder = { Text(strings.noteAboutIncomeHint) },
                     leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null, tint = OrthodoxBlue) },
                     colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = OrthodoxBlue)
                 )
             }
 
-            // Reference Number
+            // System-Generated Reference Number (Read-only)
             Column {
-                Text("Reference / Receipt Number", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = TextSecondary)
+                Text(strings.transactionReference, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = TextSecondary)
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = referenceNumber,
-                    onValueChange = { referenceNumber = it },
+                    onValueChange = { _ -> },
+                    readOnly = true,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
-                    placeholder = { Text("Enter Reference (Mandatory)") },
+                    singleLine = true,
                     leadingIcon = { Icon(Icons.Default.Numbers, contentDescription = null, tint = OrthodoxGold) },
-                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = OrthodoxBlue)
+                    colors = OutlinedTextFieldDefaults.colors(
+                        unfocusedBorderColor = OrthodoxBlue.copy(alpha = 0.5f),
+                        focusedBorderColor = OrthodoxBlue
+                    )
                 )
-                Text("All entries must include a verifiable reference ID.", fontSize = 11.sp, color = TextSecondary, modifier = Modifier.padding(top = 4.dp))
+                Text(strings.autoVerifiableRefDesc, fontSize = 11.sp, color = TextSecondary, modifier = Modifier.padding(top = 4.dp))
             }
 
             Spacer(Modifier.height(12.dp))
 
             Button(
                 onClick = {
-                    if (amount.isEmpty() || source.isEmpty() || referenceNumber.isEmpty()) {
-                        Toast.makeText(context, "Please fill all fields including Reference", Toast.LENGTH_SHORT).show()
+                    if (isSubmitting) return@Button
+                    val validRef = com.example.orthodoxapp.util.MoneyUtils.normalizeTransactionReferenceOrNull(referenceNumber)
+                    if (amount.isBlank() || source.isBlank()) {
+                        Toast.makeText(context, "Please enter amount and source", Toast.LENGTH_SHORT).show()
+                    } else if (validRef == null) {
+                        Toast.makeText(context, "Reference must be 6–40 characters (letters, numbers, '-' or '_')", Toast.LENGTH_SHORT).show()
                     } else {
                         val exactAmount = com.example.orthodoxapp.util.MoneyUtils.parseExactOrNull(amount)
                         val currentUser = viewModel.currentUser.value
@@ -423,40 +426,38 @@ fun RecordIncomeScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                         } else if (assignedChurchId == null) {
                             Toast.makeText(context, "No assigned church found for your account", Toast.LENGTH_SHORT).show()
                         } else {
-                            val rate = java.math.BigDecimal.valueOf(selectedCurrency.rateToEtb)
-                            val finalAmount = if (selectedCurrency.code == "ETB") exactAmount else com.example.orthodoxapp.util.MoneyUtils.convertExact(exactAmount, rate)
+                            isSubmitting = true
                             val finalMethod = when (paymentMethod) {
                                 "Bank Transfer" -> if (selectedBank.isNotEmpty()) "Bank ($selectedBank)" else "Bank Transfer"
                                 "Mobile Banking" -> if (selectedMobilePlatform.isNotEmpty()) "Mobile ($selectedMobilePlatform)" else "Mobile Banking"
                                 else -> paymentMethod
                             }
-                            
-                            val finalDescription = if (selectedCurrency.code != "ETB") {
-                                "$description (Original: ${exactAmount.toPlainString()} ${selectedCurrency.code})"
-                            } else description
 
                             viewModel.addIncome(
-                                amount = finalAmount,
-                                source = source,
+                                amount = exactAmount,
+                                source = source.trim(),
                                 accountId = 1L,
                                 churchId = assignedChurchId,
                                 category = selectedCategory,
-                                description = finalDescription,
+                                description = description.trim().takeIf { it.isNotEmpty() },
                                 paymentMethod = finalMethod,
-                                referenceNumber = referenceNumber,
+                                referenceNumber = validRef,
                                 originalAmount = exactAmount,
-                                originalCurrency = selectedCurrency.code
+                                originalCurrency = currencyCode
                             )
-                            Toast.makeText(context, "Successfully Recorded! Ref: $referenceNumber", Toast.LENGTH_LONG).show()
-                            onBack()
                         }
                     }
                 },
+                enabled = !isSubmitting,
                 modifier = Modifier.fillMaxWidth().height(60.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = OrthodoxBlue),
                 shape = RoundedCornerShape(16.dp)
             ) {
-                Text("✔ Save Income", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = PureLinen)
+                if (isSubmitting) {
+                    CircularProgressIndicator(modifier = Modifier.size(22.dp), color = PureLinen, strokeWidth = 2.dp)
+                } else {
+                    Text("✔ ${strings.saveIncome}", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = PureLinen)
+                }
             }
         }
     }

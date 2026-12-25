@@ -18,6 +18,7 @@ import com.example.orthodoxapp.data.model.Certificate
         Certificate::class,
         User::class,
         Role::class,
+        OrganizationEntity::class,
         Diocese::class,
         IntermediateUnit::class,
         Church::class,
@@ -52,7 +53,7 @@ import com.example.orthodoxapp.data.model.Certificate
         ChurchAsset::class,
         FinancialApproval::class
     ],
-    version = 29,
+    version = 31,
     exportSchema = true
 )
 @TypeConverters(MoneyTypeConverters::class)
@@ -227,6 +228,120 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_29_30 = object : Migration(29, 30) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS organizations (
+                        id INTEGER PRIMARY KEY NOT NULL,
+                        name TEXT NOT NULL,
+                        organizationType TEXT NOT NULL,
+                        parentOrganizationId INTEGER,
+                        parentOrganizationName TEXT,
+                        location TEXT,
+                        contactInformation TEXT,
+                        leaderName TEXT,
+                        status TEXT NOT NULL,
+                        legacyDioceseId INTEGER,
+                        legacyIntermediateUnitId INTEGER,
+                        legacyChurchId INTEGER
+                    )
+                """.trimIndent())
+
+                val existingCols = mutableSetOf<String>()
+                db.query("PRAGMA table_info(users)").use { cursor ->
+                    val nameIdx = cursor.getColumnIndex("name")
+                    while (cursor.moveToNext()) {
+                        if (nameIdx >= 0) existingCols.add(cursor.getString(nameIdx))
+                    }
+                }
+                if (!existingCols.contains("organizationId")) {
+                    db.execSQL("ALTER TABLE users ADD COLUMN organizationId INTEGER")
+                }
+                if (!existingCols.contains("organizationName")) {
+                    db.execSQL("ALTER TABLE users ADD COLUMN organizationName TEXT")
+                }
+                if (!existingCols.contains("organizationType")) {
+                    db.execSQL("ALTER TABLE users ADD COLUMN organizationType TEXT")
+                }
+
+                db.execSQL("UPDATE users SET role = 'ADMIN' WHERE role IN ('SYNOD_ADMIN','DIOCESE_ADMIN','INTERMEDIATE_UNIT_ADMIN','CHURCH_ADMIN')")
+                db.execSQL("UPDATE users SET role = 'CASHIER' WHERE role = 'TREASURER'")
+                db.execSQL("UPDATE users SET role = 'CONTROLLER' WHERE role IN ('FINANCIAL_CONTROLLER','AUDITOR')")
+            }
+        }
+
+        val MIGRATION_30_31 = object : Migration(30, 31) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS income_new (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        churchId INTEGER NOT NULL,
+                        departmentId INTEGER,
+                        accountId INTEGER NOT NULL,
+                        amount TEXT NOT NULL,
+                        source TEXT NOT NULL,
+                        status TEXT NOT NULL,
+                        createdBy INTEGER NOT NULL,
+                        approvedBy INTEGER,
+                        category TEXT,
+                        date INTEGER NOT NULL,
+                        description TEXT,
+                        paymentMethod TEXT,
+                        referenceNumber TEXT,
+                        originalAmount TEXT,
+                        originalCurrency TEXT,
+                        clientTransactionId TEXT,
+                        FOREIGN KEY(churchId) REFERENCES churches(id) ON UPDATE NO ACTION ON DELETE CASCADE,
+                        FOREIGN KEY(createdBy) REFERENCES users(id) ON UPDATE NO ACTION ON DELETE SET NULL,
+                        FOREIGN KEY(approvedBy) REFERENCES users(id) ON UPDATE NO ACTION ON DELETE SET NULL
+                    )
+                """.trimIndent())
+                db.execSQL("""
+                    INSERT INTO income_new (id, churchId, departmentId, accountId, amount, source, status, createdBy, approvedBy, category, date, description, paymentMethod, referenceNumber, originalAmount, originalCurrency, clientTransactionId)
+                    SELECT id, churchId, departmentId, accountId, amount, source, status, createdBy, approvedBy, category, date, description, paymentMethod, referenceNumber, originalAmount, originalCurrency, clientTransactionId FROM income
+                """.trimIndent())
+                db.execSQL("DROP TABLE income")
+                db.execSQL("ALTER TABLE income_new RENAME TO income")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_income_churchId ON income(churchId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_income_accountId ON income(accountId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_income_createdBy ON income(createdBy)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_income_approvedBy ON income(approvedBy)")
+
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS expenses_new (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        churchId INTEGER NOT NULL,
+                        departmentId INTEGER,
+                        accountId INTEGER NOT NULL,
+                        amount TEXT NOT NULL,
+                        category TEXT NOT NULL,
+                        status TEXT NOT NULL,
+                        requestedBy INTEGER NOT NULL,
+                        approvedBy INTEGER,
+                        recipient TEXT,
+                        date INTEGER NOT NULL,
+                        description TEXT,
+                        paymentMethod TEXT,
+                        referenceNumber TEXT,
+                        clientTransactionId TEXT,
+                        FOREIGN KEY(churchId) REFERENCES churches(id) ON UPDATE NO ACTION ON DELETE CASCADE,
+                        FOREIGN KEY(requestedBy) REFERENCES users(id) ON UPDATE NO ACTION ON DELETE SET NULL,
+                        FOREIGN KEY(approvedBy) REFERENCES users(id) ON UPDATE NO ACTION ON DELETE SET NULL
+                    )
+                """.trimIndent())
+                db.execSQL("""
+                    INSERT INTO expenses_new (id, churchId, departmentId, accountId, amount, category, status, requestedBy, approvedBy, recipient, date, description, paymentMethod, referenceNumber, clientTransactionId)
+                    SELECT id, churchId, departmentId, accountId, amount, category, status, requestedBy, approvedBy, recipient, date, description, paymentMethod, referenceNumber, clientTransactionId FROM expenses
+                """.trimIndent())
+                db.execSQL("DROP TABLE expenses")
+                db.execSQL("ALTER TABLE expenses_new RENAME TO expenses")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_expenses_churchId ON expenses(churchId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_expenses_accountId ON expenses(accountId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_expenses_requestedBy ON expenses(requestedBy)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_expenses_approvedBy ON expenses(approvedBy)")
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val builder = Room.databaseBuilder(
@@ -234,7 +349,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "orthodox_database"
                 )
-                .addMigrations(MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29)
+                .addMigrations(MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31)
                 val instance = builder.build()
                 INSTANCE = instance
                 instance

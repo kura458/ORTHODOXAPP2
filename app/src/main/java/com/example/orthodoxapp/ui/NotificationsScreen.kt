@@ -44,14 +44,15 @@ fun NotificationsScreen(viewModel: FinancialViewModel, filter: String = "", onBa
     var selectedTab by remember { mutableIntStateOf(0) }
     var selectedNotification by remember { mutableStateOf<Notification?>(null) }
     var showAddReminderDialog by remember { mutableStateOf(false) }
+    val strings = com.example.orthodoxapp.util.LocalAppStrings.current
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = {
                     Column {
-                        Text("Updates & Schedule", style = MaterialTheme.typography.labelSmall, color = OrthodoxGold)
-                        Text("Notifications & Reminders", fontWeight = FontWeight.Bold, color = PureLinen)
+                        Text(strings.updatesAndSchedule, style = MaterialTheme.typography.labelSmall, color = OrthodoxGold)
+                        Text(strings.notificationsAndReminders, fontWeight = FontWeight.Bold, color = PureLinen)
                     }
                 },
                 navigationIcon = {
@@ -89,6 +90,7 @@ fun NotificationsScreen(viewModel: FinancialViewModel, filter: String = "", onBa
                             "PAYMENT" -> Icons.Default.Receipt
                             "DONATION" -> Icons.Default.Favorite
                             "ALERT" -> Icons.Default.Warning
+                            "SYNC_FAILURE" -> Icons.Default.SyncProblem
                             else -> Icons.Default.Notifications
                         },
                         contentDescription = null,
@@ -98,6 +100,7 @@ fun NotificationsScreen(viewModel: FinancialViewModel, filter: String = "", onBa
                             "PAYMENT" -> InfoBlue
                             "DONATION" -> OrthodoxGoldDark
                             "ALERT" -> ErrorRed
+                            "SYNC_FAILURE" -> WarningOrange
                             else -> Color.Gray
                         }
                     )
@@ -109,7 +112,13 @@ fun NotificationsScreen(viewModel: FinancialViewModel, filter: String = "", onBa
                             NotificationDetailRow("User Name", relatedUser?.name ?: "Unknown Member")
                             NotificationDetailRow("Ref Number", relatedIncome?.referenceNumber ?: "N/A")
                             NotificationDetailRow("Church", relatedChurch?.name ?: "Local Parish")
-                            NotificationDetailRow("Amount", "ETB ${String.format("%,.2f", relatedIncome?.amount ?: 0.0)}")
+                            NotificationDetailRow(
+                                "Amount",
+                                com.example.orthodoxapp.util.MoneyUtils.formatBigDecimal(
+                                    relatedIncome?.amount ?: java.math.BigDecimal.ZERO,
+                                    "ETB"
+                                )
+                            )
                             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = Color.LightGray.copy(alpha = 0.5f))
                         }
 
@@ -243,7 +252,7 @@ fun NotificationsScreen(viewModel: FinancialViewModel, filter: String = "", onBa
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     Icon(Icons.Default.NotificationsNone, contentDescription = null, modifier = Modifier.size(48.dp), tint = Color.Gray)
                                     Spacer(Modifier.height(8.dp))
-                                    Text("No new notifications.", color = TextSecondary)
+                                    Text(strings.noNotifications, color = TextSecondary)
                                 }
                             }
                         }
@@ -257,6 +266,7 @@ fun NotificationsScreen(viewModel: FinancialViewModel, filter: String = "", onBa
                                     "PAYMENT" -> Icons.Default.Receipt
                                     "DONATION" -> Icons.Default.Favorite
                                     "ALERT" -> Icons.Default.Warning
+                                    "SYNC_FAILURE" -> Icons.Default.SyncProblem
                                     else -> Icons.Default.Notifications
                                 },
                                 color = when(notification.type) {
@@ -264,6 +274,7 @@ fun NotificationsScreen(viewModel: FinancialViewModel, filter: String = "", onBa
                                     "PAYMENT" -> InfoBlue
                                     "DONATION" -> OrthodoxGoldDark
                                     "ALERT" -> ErrorRed
+                                    "SYNC_FAILURE" -> WarningOrange
                                     else -> Color.Gray
                                 },
                                 onClick = { selectedNotification = notification }
@@ -284,7 +295,7 @@ fun NotificationsScreen(viewModel: FinancialViewModel, filter: String = "", onBa
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     Icon(Icons.AutoMirrored.Filled.EventNote, contentDescription = null, modifier = Modifier.size(48.dp), tint = Color.Gray)
                                     Spacer(Modifier.height(8.dp))
-                                    Text("No personal reminders scheduled.", color = TextSecondary)
+                                    Text(strings.noReminders, color = TextSecondary)
                                     Spacer(Modifier.height(8.dp))
                                     Button(
                                         onClick = { showAddReminderDialog = true },

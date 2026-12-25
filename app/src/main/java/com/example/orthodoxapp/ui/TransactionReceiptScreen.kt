@@ -81,10 +81,22 @@ fun TransactionReceiptScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = { 
-                        Toast.makeText(context, "Official PDF receipt is being verified...", Toast.LENGTH_SHORT).show()
-                    }) {
-                        Icon(Icons.Default.Download, contentDescription = "Download PDF", tint = Color.White)
+                    if (transactionData?.status == "APPROVED") {
+                        IconButton(onClick = {
+                            com.example.orthodoxapp.util.ReportExportUtility.exportReceiptToPdf(
+                                context = context,
+                                partyLabel = if (type == "INCOME") "From" else "To",
+                                partyValue = transactionData.source,
+                                amountEtb = transactionData.amount,
+                                category = transactionData.category,
+                                paymentMethod = transactionData.paymentMethod,
+                                reference = transactionData.reference,
+                                status = transactionData.status,
+                                dateMillis = transactionData.date
+                            )
+                        }) {
+                            Icon(Icons.Default.Download, contentDescription = "Download PDF", tint = Color.White)
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = PrimaryBlue)
@@ -218,7 +230,19 @@ fun TransactionReceiptScreen(
                         
                         if (transactionData.status == "APPROVED") {
                             Button(
-                                onClick = { Toast.makeText(context, "Downloading PDF...", Toast.LENGTH_SHORT).show() },
+                                onClick = {
+                                    com.example.orthodoxapp.util.ReportExportUtility.exportReceiptToPdf(
+                                        context = context,
+                                        partyLabel = if (type == "INCOME") "From" else "To",
+                                        partyValue = transactionData.source,
+                                        amountEtb = transactionData.amount,
+                                        category = transactionData.category,
+                                        paymentMethod = transactionData.paymentMethod,
+                                        reference = transactionData.reference,
+                                        status = transactionData.status,
+                                        dateMillis = transactionData.date
+                                    )
+                                },
                                 modifier = Modifier.fillMaxWidth().height(56.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = OrthodoxBlue),
                                 shape = RoundedCornerShape(16.dp)

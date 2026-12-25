@@ -73,7 +73,7 @@ fun AddOrganizationScreen(
                         location = d.location ?: ""
                         adminName = d.bishopName ?: ""
                         val bishopUser = users.find {
-                            it.dioceseId == orgId && it.roleId == com.example.orthodoxapp.utils.Constants.ROLE_DIOCESE_ADMIN
+                            it.dioceseId == orgId && it.churchId == null && it.roleId == com.example.orthodoxapp.utils.Constants.ROLE_ADMIN
                         }
                         if (bishopUser != null) {
                             if (adminName.isBlank()) adminName = bishopUser.name
@@ -91,7 +91,7 @@ fun AddOrganizationScreen(
             }
         } else {
             // Pre-fill for Diocese Admin
-            if (currentRole == UserRole.DIOCESE_ADMIN && selectedDioceseId == null) {
+            if (currentRole == UserRole.ADMIN && currentUser?.dioceseId != null && selectedDioceseId == null) {
                 selectedDioceseId = currentUser?.dioceseId
             }
         }
@@ -152,9 +152,9 @@ fun AddOrganizationScreen(
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("Intermediate Unit (Wereda)") },
+                            text = { Text("Woreda Betekihinet") },
                             onClick = {
-                                orgType = "Intermediate Unit"
+                                orgType = "Woreda"
                                 typeExpanded = false
                             }
                         )
@@ -170,8 +170,8 @@ fun AddOrganizationScreen(
                 Spacer(modifier = Modifier.height(16.dp))
             }
 
-            // Diocese Selector (For Church and Intermediate Unit)
-            if (orgType == "Church" || orgType == "Intermediate Unit") {
+            // Diocese Selector (For Church and Woreda)
+            if (orgType == "Church" || orgType == "Woreda") {
                 ExposedDropdownMenuBox(
                     expanded = dioceseExpanded,
                     onExpandedChange = { dioceseExpanded = !dioceseExpanded }
@@ -329,10 +329,10 @@ fun AddOrganizationScreen(
                                     scope.launch { snackbarHostState.showSnackbar("Diocese assignment is required.") }
                                 }
                             }
-                            "Intermediate Unit" -> {
+                            "Woreda" -> {
                                 val targetDioceseId = selectedDioceseId ?: currentUser?.dioceseId
                                 if (targetDioceseId != null) {
-                                    viewModel.addIntermediateUnit(name, targetDioceseId, adminName, location)
+                                    viewModel.addWoreda(name, targetDioceseId, adminName, location)
                                 } else {
                                     scope.launch { snackbarHostState.showSnackbar("Diocese assignment is required.") }
                                 }
@@ -366,7 +366,7 @@ fun AddOrganizationScreen(
                 enabled = name.isNotEmpty() &&
                           (orgType == "Diocese" || orgType == "Department" || selectedDioceseId != null || currentUser?.dioceseId != null) &&
                           (orgType != "Department" || selectedChurchId != null || currentUser?.churchId != null) &&
-                          (orgId != null || orgType == "Intermediate Unit" || orgType == "Department" || (adminPassword.isNotEmpty() && adminPassword == confirmAdminPassword)) &&
+                          (orgId != null || orgType == "Woreda" || orgType == "Department" || (adminPassword.isNotEmpty() && adminPassword == confirmAdminPassword)) &&
                           actionState !is ActionState.Loading
             ) {
                 if (actionState is ActionState.Loading) {

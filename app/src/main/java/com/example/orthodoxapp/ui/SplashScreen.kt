@@ -114,13 +114,13 @@ fun SplashScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // Get Started Button
+                // Path A: Staff Login
                 Button(
-                    onClick = onGetStarted,
+                    onClick = onLoginClick,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(56.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color.White),
+                        .height(54.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = goldColor),
                     shape = RoundedCornerShape(28.dp),
                     elevation = ButtonDefaults.buttonElevation(defaultElevation = 8.dp)
                 ) {
@@ -129,53 +129,51 @@ fun SplashScreen(
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Icon(Icons.AutoMirrored.Filled.Login, contentDescription = null, tint = deeperBlue, modifier = Modifier.size(20.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Get Started",
+                            text = "Staff Login",
                             color = deeperBlue,
                             fontWeight = FontWeight.ExtraBold,
-                            fontSize = 17.sp
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Icon(
-                            Icons.AutoMirrored.Filled.ArrowForward,
-                            contentDescription = null,
-                            tint = deeperBlue,
-                            modifier = Modifier.size(20.dp)
+                            fontSize = 16.sp
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
-                // Login Option for Existing Users
+                // Path B: Member Access (Member Login & Register as a Member)
                 OutlinedButton(
                     onClick = onLoginClick,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(56.dp),
+                        .height(50.dp),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
                     border = BorderStroke(1.5.dp, goldColor),
                     shape = RoundedCornerShape(28.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.Login,
-                            contentDescription = null,
-                            tint = goldColor,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Already have an account? Log In",
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp
-                        )
-                    }
+                    Text(
+                        text = "Member Login",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                TextButton(
+                    onClick = onGetStarted,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "New Member? Register as a Member",
+                        color = goldColor,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = goldColor, modifier = Modifier.size(16.dp))
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))

@@ -40,6 +40,7 @@ fun ProfileScreen(
     val strings = com.example.orthodoxapp.util.LocalAppStrings.current
 
     var showEditDialog by remember { mutableStateOf(false) }
+    var showChangePasswordDialog by remember { mutableStateOf(false) }
     var editName by remember(currentUser) { mutableStateOf(currentUser?.name ?: "") }
     var editPhone by remember(currentUser) { mutableStateOf(currentUser?.phone ?: "") }
 
@@ -58,17 +59,21 @@ fun ProfileScreen(
     }
 
     val roleName = when (role) {
-        UserRole.SYNOD_ADMIN -> "Holy Synod Admin"
-        UserRole.DIOCESE_ADMIN -> "Diocese Admin"
-        UserRole.INTERMEDIATE_UNIT_ADMIN -> "Intermediate Unit Admin"
-        UserRole.CHURCH_ADMIN -> "Parish Admin"
-        UserRole.TREASURER -> "Treasurer"
-        UserRole.FINANCIAL_CONTROLLER -> "Financial Controller"
+        UserRole.ADMIN -> when (currentUser?.organizationType) {
+            com.example.orthodoxapp.data.model.OrganizationTypes.PATRIARCHATE -> "Patriarchate Admin"
+            com.example.orthodoxapp.data.model.OrganizationTypes.DIOCESE -> "Diocese Admin"
+            com.example.orthodoxapp.data.model.OrganizationTypes.WOREDA -> "Woreda Admin"
+            com.example.orthodoxapp.data.model.OrganizationTypes.LOCAL_CHURCH -> "Local Church Admin"
+            else -> "Administrator"
+        }
+        UserRole.CASHIER -> "Cashier"
+        UserRole.CONTROLLER -> "Controller / Auditor"
         UserRole.MEMBER -> "Church Member"
     }
 
     val assignedLocation = when {
-        role == UserRole.SYNOD_ADMIN -> "Holy Synod National Council"
+        currentUser?.organizationName?.isNotBlank() == true -> currentUser!!.organizationName!!
+        role == UserRole.ADMIN && currentUser?.churchId == null && currentUser?.dioceseId == null -> "Ethiopian Orthodox Tewahedo Church Patriarchate"
         currentUser?.churchId != null -> churches.find { it.id == currentUser?.churchId }?.name ?: "Assigned Parish"
         currentUser?.dioceseId != null -> dioceses.find { it.id == currentUser?.dioceseId }?.name ?: "Assigned Diocese"
         else -> "Not Assigned"
@@ -180,16 +185,26 @@ fun ProfileScreen(
                     ProfileSettingRow(
                         icon = Icons.Default.Notifications,
                         title = strings.notifications,
-                        subtitle = "Alerts and approval updates",
+                        subtitle = strings.alertsSubtitle,
                         onClick = { onNavigate(Screen.Notifications.createRoute()) }
                     )
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp), thickness = 0.5.dp, color = Color.LightGray.copy(alpha = 0.3f))
-                    ProfileSettingRow(
-                        icon = Icons.Default.Settings,
-                        title = strings.systemSettings,
-                        subtitle = "Local server URL and connection preferences",
-                        onClick = { onNavigate(Screen.Settings.route) }
-                    )
+                    if (role != UserRole.MEMBER) {
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp), thickness = 0.5.dp, color = Color.LightGray.copy(alpha = 0.3f))
+                        ProfileSettingRow(
+                            icon = Icons.Default.Settings,
+                            title = strings.systemSettings,
+                            subtitle = strings.connectionPrefsSubtitle,
+                            onClick = { onNavigate(Screen.Settings.route) }
+                        )
+                    } else {
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp), thickness = 0.5.dp, color = Color.LightGray.copy(alpha = 0.3f))
+                        ProfileSettingRow(
+                            icon = Icons.Default.Lock,
+                            title = strings.changePassword,
+                            subtitle = strings.updatePasswordSubtitle,
+                            onClick = { showChangePasswordDialog = true }
+                        )
+                    }
                 }
             }
 
@@ -209,19 +224,19 @@ fun ProfileScreen(
             if (showEditDialog) {
                 AlertDialog(
                     onDismissRequest = { showEditDialog = false },
-                    title = { Text("Edit Profile") },
+                    title = { Text(strings.editProfile) },
                     text = {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             OutlinedTextField(
                                 value = editName,
                                 onValueChange = { editName = it },
-                                label = { Text("Full Name") },
+                                label = { Text(strings.fullNameLabel) },
                                 modifier = Modifier.fillMaxWidth()
                             )
                             OutlinedTextField(
                                 value = editPhone,
                                 onValueChange = { editPhone = it },
-                                label = { Text("Phone Number") },
+                                label = { Text(strings.phoneLabel) },
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
@@ -240,12 +255,71 @@ fun ProfileScreen(
                             },
                             enabled = editName.isNotBlank()
                         ) {
-                            Text("Save")
+                            Text(strings.save)
                         }
                     },
                     dismissButton = {
                         TextButton(onClick = { showEditDialog = false }) {
-                            Text("Cancel")
+                            Text(strings.cancel)
+                        }
+                    }
+                )
+            }
+
+            if (showChangePasswordDialog) {
+                var currentPass by remember { mutableStateOf("") }
+                var newPass by remember { mutableStateOf("") }
+                var confirmPass by remember { mutableStateOf("") }
+                val mismatch = confirmPass.isNotEmpty() && newPass != confirmPass
+                val tooShort = newPass.isNotEmpty() && newPass.length < 6
+
+                AlertDialog(
+                    onDismissRequest = { showChangePasswordDialog = false },
+                    title = { Text(strings.changePassword, fontWeight = FontWeight.Bold) },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            OutlinedTextField(
+                                value = currentPass,
+                                onValueChange = { currentPass = it },
+                                label = { Text(strings.currentPasswordLabel) },
+                                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = newPass,
+                                onValueChange = { newPass = it },
+                                label = { Text(strings.newPasswordLabel) },
+                                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                                singleLine = true,
+                                isError = tooShort,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = confirmPass,
+                                onValueChange = { confirmPass = it },
+                                label = { Text(strings.confirmPasswordLabel) },
+                                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                                singleLine = true,
+                                isError = mismatch,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                viewModel.changePassword(currentPass, newPass)
+                                showChangePasswordDialog = false
+                            },
+                            enabled = currentPass.isNotBlank() && newPass.length >= 6 && newPass == confirmPass
+                        ) {
+                            Text(strings.save)
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showChangePasswordDialog = false }) {
+                            Text(strings.cancel)
                         }
                     }
                 )

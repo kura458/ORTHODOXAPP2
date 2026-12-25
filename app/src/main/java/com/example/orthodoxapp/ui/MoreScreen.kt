@@ -32,22 +32,22 @@ fun MoreScreen(navController: NavController, viewModel: FinancialViewModel, modi
         val list = mutableListOf<MenuItem>()
         
         // 1. User Management (Admins only)
-        if (currentRole in listOf(UserRole.SYNOD_ADMIN, UserRole.DIOCESE_ADMIN, UserRole.CHURCH_ADMIN)) {
+        if (currentRole == UserRole.ADMIN) {
             list.add(MenuItem("User Management", Icons.Default.People, route = Screen.Users.route))
         }
 
-        // 2. Role & Permission (Synod Admin only)
-        if (currentRole == UserRole.SYNOD_ADMIN) {
+        // 2. Role & Permission (Admin only)
+        if (currentRole == UserRole.ADMIN) {
             list.add(MenuItem("Role & Permission", Icons.Default.Security, route = Screen.Roles.route))
         }
 
-        // 3. Organization Management (Diocese and above)
-        if (currentRole in listOf(UserRole.SYNOD_ADMIN, UserRole.DIOCESE_ADMIN)) {
+        // 3. Organization Management (Admin only)
+        if (currentRole == UserRole.ADMIN) {
             list.add(MenuItem("Organization Management", Icons.Default.AccountTree, route = Screen.OrgManagement.route))
         }
 
-        // 4. Approval Center (Admins only)
-        if (currentRole in listOf(UserRole.SYNOD_ADMIN, UserRole.DIOCESE_ADMIN, UserRole.CHURCH_ADMIN)) {
+        // 4. Approval Center (Admin & Controller)
+        if (currentRole in listOf(UserRole.ADMIN, UserRole.CONTROLLER)) {
             list.add(MenuItem("Approval Center", Icons.Default.CheckCircle, route = Screen.Approvals.route))
         }
 

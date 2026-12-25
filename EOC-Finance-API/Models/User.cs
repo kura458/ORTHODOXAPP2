@@ -21,7 +21,11 @@ namespace EOC.Finance.API.Models
         public bool IsActive { get; set; } = true;
         
         public long RoleId { get; set; }
-        
+
+        public long? OrganizationId { get; set; }
+        [ForeignKey(nameof(OrganizationId))]
+        public Organization? Organization { get; set; }
+
         public long? ChurchId { get; set; }
         [ForeignKey("ChurchId")]
         public Church? Church { get; set; }
@@ -42,5 +46,23 @@ namespace EOC.Finance.API.Models
         public string? PasswordSetupTokenHash { get; set; }
         public DateTime? PasswordSetupExpiresAtUtc { get; set; }
         public int TokenVersion { get; set; } = 0;
+
+        // Member self-registration & verification fields (SRS Sec 4)
+        [MaxLength(250)]
+        public string? Address { get; set; }
+
+        [MaxLength(50)]
+        public string? MemberCode { get; set; }
+
+        [Required]
+        [MaxLength(30)]
+        public string VerificationStatus { get; set; } = "APPROVED";
+
+        public DateTime? PhoneVerifiedAtUtc { get; set; }
+
+        [MaxLength(500)]
+        public string? RejectionReason { get; set; }
+        public long? ReviewedByUserId { get; set; }
+        public DateTime? ReviewedAtUtc { get; set; }
     }
 }

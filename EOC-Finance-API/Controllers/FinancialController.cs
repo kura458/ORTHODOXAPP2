@@ -362,15 +362,17 @@ public class FinancialController : ControllerBase
         var scopedChurchIds = await _scopeService.GetScopedChurchIdsAsync(User, ct);
         IQueryable<MemberContribution> query = _context.MemberContributions.AsNoTracking();
 
-        if (scopedChurchIds != null)
+        if (scope.Role == AppRoles.Member)
+        {
+            query = query.Where(c => c.MemberId == scope.UserId);
+        }
+        else if (scopedChurchIds != null)
         {
             if (scopedChurchIds.Count == 0) return Ok(Array.Empty<MemberContribution>());
             query = query.Where(c => scopedChurchIds.Contains(c.ChurchId));
         }
 
-        if (scope.Role == AppRoles.Member)
-            query = query.Where(c => c.MemberId == scope.UserId);
-        else if (memberId.HasValue)
+        if (scope.Role != AppRoles.Member && memberId.HasValue)
             query = query.Where(c => c.MemberId == memberId.Value);
 
         if (!string.IsNullOrWhiteSpace(status))
@@ -423,21 +425,46 @@ public class FinancialController : ControllerBase
     }
 
     [HttpPost("contributions")]
-    [Authorize(Roles = $"{AppRoles.Treasurer},{AppRoles.ChurchAdmin},{AppRoles.SynodAdmin}")]
+    [Authorize(Roles = $"{AppRoles.Treasurer},{AppRoles.ChurchAdmin},{AppRoles.SynodAdmin},{AppRoles.Member}")]
     public async Task<IActionResult> RecordContribution([FromBody] CreateContributionRequest request, CancellationToken ct = default)
     {
-        if (_permissionService != null && !await _permissionService.HasPermissionAsync(User, AppPermissions.RecordIncome, ct))
-            return ForbiddenPermission(AppPermissions.RecordIncome);
-
-        var (scope, error) = await ValidateCreateScopeAsync(request.ChurchId, request.Amount, "record contributions", ct);
-        if (error != null) return error;
-
-        var memberValid = await _context.Users.AnyAsync(
-            u => u.Id == request.MemberId && u.ChurchId == request.ChurchId,
-            ct);
-        if (!memberValid)
+        var isMemberActor = User.IsInRole(AppRoles.Member);
+        UserScope? scope;
+        if (isMemberActor)
         {
-            return BadRequest(new { code = "INVALID_MEMBER", message = "Member does not belong to the specified church." });
+            scope = _scopeService.GetUserScope(User);
+            if (scope == null) return Unauthorized();
+            if (request.Amount <= 0)
+                return BadRequest(new { code = "INVALID_AMOUNT", message = "Amount must be greater than zero." });
+            if (request.MemberId != scope.UserId)
+                return StatusCode(StatusCodes.Status403Forbidden, new { code = "MEMBER_SCOPE_FORBIDDEN", message = "Members can only submit contributions for their own account." });
+
+            var targetChurchActive = await _context.Churches.AsNoTracking()
+                .AnyAsync(c => c.Id == request.ChurchId && c.Status == "ACTIVE", ct);
+            if (!targetChurchActive)
+                return BadRequest(new { code = "INVALID_CHURCH", message = "Selected church is not available for contributions." });
+
+            var memberExists = await _context.Users.AsNoTracking()
+                .AnyAsync(u => u.Id == request.MemberId, ct);
+            if (!memberExists)
+                return BadRequest(new { code = "INVALID_MEMBER", message = "Member account not found." });
+        }
+        else
+        {
+            if (_permissionService != null && !await _permissionService.HasPermissionAsync(User, AppPermissions.RecordIncome, ct))
+                return ForbiddenPermission(AppPermissions.RecordIncome);
+
+            var (validatedScope, error) = await ValidateCreateScopeAsync(request.ChurchId, request.Amount, "record contributions", ct);
+            if (error != null) return error;
+            scope = validatedScope;
+
+            var memberValid = await _context.Users.AnyAsync(
+                u => u.Id == request.MemberId && u.ChurchId == request.ChurchId,
+                ct);
+            if (!memberValid)
+            {
+                return BadRequest(new { code = "INVALID_MEMBER", message = "Member does not belong to the specified church." });
+            }
         }
 
         var normalizedKey = NormalizeKey(request.ClientTransactionId);
@@ -448,7 +475,7 @@ public class FinancialController : ControllerBase
             if (existing != null) return Ok(existing);
         }
 
-        var initialStatus = ResolveInitialStatus(request.Status);
+        var initialStatus = isMemberActor ? "SUBMITTED" : ResolveInitialStatus(request.Status);
         var contribution = new MemberContribution
         {
             ChurchId = request.ChurchId,
@@ -826,13 +853,21 @@ public class FinancialController : ControllerBase
     }
 
     [HttpPut("exchange-rates")]
-    [Authorize(Roles = AppRoles.SynodAdmin)]
+    [Authorize(Roles = AppRoles.Admin)]
     public async Task<IActionResult> UpsertAuthorizedExchangeRate(
         [FromBody] UpsertExchangeRateRequest request,
         CancellationToken ct = default)
     {
         var scope = _scopeService.GetUserScope(User);
         if (scope == null) return Unauthorized();
+        if (!_scopeService.IsPatriarchateStaff(User))
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new
+            {
+                code = "PATRIARCHATE_SCOPE_REQUIRED",
+                message = "Exchange rate updates are restricted to Patriarchate admins."
+            });
+        }
 
         var code = SupportedCurrencies.Normalize(request.CurrencyCode);
         if (!SupportedCurrencies.IsSupported(code) || code == SupportedCurrencies.Etb)

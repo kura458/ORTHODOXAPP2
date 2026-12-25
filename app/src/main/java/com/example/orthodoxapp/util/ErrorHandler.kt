@@ -33,7 +33,10 @@ object ErrorHandler {
             is java.net.ConnectException,
             is java.net.UnknownHostException -> "Cannot reach the API server. Changes will remain saved locally."
             is IOException -> "Cannot reach the API server. Changes will remain saved locally."
+            is android.database.sqlite.SQLiteException -> "Local database constraint error. Please refresh organization data and try again."
             is SecurityException -> error.message ?: "Access denied."
+            is IllegalStateException -> error.message?.takeIf { it.isNotBlank() } ?: "Unable to complete operation in the current state."
+            is IllegalArgumentException -> error.message?.takeIf { it.isNotBlank() } ?: "Please check the entered details and try again."
             else -> "An unexpected error occurred. Please try again."
         }
     }

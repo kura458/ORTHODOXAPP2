@@ -28,14 +28,20 @@ import com.example.orthodoxapp.ui.theme.*
 fun HierarchyTreeViewScreen(viewModel: FinancialViewModel, onBack: () -> Unit, onNavigate: (String) -> Unit = {}) {
     val dioceses by viewModel.dioceses.collectAsState(initial = emptyList())
     val churches by viewModel.churches.collectAsState(initial = emptyList())
+    val currentUser by viewModel.currentUser.collectAsState(initial = null)
+    val isWoreda = currentUser?.organizationType?.uppercase() == OrganizationTypes.WOREDA
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { 
                     Column {
-                        Text("Governance", style = MaterialTheme.typography.labelSmall, color = OrthodoxGold)
-                        Text("National Hierarchy", fontWeight = FontWeight.Bold, color = PureLinen)
+                        Text(if (isWoreda) "Woreda Betekihinet" else "Governance", style = MaterialTheme.typography.labelSmall, color = OrthodoxGold)
+                        Text(
+                            if (isWoreda) (currentUser?.organizationName ?: "Woreda Dashboard") else "Patriarchate Hierarchy",
+                            fontWeight = FontWeight.Bold,
+                            color = PureLinen
+                        )
                     }
                 },
                 navigationIcon = {
@@ -68,9 +74,36 @@ fun HierarchyTreeViewScreen(viewModel: FinancialViewModel, onBack: () -> Unit, o
                         }
                         Spacer(Modifier.width(20.dp))
                         Column {
-                            Text("Holy Synod", style = MaterialTheme.typography.labelSmall, color = OrthodoxGold, fontWeight = FontWeight.Bold)
-                            Text("Supreme Council", style = MaterialTheme.typography.headlineSmall, color = PureLinen, fontWeight = FontWeight.ExtraBold)
-                            Text("National Governance Authority", fontSize = 11.sp, color = PureLinen.copy(alpha = 0.7f))
+                            Text(
+                                if (isWoreda) "Woreda Betekihinet" else "EOTC Patriarchate",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = OrthodoxGold,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                if (isWoreda) (currentUser?.organizationName ?: "Woreda Administration") else "Supreme Council",
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = PureLinen,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Text(
+                                if (isWoreda) "Subordinate Local Churches & Oversight" else "National Governance Authority",
+                                fontSize = 11.sp,
+                                color = PureLinen.copy(alpha = 0.7f)
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (isWoreda) {
+                item {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { onNavigate(Screen.OrgManagement.route) }, modifier = Modifier.weight(1f)) {
+                            Text("Organizations", fontSize = 12.sp)
+                        }
+                        OutlinedButton(onClick = { onNavigate(Screen.Users.route) }, modifier = Modifier.weight(1f)) {
+                            Text("Users", fontSize = 12.sp)
                         }
                     }
                 }
@@ -78,7 +111,7 @@ fun HierarchyTreeViewScreen(viewModel: FinancialViewModel, onBack: () -> Unit, o
 
             item {
                 Text(
-                    "Ecclesiastical Jurisdictions",
+                    if (isWoreda) "Local Churches in Woreda (${churches.size})" else "Ecclesiastical Jurisdictions",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.ExtraBold,
                     color = TextPrimary,
@@ -86,12 +119,18 @@ fun HierarchyTreeViewScreen(viewModel: FinancialViewModel, onBack: () -> Unit, o
                 )
             }
 
-            items(dioceses, key = { it.id }) { diocese ->
-                DioceseNode(
-                    diocese = diocese,
-                    churches = churches.filter { it.dioceseId == diocese.id },
-                    onNavigate = onNavigate
-                )
+            if (isWoreda) {
+                items(churches, key = { it.id }) { church ->
+                    ChurchLeaf(church = church, level = 0, onNavigate = onNavigate)
+                }
+            } else {
+                items(dioceses, key = { it.id }) { diocese ->
+                    DioceseNode(
+                        diocese = diocese,
+                        churches = churches.filter { it.dioceseId == diocese.id },
+                        onNavigate = onNavigate
+                    )
+                }
             }
         }
     }

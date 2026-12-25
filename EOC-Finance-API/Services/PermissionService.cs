@@ -128,31 +128,31 @@ public sealed class PermissionService : IPermissionService
             return new PermissionOperationResult(false, 404, "USER_NOT_FOUND", "User not found.");
         }
 
-        if (actorScope.Role != AppRoles.SynodAdmin)
+        if (actorScope.OrganizationType != OrganizationTypes.Patriarchate)
         {
             var targetRole = AppRoles.FromRoleId(target.RoleId);
-            var roleAllowed = actorScope.Role switch
+            var roleAllowed = actorScope.OrganizationType switch
             {
-                AppRoles.DioceseAdmin => targetRole is AppRoles.IntermediateUnitAdmin or AppRoles.ChurchAdmin or AppRoles.Treasurer or AppRoles.FinancialController or AppRoles.Member,
-                AppRoles.IntermediateUnitAdmin => targetRole is AppRoles.ChurchAdmin or AppRoles.Treasurer or AppRoles.FinancialController or AppRoles.Member,
-                AppRoles.ChurchAdmin => targetRole is AppRoles.Treasurer or AppRoles.FinancialController or AppRoles.Member,
+                OrganizationTypes.Diocese => targetRole is AppRoles.Admin or AppRoles.Cashier or AppRoles.Controller or AppRoles.Member,
+                OrganizationTypes.Woreda => targetRole is AppRoles.Admin or AppRoles.Cashier or AppRoles.Controller or AppRoles.Member,
+                OrganizationTypes.LocalChurch => targetRole is AppRoles.Cashier or AppRoles.Controller or AppRoles.Member,
                 _ => false
             };
 
             if (!roleAllowed)
             {
                 return new PermissionOperationResult(false, 403, "ROLE_HIERARCHY_FORBIDDEN",
-                    $"Role {actorScope.Role} cannot modify permissions for {targetRole ?? "unknown role"}.");
+                    $"Role {actorScope.Role} at {actorScope.OrganizationType} cannot modify permissions for {targetRole ?? "unknown role"}.");
             }
 
-            var inScope = actorScope.Role switch
+            var inScope = actorScope.OrganizationType switch
             {
-                AppRoles.ChurchAdmin => actorScope.ChurchId.HasValue && target.ChurchId == actorScope.ChurchId.Value,
-                AppRoles.IntermediateUnitAdmin => actorScope.IntermediateUnitId.HasValue &&
+                OrganizationTypes.LocalChurch => actorScope.ChurchId.HasValue && target.ChurchId == actorScope.ChurchId.Value,
+                OrganizationTypes.Woreda => actorScope.IntermediateUnitId.HasValue &&
                     (target.IntermediateUnitId == actorScope.IntermediateUnitId.Value ||
                      (target.ChurchId.HasValue && await _context.Churches.AsNoTracking().AnyAsync(
                          c => c.Id == target.ChurchId.Value && c.IntermediateUnitId == actorScope.IntermediateUnitId.Value, ct))),
-                AppRoles.DioceseAdmin => actorScope.DioceseId.HasValue &&
+                OrganizationTypes.Diocese => actorScope.DioceseId.HasValue &&
                     (target.DioceseId == actorScope.DioceseId.Value ||
                      (target.ChurchId.HasValue && await _context.Churches.AsNoTracking().AnyAsync(
                          c => c.Id == target.ChurchId.Value && c.DioceseId == actorScope.DioceseId.Value, ct))),
@@ -168,7 +168,7 @@ public sealed class PermissionService : IPermissionService
             if (permission == AppPermissions.ManageOrganization)
             {
                 return new PermissionOperationResult(false, 403, "PRIVILEGE_ESCALATION_FORBIDDEN",
-                    "Only SYNOD_ADMIN can grant or revoke MANAGE_ORGANIZATION.");
+                    "Only Patriarchate ADMIN can grant or revoke MANAGE_ORGANIZATION.");
             }
 
             var actorPermissions = await GetEffectivePermissionsAsync(actorScope.UserId, actorScope.Role, ct);

@@ -30,13 +30,21 @@ namespace EOC.Finance.API.Hubs
 
         public async Task JoinDioceseGroup(string dioceseId)
         {
-            var userRole = Context.User?.FindFirst(ClaimTypes.Role)?.Value;
-            var userDiocese = Context.User?.FindFirst("DioceseId")?.Value;
-
-            if (userRole == AppRoles.SynodAdmin ||
-                ((userRole is AppRoles.DioceseAdmin or AppRoles.FinancialController) && userDiocese == dioceseId))
+            if (Context.User == null || !long.TryParse(dioceseId, out var parsedDioceseId))
             {
-                await Groups.AddToGroupAsync(Context.ConnectionId, $"Diocese_{dioceseId}");
+                throw new HubException("Unauthorized to join this diocese real-time stream.");
+            }
+
+            var scope = _scopeService.GetUserScope(Context.User);
+            var allowed = _scopeService.IsPatriarchateStaff(Context.User) ||
+                          (scope != null &&
+                           scope.Role != AppRoles.Member &&
+                           scope.OrganizationType == OrganizationTypes.Diocese &&
+                           scope.DioceseId == parsedDioceseId);
+
+            if (allowed)
+            {
+                await Groups.AddToGroupAsync(Context.ConnectionId, $"Diocese_{parsedDioceseId}");
             }
             else
             {
@@ -46,8 +54,7 @@ namespace EOC.Finance.API.Hubs
 
         public async Task JoinNationalGroup()
         {
-            var userRole = Context.User?.FindFirst(ClaimTypes.Role)?.Value;
-            if (userRole == AppRoles.SynodAdmin)
+            if (Context.User != null && _scopeService.IsPatriarchateStaff(Context.User))
             {
                 await Groups.AddToGroupAsync(Context.ConnectionId, "National_Synod");
             }

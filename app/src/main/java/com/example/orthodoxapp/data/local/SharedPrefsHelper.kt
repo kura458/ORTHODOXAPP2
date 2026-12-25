@@ -30,6 +30,7 @@ class SharedPrefsHelper(context: Context) {
         private const val KEY_AUTH_TOKEN = "AUTH_TOKEN"
         private const val KEY_USER_ID = "USER_ID"
         private const val KEY_ROLE_ID = "ROLE_ID"
+        private const val KEY_SESSION_METADATA = "SESSION_METADATA_JSON"
         private const val KEY_IS_DARK_MODE = "IS_DARK_MODE"
         private const val KEY_LANGUAGE_CODE = "APP_LANGUAGE_CODE"
         private const val KEY_USE_LOCAL_SERVER = "USE_LOCAL_SERVER"
@@ -110,6 +111,12 @@ class SharedPrefsHelper(context: Context) {
 
     fun getRoleId(): Long = securePrefs.getLong(KEY_ROLE_ID, -1L)
 
+    fun saveSessionMetadata(json: String) {
+        securePrefs.edit().putString(KEY_SESSION_METADATA, json).apply()
+    }
+
+    fun getSessionMetadata(): String? = securePrefs.getString(KEY_SESSION_METADATA, null)
+
     fun saveDarkModePref(isDarkMode: Boolean) {
         uiPrefs.edit().putBoolean(KEY_IS_DARK_MODE, isDarkMode).apply()
     }
@@ -139,12 +146,14 @@ class SharedPrefsHelper(context: Context) {
             .remove(KEY_AUTH_TOKEN)
             .remove(KEY_USER_ID)
             .remove(KEY_ROLE_ID)
+            .remove(KEY_SESSION_METADATA)
             .apply()
 
         uiPrefs.edit()
             .remove(KEY_AUTH_TOKEN)
             .remove(KEY_USER_ID)
             .remove(KEY_ROLE_ID)
+            .remove(KEY_SESSION_METADATA)
             .apply()
     }
 }

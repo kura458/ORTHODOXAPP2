@@ -1,7 +1,7 @@
 namespace EOC.Finance.API.Constants;
 
 /// <summary>
-/// Centralized permission identifiers for fine-grained RBAC and separation of duties.
+/// Centralized permission identifiers for fine-grained RBAC and separation of duties (SRS Sec 3 & FR-05).
 /// </summary>
 public static class AppPermissions
 {
@@ -13,11 +13,17 @@ public static class AppPermissions
     public const string EditFinancialRecords = "EDIT_FINANCIAL_RECORDS";
     public const string ViewFinancialRecords = "VIEW_FINANCIAL_RECORDS";
     public const string ViewFinancialReports = "VIEW_FINANCIAL_REPORTS";
+    public const string VerifyTransactions = "VERIFY_TRANSACTIONS";
+    public const string ReturnForCorrection = "RETURN_FOR_CORRECTION";
     public const string ApproveTransactions = "APPROVE_TRANSACTIONS";
     public const string RejectTransactions = "REJECT_TRANSACTIONS";
     public const string AuditFinances = "AUDIT_FINANCES";
     public const string ViewAuditLogs = "VIEW_AUDIT_LOGS";
     public const string ManageBudgets = "MANAGE_BUDGETS";
+    public const string ManageApprovalPolicies = "MANAGE_APPROVAL_POLICIES";
+    public const string RecordInKindDonation = "RECORD_IN_KIND_DONATION";
+    public const string InitiateFundTransfer = "INITIATE_FUND_TRANSFER";
+    public const string ConfirmFundTransfer = "CONFIRM_FUND_TRANSFER";
 
     public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
     {
@@ -29,88 +35,69 @@ public static class AppPermissions
         EditFinancialRecords,
         ViewFinancialRecords,
         ViewFinancialReports,
+        VerifyTransactions,
+        ReturnForCorrection,
         ApproveTransactions,
         RejectTransactions,
         AuditFinances,
         ViewAuditLogs,
-        ManageBudgets
+        ManageBudgets,
+        ManageApprovalPolicies,
+        RecordInKindDonation,
+        InitiateFundTransfer,
+        ConfirmFundTransfer
     };
 
     public static bool IsKnownPermission(string? permission) =>
         !string.IsNullOrWhiteSpace(permission) && All.Contains(permission);
 
     /// <summary>
-    /// Baseline permissions per canonical role.
-    /// Important rules:
-    /// - No role automatically grants every possible permission.
-    /// - Approval and auditing remain separate permissions.
-    /// - FINANCIAL_CONTROLLER receives neither APPROVE_TRANSACTIONS nor AUDIT_FINANCES by default;
-    ///   each must be explicitly assigned to preserve separation of duties.
+    /// Baseline permissions per canonical SRS role (Role + Organization Scope + Permission):
+    /// - ADMIN: Manages org/users, final approval (per policy), budgets, policy config.
+    /// - CASHIER: Records contributions, income, expenses, in-kind donations, fund transfers.
+    /// - CONTROLLER: Verifies transactions/evidence, returns for correction, audits & reports.
+    /// - MEMBER: Own contributions & receipts only.
     /// </summary>
-    public static IReadOnlySet<string> GetDefaultPermissionsForRole(string? role) => role switch
-    {
-        AppRoles.SynodAdmin => new HashSet<string>(StringComparer.Ordinal)
+    public static IReadOnlySet<string> GetDefaultPermissionsForRole(string? role) =>
+        AppRoles.NormalizeRole(role) switch
         {
-            ManageOrganization,
-            ManageUsers,
-            ManageDepartments,
-            ViewFinancialRecords,
-            ViewFinancialReports,
-            ViewAuditLogs,
-            ManageBudgets
-        },
-        AppRoles.DioceseAdmin => new HashSet<string>(StringComparer.Ordinal)
-        {
-            ManageOrganization,
-            ManageUsers,
-            ManageDepartments,
-            ViewFinancialRecords,
-            ViewFinancialReports,
-            ApproveTransactions,
-            RejectTransactions,
-            ViewAuditLogs,
-            ManageBudgets
-        },
-        AppRoles.IntermediateUnitAdmin => new HashSet<string>(StringComparer.Ordinal)
-        {
-            ManageOrganization,
-            ManageUsers,
-            ManageDepartments,
-            ViewFinancialRecords,
-            ViewFinancialReports,
-            ApproveTransactions,
-            RejectTransactions,
-            ViewAuditLogs
-        },
-        AppRoles.ChurchAdmin => new HashSet<string>(StringComparer.Ordinal)
-        {
-            ManageUsers,
-            ManageDepartments,
-            ViewFinancialRecords,
-            ViewFinancialReports,
-            ApproveTransactions,
-            RejectTransactions,
-            ViewAuditLogs,
-            ManageBudgets
-        },
-        AppRoles.Treasurer => new HashSet<string>(StringComparer.Ordinal)
-        {
-            RecordIncome,
-            RecordExpense,
-            EditFinancialRecords,
-            ViewFinancialRecords,
-            ViewFinancialReports,
-            ManageBudgets
-        },
-        AppRoles.FinancialController => new HashSet<string>(StringComparer.Ordinal)
-        {
-            ViewFinancialRecords,
-            ViewFinancialReports,
-            ApproveTransactions,
-            RejectTransactions,
-            ViewAuditLogs
-        },
-        AppRoles.Member => new HashSet<string>(StringComparer.Ordinal),
-        _ => new HashSet<string>(StringComparer.Ordinal)
-    };
+            AppRoles.Admin => new HashSet<string>(StringComparer.Ordinal)
+            {
+                ManageOrganization,
+                ManageUsers,
+                ManageDepartments,
+                ViewFinancialRecords,
+                ViewFinancialReports,
+                ApproveTransactions,
+                RejectTransactions,
+                ReturnForCorrection,
+                ViewAuditLogs,
+                ManageBudgets,
+                ManageApprovalPolicies,
+                ConfirmFundTransfer
+            },
+            AppRoles.Cashier => new HashSet<string>(StringComparer.Ordinal)
+            {
+                RecordIncome,
+                RecordExpense,
+                EditFinancialRecords,
+                ViewFinancialRecords,
+                ViewFinancialReports,
+                ManageBudgets,
+                RecordInKindDonation,
+                InitiateFundTransfer
+            },
+            AppRoles.Controller => new HashSet<string>(StringComparer.Ordinal)
+            {
+                ViewFinancialRecords,
+                ViewFinancialReports,
+                VerifyTransactions,
+                ReturnForCorrection,
+                RejectTransactions,
+                AuditFinances,
+                ViewAuditLogs
+            },
+            AppRoles.Member => new HashSet<string>(StringComparer.Ordinal),
+            _ => new HashSet<string>(StringComparer.Ordinal)
+        };
 }

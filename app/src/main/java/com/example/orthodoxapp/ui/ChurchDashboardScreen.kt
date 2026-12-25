@@ -38,6 +38,10 @@ fun ChurchDashboardScreen(
     onAddIncome: () -> Unit,
     onAddExpense: () -> Unit,
     onNavigate: (String) -> Unit = {},
+    onLogout: () -> Unit = {
+        viewModel.logout()
+        onNavigate(Screen.Login.route)
+    },
     modifier: Modifier = Modifier
 ) {
     val currentUser by viewModel.currentUser.collectAsState()
@@ -150,8 +154,7 @@ fun ChurchDashboardScreen(
                                         leadingIcon = { Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null) },
                                         onClick = { 
                                             showMenu = false
-                                            viewModel.logout()
-                                            onNavigate("login")
+                                            onLogout()
                                         }
                                     )
                                 }
@@ -160,6 +163,14 @@ fun ChurchDashboardScreen(
                     }
                 }
             }
+        },
+        bottomBar = {
+            RoleNavigationBar(
+                role = UserRole.ADMIN,
+                organizationType = OrganizationTypes.LOCAL_CHURCH,
+                currentRoute = Screen.ChurchDashboard.route,
+                onNavigate = onNavigate
+            )
         },
         floatingActionButton = {
             FloatingActionButton(
@@ -219,98 +230,29 @@ fun ChurchDashboardScreen(
 
             // --- 2. QUICK ACTIONS GRID (FUNCTIONAL) ---
             item {
-                var showAnnounceDialog by remember { mutableStateOf(false) }
-                if (showAnnounceDialog) {
-                    var announceType by remember { mutableStateOf("Announcement") }
-                    var announceTypeExpanded by remember { mutableStateOf(false) }
-                    val typeOptions = listOf("Announcement", "Event")
-                    
-                    var announceTitle by remember { mutableStateOf("") }
-                    var announceMessage by remember { mutableStateOf("") }
-                    AlertDialog(
-                        onDismissRequest = { showAnnounceDialog = false },
-                        title = { Text("Announce Event / Program") },
-                        text = {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                ExposedDropdownMenuBox(
-                                    expanded = announceTypeExpanded,
-                                    onExpandedChange = { announceTypeExpanded = !announceTypeExpanded }
-                                ) {
-                                    OutlinedTextField(
-                                        value = announceType,
-                                        onValueChange = { },
-                                        readOnly = true,
-                                        label = { Text("Type") },
-                                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = announceTypeExpanded) },
-                                        modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable)
-                                    )
-                                    ExposedDropdownMenu(
-                                        expanded = announceTypeExpanded,
-                                        onDismissRequest = { announceTypeExpanded = false }
-                                    ) {
-                                        typeOptions.forEach { selectionOption ->
-                                            DropdownMenuItem(
-                                                text = { Text(selectionOption) },
-                                                onClick = {
-                                                    announceType = selectionOption
-                                                    announceTypeExpanded = false
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
-                                OutlinedTextField(
-                                    value = announceTitle,
-                                    onValueChange = { announceTitle = it },
-                                    label = { Text(if (announceType == "Event") "Event Title" else "Announcement Title") },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    isError = announceTitle.isBlank(),
-                                    supportingText = if (announceTitle.isBlank()) { { Text("Title cannot be empty") } } else null
-                                )
-                                OutlinedTextField(
-                                    value = announceMessage,
-                                    onValueChange = { announceMessage = it },
-                                    label = { Text("Details & Information") },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    minLines = 3,
-                                    isError = announceMessage.isBlank(),
-                                    supportingText = if (announceMessage.isBlank()) { { Text("Message cannot be empty") } } else null
-                                )
-                            }
-                        },
-                        confirmButton = {
-                            Button(
-                                onClick = {
-                                    if (announceTitle.isNotBlank() && announceMessage.isNotBlank()) {
-                                        val fullTitle = "[$announceType] $announceTitle"
-                                        viewModel.pushAnnouncement(fullTitle, announceMessage)
-                                        showAnnounceDialog = false
-                                    }
-                                },
-                                enabled = announceTitle.isNotBlank() && announceMessage.isNotBlank()
-                            ) {
-                                Text("Push to Members")
-                            }
-                        },
-                        dismissButton = {
-                            TextButton(onClick = { showAnnounceDialog = false }) { Text("Cancel") }
-                        }
-                    )
-                }
-
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    ManagementActionCard("Income\nEntry", Icons.Default.AddCard, SuccessGreen, Modifier.weight(1f)) { onAddIncome() }
-                    ManagementActionCard("Expense\nEntry", Icons.Default.Payments, ErrorRed, Modifier.weight(1f)) { onAddExpense() }
+                    if (hasAdminPermission(com.example.orthodoxapp.utils.AppPermissions.RECORD_INCOME)) {
+                        ManagementActionCard("Income\nEntry", Icons.Default.AddCard, SuccessGreen, Modifier.weight(1f)) { onAddIncome() }
+                    }
+                    if (hasAdminPermission(com.example.orthodoxapp.utils.AppPermissions.RECORD_EXPENSE)) {
+                        ManagementActionCard("Expense\nEntry", Icons.Default.Payments, ErrorRed, Modifier.weight(1f)) { onAddExpense() }
+                    }
                 }
                 Spacer(Modifier.height(16.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    ManagementActionCard("Approve\nFunds", Icons.AutoMirrored.Filled.FactCheck, WarningOrange, Modifier.weight(1f)) { onNavigate("approvals") }
-                    ManagementActionCard("Audit\nReports", Icons.Default.Assessment, InfoBlue, Modifier.weight(1f)) { onNavigate("reports") }
+                    if (hasAdminPermission(com.example.orthodoxapp.utils.AppPermissions.APPROVE_TRANSACTIONS)) {
+                        ManagementActionCard("Approve\nFunds", Icons.AutoMirrored.Filled.FactCheck, WarningOrange, Modifier.weight(1f)) { onNavigate("approvals") }
+                    }
+                    if (hasAdminPermission(com.example.orthodoxapp.utils.AppPermissions.VIEW_FINANCIAL_REPORTS)) {
+                        ManagementActionCard("Audit\nReports", Icons.Default.Assessment, InfoBlue, Modifier.weight(1f)) { onNavigate("reports") }
+                    }
                 }
-                Spacer(Modifier.height(16.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    ManagementActionCard("Announce\nEvent", Icons.Default.Campaign, OrthodoxGoldDark, Modifier.weight(1f)) { showAnnounceDialog = true }
-                    Spacer(Modifier.weight(1f)) // Empty placeholder to keep grid balanced
+                if (hasAdminPermission(com.example.orthodoxapp.utils.AppPermissions.MANAGE_USERS)) {
+                    Spacer(Modifier.height(16.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        ManagementActionCard("Manage\nUsers", Icons.Default.People, OrthodoxBlue, Modifier.weight(1f)) { onNavigate("users") }
+                        ManagementActionCard("Members\nRegistry", Icons.Default.Badge, SuccessGreen, Modifier.weight(1f)) { onNavigate("members") }
+                    }
                 }
             }
 
@@ -522,13 +464,17 @@ fun ChurchDashboardScreen(
                             Text("Annual Performance (EC)", fontSize = 12.sp, color = TextSecondary)
                         }
                         Spacer(Modifier.height(24.dp))
-                        Box(modifier = Modifier.height(180.dp).fillMaxWidth()) {
-                            SimpleBarChart(
-                                data = if (monthlyData.all { it == 0f }) listOf(10f, 25f, 15f, 35f, 30f, 45f) else monthlyData,
-                                labels = monthLabels,
-                                barColor = OrthodoxBlue,
-                                modifier = Modifier.fillMaxSize()
-                            )
+                        Box(modifier = Modifier.height(180.dp).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            if (monthlyData.all { it == 0f }) {
+                                Text("No approved revenue recorded for this year yet.", fontSize = 13.sp, color = TextSecondary)
+                            } else {
+                                SimpleBarChart(
+                                    data = monthlyData,
+                                    labels = monthLabels,
+                                    barColor = OrthodoxBlue,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
                         }
                     }
                 }

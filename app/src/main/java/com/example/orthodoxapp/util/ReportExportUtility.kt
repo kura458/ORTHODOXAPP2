@@ -78,6 +78,62 @@ object ReportExportUtility {
         }
     }
 
+    fun exportReceiptToPdf(
+        context: Context,
+        partyLabel: String,
+        partyValue: String,
+        amountEtb: java.math.BigDecimal,
+        category: String,
+        paymentMethod: String,
+        reference: String,
+        status: String,
+        dateMillis: Long
+    ) {
+        val pdfDocument = PdfDocument()
+        val pageInfo = PdfDocument.PageInfo.Builder(595, 842, 1).create()
+        val page = pdfDocument.startPage(pageInfo)
+        val canvas = page.canvas
+        val paint = Paint()
+
+        paint.textSize = 20f
+        paint.isFakeBoldText = true
+        canvas.drawText("Ethiopian Orthodox Tewahedo Church", 50f, 60f, paint)
+        paint.textSize = 15f
+        canvas.drawText("Official Transaction Receipt", 50f, 88f, paint)
+
+        paint.textSize = 12f
+        paint.isFakeBoldText = false
+        val dateStr = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(dateMillis))
+        val lines = listOf(
+            "Reference: $reference",
+            "Status: $status",
+            "$partyLabel: $partyValue",
+            "Category: $category",
+            "Payment Method: $paymentMethod",
+            "Amount: ETB ${String.format(Locale.getDefault(), "%,.2f", amountEtb)}",
+            "Date: $dateStr"
+        )
+        var y = 135f
+        lines.forEach { line ->
+            canvas.drawText(line, 50f, y, paint)
+            y += 24f
+        }
+        pdfDocument.finishPage(page)
+
+        val safeRef = reference.replace(Regex("[^A-Za-z0-9_-]"), "_")
+        val fileName = "Receipt_${safeRef}_${System.currentTimeMillis()}.pdf"
+        try {
+            val savedLocation = saveToDownloads(context, fileName, "application/pdf") { out ->
+                pdfDocument.writeTo(out)
+            }
+            Toast.makeText(context, "Receipt PDF saved: $savedLocation", Toast.LENGTH_LONG).show()
+        } catch (e: Exception) {
+            Toast.makeText(context, "Failed to export receipt PDF: ${e.message}", Toast.LENGTH_LONG).show()
+        } finally {
+            pdfDocument.close()
+        }
+    }
+
     fun exportToExcel(context: Context, income: List<Income>, expenses: List<Expense>, title: String) {
         val fileName = "Church_Report_${System.currentTimeMillis()}.csv"
         val dateFmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())

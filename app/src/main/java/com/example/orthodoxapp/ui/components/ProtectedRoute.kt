@@ -32,18 +32,18 @@ fun ProtectedRoute(
                 popUpTo(0) { inclusive = true } // Clear entire backstack
                 launchSingleTop = true
             }
-        } else if (requiredRoles.isNotEmpty() && currentRole !in requiredRoles && currentRole != UserRole.SYNOD_ADMIN) {
-            // Logged in but missing required role (Super Admin bypasses this)
-            // Redirect to a generic dashboard or show unauthorized
-            navController.navigate(Screen.Dashboard.route) {
-                popUpTo(Screen.Dashboard.route) { inclusive = true }
+        } else if (requiredRoles.isNotEmpty() && currentRole !in requiredRoles && currentRole != UserRole.ADMIN) {
+            val orgType = viewModel.currentUser.value?.organizationType
+            val targetRoute = com.example.orthodoxapp.ui.getDashboardRouteForRoleString(currentRole.name, orgType)
+            navController.navigate(targetRoute) {
+                popUpTo(targetRoute) { inclusive = true }
                 launchSingleTop = true
             }
         }
     }
 
     // Only render the content if authenticated and authorized
-    if (isTokenValid && (requiredRoles.isEmpty() || currentRole in requiredRoles || currentRole == UserRole.SYNOD_ADMIN)) {
+    if (isTokenValid && (requiredRoles.isEmpty() || currentRole in requiredRoles || currentRole == UserRole.ADMIN)) {
         content()
     }
 }

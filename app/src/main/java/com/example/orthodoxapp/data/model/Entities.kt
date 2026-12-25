@@ -4,17 +4,56 @@ import androidx.room.*
 import java.math.BigDecimal
 
 /**
- * Ethiopian Orthodox Church 7 Core Administrative & Financial Roles
+ * Canonical SRS Roles (Sec 3):
+ * 3 staff roles (ADMIN, CASHIER, CONTROLLER) scoped by OrganizationId/OrganizationType
+ * across the 4 hierarchy levels (PATRIARCHATE, DIOCESE, WOREDA, LOCAL_CHURCH), plus MEMBER.
  */
 enum class UserRole {
-    SYNOD_ADMIN,             // Holy Synod - manage the entire organization
-    DIOCESE_ADMIN,           // Diocese / Eparchy - manage an assigned Diocese
-    INTERMEDIATE_UNIT_ADMIN, // Intermediate Unit - manage an assigned Intermediate Unit
-    CHURCH_ADMIN,            // Local Church - manage an assigned Local Church
-    TREASURER,               // Manage authorized financial transactions
-    FINANCIAL_CONTROLLER,    // Perform separately authorized financial oversight (approval or audit)
-    MEMBER                   // Access permitted member functionality
+    ADMIN,
+    CASHIER,
+    CONTROLLER,
+    MEMBER;
+
+    companion object {
+        fun normalize(raw: String?): String = when (raw?.trim()?.uppercase()) {
+            "ADMIN", "SYNOD_ADMIN", "DIOCESE_ADMIN", "INTERMEDIATE_UNIT_ADMIN", "CHURCH_ADMIN" -> "ADMIN"
+            "CASHIER", "TREASURER" -> "CASHIER"
+            "CONTROLLER", "FINANCIAL_CONTROLLER", "AUDITOR" -> "CONTROLLER"
+            "MEMBER" -> "MEMBER"
+            else -> "MEMBER"
+        }
+
+        fun fromString(raw: String?): UserRole = when (normalize(raw)) {
+            "ADMIN" -> ADMIN
+            "CASHIER" -> CASHIER
+            "CONTROLLER" -> CONTROLLER
+            else -> MEMBER
+        }
+    }
 }
+
+object OrganizationTypes {
+    const val PATRIARCHATE = "PATRIARCHATE"
+    const val DIOCESE = "DIOCESE"
+    const val WOREDA = "WOREDA"
+    const val LOCAL_CHURCH = "LOCAL_CHURCH"
+}
+
+@Entity(tableName = "organizations")
+data class OrganizationEntity(
+    @PrimaryKey val id: Long = 0,
+    val name: String,
+    val organizationType: String = OrganizationTypes.LOCAL_CHURCH,
+    val parentOrganizationId: Long? = null,
+    val parentOrganizationName: String? = null,
+    val location: String? = null,
+    val contactInformation: String? = null,
+    val leaderName: String? = null,
+    val status: String = "ACTIVE",
+    val legacyDioceseId: Long? = null,
+    val legacyIntermediateUnitId: Long? = null,
+    val legacyChurchId: Long? = null
+)
 
 // --- USER CORE TABLES ---
 
@@ -129,6 +168,9 @@ data class User(
     val email: String,
     val roleId: Long? = null,
     val passwordHash: String,
+    val organizationId: Long? = null,
+    val organizationName: String? = null,
+    val organizationType: String? = null,
     val churchId: Long? = null,
     val dioceseId: Long? = null,
     val intermediateUnitId: Long? = null,
@@ -188,7 +230,6 @@ data class Account(
     tableName = "income",
     foreignKeys = [
         ForeignKey(entity = Church::class, parentColumns = ["id"], childColumns = ["churchId"], onDelete = ForeignKey.CASCADE),
-        ForeignKey(entity = Account::class, parentColumns = ["id"], childColumns = ["accountId"], onDelete = ForeignKey.CASCADE),
         ForeignKey(entity = User::class, parentColumns = ["id"], childColumns = ["createdBy"], onDelete = ForeignKey.SET_NULL),
         ForeignKey(entity = User::class, parentColumns = ["id"], childColumns = ["approvedBy"], onDelete = ForeignKey.SET_NULL)
     ],
@@ -218,7 +259,6 @@ data class Income(
     tableName = "expenses",
     foreignKeys = [
         ForeignKey(entity = Church::class, parentColumns = ["id"], childColumns = ["churchId"], onDelete = ForeignKey.CASCADE),
-        ForeignKey(entity = Account::class, parentColumns = ["id"], childColumns = ["accountId"], onDelete = ForeignKey.CASCADE),
         ForeignKey(entity = User::class, parentColumns = ["id"], childColumns = ["requestedBy"], onDelete = ForeignKey.SET_NULL),
         ForeignKey(entity = User::class, parentColumns = ["id"], childColumns = ["approvedBy"], onDelete = ForeignKey.SET_NULL)
     ],

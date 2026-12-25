@@ -35,7 +35,11 @@ import java.util.Locale
 fun AdminDashboardScreen(
     viewModel: FinancialViewModel,
     modifier: Modifier = Modifier,
-    onNavigate: (String) -> Unit = {}
+    onNavigate: (String) -> Unit = {},
+    onLogout: () -> Unit = {
+        viewModel.logout()
+        onNavigate(Screen.Login.route)
+    }
 ) {
     val dioceses by viewModel.dioceses.collectAsState(initial = emptyList())
     val churches by viewModel.churches.collectAsState(initial = emptyList())
@@ -57,7 +61,7 @@ fun AdminDashboardScreen(
             TopAppBar(
                 title = { 
                     Column {
-                        Text("Holy Synod of Ethiopia", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Black, color = PureLinen)
+                        Text("EOTC Patriarchate", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Black, color = PureLinen)
                         Text("National Administrative Dashboard", style = MaterialTheme.typography.labelSmall, color = OrthodoxGold, letterSpacing = 1.sp)
                     }
                 },
@@ -107,14 +111,21 @@ fun AdminDashboardScreen(
                                 leadingIcon = { Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null) },
                                 onClick = { 
                                     showMenu = false
-                                    viewModel.logout()
-                                    onNavigate("login")
+                                    onLogout()
                                 }
                             )
                         }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = OrthodoxBlue)
+            )
+        },
+        bottomBar = {
+            RoleNavigationBar(
+                role = UserRole.ADMIN,
+                organizationType = OrganizationTypes.PATRIARCHATE,
+                currentRoute = Screen.SynodDashboard.route,
+                onNavigate = onNavigate
             )
         }
     ) { padding ->

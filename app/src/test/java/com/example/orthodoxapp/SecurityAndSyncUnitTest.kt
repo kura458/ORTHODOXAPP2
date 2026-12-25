@@ -22,28 +22,27 @@ import java.lang.reflect.Proxy
 class SecurityAndSyncUnitTest {
 
     @Test
-    fun roleMapping_coversAllSevenBackendRoles_andFailsClosedForUnknown() {
-        assertEquals(UserRole.SYNOD_ADMIN, SecurityManager.getRoleFromId(1L))
-        assertEquals(UserRole.DIOCESE_ADMIN, SecurityManager.getRoleFromId(2L))
-        assertEquals(UserRole.INTERMEDIATE_UNIT_ADMIN, SecurityManager.getRoleFromId(8L))
-        assertEquals(UserRole.CHURCH_ADMIN, SecurityManager.getRoleFromId(3L))
-        assertEquals(UserRole.TREASURER, SecurityManager.getRoleFromId(4L))
-        assertEquals(UserRole.FINANCIAL_CONTROLLER, SecurityManager.getRoleFromId(5L))
+    fun roleMapping_coversCanonicalSrsRoles_andFailsClosedForUnknown() {
+        assertEquals(UserRole.ADMIN, SecurityManager.getRoleFromId(1L))
+        assertEquals(UserRole.CASHIER, SecurityManager.getRoleFromId(2L))
+        assertEquals(UserRole.CONTROLLER, SecurityManager.getRoleFromId(3L))
+        assertEquals(UserRole.MEMBER, SecurityManager.getRoleFromId(4L))
+        assertEquals(UserRole.CONTROLLER, SecurityManager.getRoleFromId(5L))
         assertEquals(UserRole.MEMBER, SecurityManager.getRoleFromId(7L))
+        assertEquals(UserRole.ADMIN, SecurityManager.getRoleFromId(8L))
         assertNull(SecurityManager.getRoleFromId(6L))
         assertNull(SecurityManager.getRoleFromId(9L))
         assertNull(SecurityManager.getRoleFromId(999L))
     }
 
     @Test
-    fun rolePermissions_financialControllerRequiresExplicitPermissions_treasurerCannotApprove() {
-        assertTrue(SecurityManager.canPerform(UserRole.FINANCIAL_CONTROLLER, SecurityManager.Action.READ, SecurityManager.Resource.FINANCIALS))
-        assertFalse(SecurityManager.canPerform(UserRole.FINANCIAL_CONTROLLER, SecurityManager.Action.CREATE, SecurityManager.Resource.FINANCIALS))
-        assertFalse(SecurityManager.canPerform(UserRole.FINANCIAL_CONTROLLER, SecurityManager.Action.APPROVE, SecurityManager.Resource.FINANCIALS))
-        assertFalse(SecurityManager.canPerform(UserRole.FINANCIAL_CONTROLLER, SecurityManager.Action.AUDIT, SecurityManager.Resource.FINANCIALS))
+    fun rolePermissions_controllerReadsAndAudits_cashierCannotApprove() {
+        assertTrue(SecurityManager.canPerform(UserRole.CONTROLLER, SecurityManager.Action.READ, SecurityManager.Resource.FINANCIALS))
+        assertFalse(SecurityManager.canPerform(UserRole.CONTROLLER, SecurityManager.Action.CREATE, SecurityManager.Resource.FINANCIALS))
+        assertTrue(SecurityManager.canPerform(UserRole.CONTROLLER, SecurityManager.Action.AUDIT, SecurityManager.Resource.FINANCIALS))
 
-        assertTrue(SecurityManager.canPerform(UserRole.TREASURER, SecurityManager.Action.CREATE, SecurityManager.Resource.FINANCIALS))
-        assertFalse(SecurityManager.canPerform(UserRole.TREASURER, SecurityManager.Action.APPROVE, SecurityManager.Resource.FINANCIALS))
+        assertTrue(SecurityManager.canPerform(UserRole.CASHIER, SecurityManager.Action.CREATE, SecurityManager.Resource.FINANCIALS))
+        assertFalse(SecurityManager.canPerform(UserRole.CASHIER, SecurityManager.Action.APPROVE, SecurityManager.Resource.FINANCIALS))
     }
 
     @Test
@@ -141,7 +140,7 @@ class SecurityAndSyncUnitTest {
         assertEquals(com.example.orthodoxapp.ui.Screen.Approvals.route, com.example.orthodoxapp.ui.getDashboardRouteForRoleString("financial_controller"))
         assertEquals(com.example.orthodoxapp.ui.Screen.Dashboard.route, com.example.orthodoxapp.ui.getDashboardRouteForRoleString("member"))
         assertEquals(com.example.orthodoxapp.ui.Screen.Dashboard.route, com.example.orthodoxapp.ui.getDashboardRouteForRoleString("unknown_role"))
-        assertTrue(com.example.orthodoxapp.ui.allowedRolesForHierarchyRoute().contains(UserRole.INTERMEDIATE_UNIT_ADMIN))
+        assertTrue(com.example.orthodoxapp.ui.allowedRolesForHierarchyRoute().contains(UserRole.ADMIN))
     }
 
     @Test
@@ -151,28 +150,28 @@ class SecurityAndSyncUnitTest {
             name = "Controller",
             email = "fc@church.org",
             passwordHash = "",
-            roleId = com.example.orthodoxapp.utils.Constants.ROLE_FINANCIAL_CONTROLLER,
+            roleId = com.example.orthodoxapp.utils.Constants.ROLE_CONTROLLER,
             churchId = 10L,
-            role = "FINANCIAL_CONTROLLER"
+            role = "CONTROLLER"
         )
 
-        // Audit-only FINANCIAL_CONTROLLER cannot approve or reject
+        // Audit-only CONTROLLER cannot approve or reject
         com.example.orthodoxapp.security.SecurityManager.authenticate(
             fcUser,
             "eyJfc.audit.only",
             listOf(com.example.orthodoxapp.utils.AppPermissions.AUDIT_FINANCES)
         )
-        assertFalse(com.example.orthodoxapp.ui.canApproveInApprovalsUi(UserRole.FINANCIAL_CONTROLLER))
-        assertFalse(com.example.orthodoxapp.ui.canRejectInApprovalsUi(UserRole.FINANCIAL_CONTROLLER))
+        assertFalse(com.example.orthodoxapp.ui.canApproveInApprovalsUi(UserRole.CONTROLLER))
+        assertFalse(com.example.orthodoxapp.ui.canRejectInApprovalsUi(UserRole.CONTROLLER))
 
-        // Approval-only FINANCIAL_CONTROLLER can approve but not reject unless REJECT_TRANSACTIONS is granted
+        // Approval-only CONTROLLER can approve but not reject unless REJECT_TRANSACTIONS is granted
         com.example.orthodoxapp.security.SecurityManager.authenticate(
             fcUser,
             "eyJfc.approve.only",
             listOf(com.example.orthodoxapp.utils.AppPermissions.APPROVE_TRANSACTIONS)
         )
-        assertTrue(com.example.orthodoxapp.ui.canApproveInApprovalsUi(UserRole.FINANCIAL_CONTROLLER))
-        assertFalse(com.example.orthodoxapp.ui.canRejectInApprovalsUi(UserRole.FINANCIAL_CONTROLLER))
+        assertTrue(com.example.orthodoxapp.ui.canApproveInApprovalsUi(UserRole.CONTROLLER))
+        assertFalse(com.example.orthodoxapp.ui.canRejectInApprovalsUi(UserRole.CONTROLLER))
 
         // Both APPROVE_TRANSACTIONS and REJECT_TRANSACTIONS granted
         com.example.orthodoxapp.security.SecurityManager.authenticate(
@@ -183,8 +182,8 @@ class SecurityAndSyncUnitTest {
                 com.example.orthodoxapp.utils.AppPermissions.REJECT_TRANSACTIONS
             )
         )
-        assertTrue(com.example.orthodoxapp.ui.canApproveInApprovalsUi(UserRole.FINANCIAL_CONTROLLER))
-        assertTrue(com.example.orthodoxapp.ui.canRejectInApprovalsUi(UserRole.FINANCIAL_CONTROLLER))
+        assertTrue(com.example.orthodoxapp.ui.canApproveInApprovalsUi(UserRole.CONTROLLER))
+        assertTrue(com.example.orthodoxapp.ui.canRejectInApprovalsUi(UserRole.CONTROLLER))
         com.example.orthodoxapp.security.SecurityManager.logout()
     }
 }

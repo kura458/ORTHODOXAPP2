@@ -1,3 +1,4 @@
+using EOC.Finance.API.Constants;
 using EOC.Finance.API.Models;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -6,6 +7,170 @@ namespace EOC.Finance.API.Data;
 
 public static class DbSeeder
 {
+    public static async Task EnsureSrsOrganizationsAndRolesSyncedAsync(AppDbContext db)
+    {
+        if (!db.Database.IsRelational())
+        {
+            return;
+        }
+
+        // Ensure Patriarchate root exists
+        var patriarchate = await db.Organizations
+            .FirstOrDefaultAsync(o => o.OrganizationType == OrganizationTypes.Patriarchate);
+        if (patriarchate == null)
+        {
+            patriarchate = new Organization
+            {
+                Name = "Ethiopian Orthodox Tewahedo Church Patriarchate",
+                OrganizationType = OrganizationTypes.Patriarchate,
+                Location = "Addis Ababa",
+                LeaderName = "Abune Mathias",
+                Status = "ACTIVE",
+                CreatedDate = DateTime.UtcNow
+            };
+            db.Organizations.Add(patriarchate);
+            await db.SaveChangesAsync();
+        }
+
+        // Sync Dioceses -> Organizations
+        var dioceses = await db.Dioceses.AsNoTracking().ToListAsync();
+        foreach (var d in dioceses)
+        {
+            if (!await db.Organizations.AnyAsync(o => o.LegacyDioceseId == d.Id))
+            {
+                db.Organizations.Add(new Organization
+                {
+                    Name = d.Name,
+                    OrganizationType = OrganizationTypes.Diocese,
+                    ParentOrganizationId = patriarchate.Id,
+                    LeaderName = d.BishopName,
+                    Status = "ACTIVE",
+                    CreatedDate = DateTime.UtcNow,
+                    LegacyDioceseId = d.Id
+                });
+            }
+        }
+        await db.SaveChangesAsync();
+
+        // Sync IntermediateUnits (Woredas) -> Organizations
+        var units = await db.IntermediateUnits.AsNoTracking().ToListAsync();
+        foreach (var u in units)
+        {
+            if (!await db.Organizations.AnyAsync(o => o.LegacyIntermediateUnitId == u.Id))
+            {
+                var parentId = await db.Organizations
+                    .Where(o => o.LegacyDioceseId == u.DioceseId)
+                    .Select(o => (long?)o.Id)
+                    .FirstOrDefaultAsync() ?? patriarchate.Id;
+
+                db.Organizations.Add(new Organization
+                {
+                    Name = u.Name,
+                    OrganizationType = OrganizationTypes.Woreda,
+                    ParentOrganizationId = parentId,
+                    LeaderName = u.AdministratorName,
+                    Status = u.Status,
+                    CreatedDate = DateTime.UtcNow,
+                    LegacyIntermediateUnitId = u.Id
+                });
+            }
+        }
+        await db.SaveChangesAsync();
+
+        // Sync Churches (Local Churches) -> Organizations
+        var churches = await db.Churches.AsNoTracking().ToListAsync();
+        foreach (var c in churches)
+        {
+            if (!await db.Organizations.AnyAsync(o => o.LegacyChurchId == c.Id))
+            {
+                long? parentId = null;
+                if (c.IntermediateUnitId.HasValue)
+                {
+                    parentId = await db.Organizations
+                        .Where(o => o.LegacyIntermediateUnitId == c.IntermediateUnitId.Value)
+                        .Select(o => (long?)o.Id)
+                        .FirstOrDefaultAsync();
+                }
+                parentId ??= await db.Organizations
+                    .Where(o => o.LegacyDioceseId == c.DioceseId)
+                    .Select(o => (long?)o.Id)
+                    .FirstOrDefaultAsync() ?? patriarchate.Id;
+
+                db.Organizations.Add(new Organization
+                {
+                    Name = c.Name,
+                    OrganizationType = OrganizationTypes.LocalChurch,
+                    ParentOrganizationId = parentId,
+                    Location = c.Location,
+                    Status = c.Status,
+                    CreatedDate = DateTime.UtcNow,
+                    LegacyChurchId = c.Id
+                });
+            }
+        }
+        await db.SaveChangesAsync();
+
+        // Migrate only legacy role IDs (5, 7, 8) to canonical SRS 4 roles (1=ADMIN, 2=CASHIER, 3=CONTROLLER, 4=MEMBER).
+        // Never overwrite users already assigned canonical RoleIds 1, 2, 3, or 4.
+        var users = await db.Users.ToListAsync();
+        var orgs = await db.Organizations.AsNoTracking().ToListAsync();
+        var changed = false;
+        foreach (var u in users)
+        {
+            var mappedRoleId = u.RoleId switch
+            {
+                8 => 1L, // legacy SYNOD_ADMIN -> ADMIN
+                5 => 3L, // legacy AUDITOR -> CONTROLLER
+                7 => 4L, // legacy MEMBER -> MEMBER
+                _ => u.RoleId
+            };
+            if (u.RoleId != mappedRoleId)
+            {
+                u.RoleId = mappedRoleId;
+                changed = true;
+            }
+
+            var newEmail = u.Email switch
+            {
+                "synod_admin@eoc.et" => "synod@eoc.et",
+                "diocese_admin@eoc.et" => "diocese@eoc.et",
+                "wreda_admin@eoc.et" or "intermediate_unit_admin@eoc.et" => "woreda@eoc.et",
+                "church_admin@eoc.et" => "admin@eoc.et",
+                "treasurer@eoc.et" => "cashier@eoc.et",
+                "financial_controller@eoc.et" => "controller@eoc.et",
+                _ => null
+            };
+            if (newEmail != null && !users.Any(other => other.Email == newEmail))
+            {
+                u.Email = newEmail;
+                changed = true;
+            }
+
+            if (!u.OrganizationId.HasValue)
+            {
+                long? orgId = null;
+                if (u.ChurchId.HasValue)
+                    orgId = orgs.FirstOrDefault(o => o.LegacyChurchId == u.ChurchId.Value)?.Id;
+                else if (u.IntermediateUnitId.HasValue)
+                    orgId = orgs.FirstOrDefault(o => o.LegacyIntermediateUnitId == u.IntermediateUnitId.Value)?.Id;
+                else if (u.DioceseId.HasValue)
+                    orgId = orgs.FirstOrDefault(o => o.LegacyDioceseId == u.DioceseId.Value)?.Id;
+                else
+                    orgId = patriarchate.Id;
+
+                if (orgId.HasValue)
+                {
+                    u.OrganizationId = orgId;
+                    changed = true;
+                }
+            }
+        }
+        if (changed)
+        {
+            await db.SaveChangesAsync();
+        }
+    }
+
     public static async Task SeedDevelopmentDataAsync(
         AppDbContext db,
         IPasswordHasher<User> hasher,
@@ -18,6 +183,7 @@ public static class DbSeeder
 
         if (await db.Dioceses.AnyAsync() || await db.Users.AnyAsync())
         {
+            await EnsureSrsOrganizationsAndRolesSyncedAsync(db);
             return;
         }
 
@@ -102,7 +268,7 @@ public static class DbSeeder
         await db.SaveChangesAsync();
 
         // 5. Users (all 7 roles + assigned Bishops, password: 123456)
-        var synodEmail = (config["SeedAdmin:Email"]?.Trim() is { Length: > 0 } cfgEmail ? cfgEmail : "abune@eoc.et").ToLowerInvariant();
+        var synodEmail = (config["SeedAdmin:Email"]?.Trim() is { Length: > 0 } cfgEmail ? cfgEmail : "synod@eoc.et").ToLowerInvariant();
         var synodName = config["SeedAdmin:Name"]?.Trim() is { Length: > 0 } cfgName ? cfgName : "Abune Mathias";
         var defaultPassword = config["SeedAdmin:Password"] is { Length: >= 6 } cfgPass ? cfgPass : "123456";
 
@@ -124,25 +290,25 @@ public static class DbSeeder
             return u;
         }
 
+        // Canonical SRS 4 roles: 1=ADMIN, 2=CASHIER, 3=CONTROLLER, 4=MEMBER
         var synodAdmin = MakeUser(synodName, synodEmail, 1);
-        var bishopAddis = MakeUser("Abune Melketsedek", "bishop.aa@eoc.et", 2, dioceseId: addisDiocese.Id);
-        var bishopBahirDar = MakeUser("Abune Abraham", "bishop.bd@eoc.et", 2, dioceseId: bahirDarDiocese.Id);
-        var weredaAdmin = MakeUser("Keshi Dawit", "wereda@eoc.et", 8, dioceseId: addisDiocese.Id, unitId: boleUnit.Id);
-        var churchAdmin = MakeUser("Aleka Tekle", "church@eoc.et", 3, dioceseId: addisDiocese.Id, unitId: boleUnit.Id, churchId: boleMedhanealem.Id);
-        var treasurer = MakeUser("Dn. Kidane", "treasurer@eoc.et", 4, dioceseId: addisDiocese.Id, unitId: boleUnit.Id, churchId: boleMedhanealem.Id);
-        var auditor = MakeUser("Memhir Berhanu", "auditor@eoc.et", 5, dioceseId: addisDiocese.Id, unitId: boleUnit.Id, churchId: boleMedhanealem.Id);
-        var member = MakeUser("Selamawit Tadesse", "member@eoc.et", 7, dioceseId: addisDiocese.Id, churchId: boleMedhanealem.Id);
+        var bishopAddis = MakeUser("Abune Melketsedek", "diocese@eoc.et", 1, dioceseId: addisDiocese.Id);
+        var weredaAdmin = MakeUser("Keshi Dawit", "woreda@eoc.et", 1, dioceseId: addisDiocese.Id, unitId: boleUnit.Id);
+        var churchAdmin = MakeUser("Aleka Tekle", "admin@eoc.et", 1, dioceseId: addisDiocese.Id, unitId: boleUnit.Id, churchId: boleMedhanealem.Id);
+        var treasurer = MakeUser("Dn. Kidane", "cashier@eoc.et", 2, dioceseId: addisDiocese.Id, unitId: boleUnit.Id, churchId: boleMedhanealem.Id);
+        var auditor = MakeUser("Memhir Berhanu", "controller@eoc.et", 3, dioceseId: addisDiocese.Id, unitId: boleUnit.Id, churchId: boleMedhanealem.Id);
+        var member = MakeUser("Selamawit Tadesse", "member@eoc.et", 4, dioceseId: addisDiocese.Id, churchId: boleMedhanealem.Id);
 
         db.Users.AddRange(
             synodAdmin,
             bishopAddis,
-            bishopBahirDar,
             weredaAdmin,
             churchAdmin,
             treasurer,
             auditor,
             member);
         await db.SaveChangesAsync();
+        await EnsureSrsOrganizationsAndRolesSyncedAsync(db);
 
         var now = DateTime.UtcNow;
 
@@ -231,7 +397,7 @@ public static class DbSeeder
                 ChurchId = stGeorgeBahirDar.Id,
                 DepartmentId = choirDept.Id,
                 CreatedBy = synodAdmin.Id,
-                ApprovedBy = bishopBahirDar.Id,
+                ApprovedBy = bishopAddis.Id,
                 Description = "Regional feast day contribution",
                 PaymentMethod = "Telebirr"
             });

@@ -36,7 +36,11 @@ fun DioceseDashboardScreen(
     viewModel: FinancialViewModel,
     modifier: Modifier = Modifier,
     overrideDioceseId: Long? = null,
-    onNavigate: (String) -> Unit = {}
+    onNavigate: (String) -> Unit = {},
+    onLogout: () -> Unit = {
+        viewModel.logout()
+        onNavigate(Screen.Login.route)
+    }
 ) {
     // Data collection
     val churches by viewModel.churches.collectAsState(initial = emptyList())
@@ -137,14 +141,21 @@ fun DioceseDashboardScreen(
                                 leadingIcon = { Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null) },
                                 onClick = { 
                                     showMenu = false
-                                    viewModel.logout()
-                                    onNavigate("login")
+                                    onLogout()
                                 }
                             )
                         }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = OrthodoxBlue)
+            )
+        },
+        bottomBar = {
+            RoleNavigationBar(
+                role = UserRole.ADMIN,
+                organizationType = OrganizationTypes.DIOCESE,
+                currentRoute = Screen.DioceseDashboard.baseRoute,
+                onNavigate = onNavigate
             )
         },
         floatingActionButton = {

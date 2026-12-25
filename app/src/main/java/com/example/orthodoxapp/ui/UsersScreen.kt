@@ -47,8 +47,8 @@ fun UsersScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
             TopAppBar(
                 title = { 
                     Column {
-                        Text("Member Management", fontWeight = FontWeight.Bold, color = PureLinen)
-                        Text("Parish Registry", style = MaterialTheme.typography.labelSmall, color = OrthodoxGold)
+                        Text("Staff & User Management", fontWeight = FontWeight.Bold, color = PureLinen)
+                        Text("Role & Scope Registry", style = MaterialTheme.typography.labelSmall, color = OrthodoxGold)
                     }
                 },
                 navigationIcon = {
@@ -76,6 +76,97 @@ fun UsersScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                 .padding(padding)
                 .background(BackgroundLight)
         ) {
+            var selectedTab by remember { mutableStateOf(0) }
+            val pendingMembers by viewModel.pendingMembers.collectAsState()
+            var rejectingMemberId by remember { mutableStateOf<Long?>(null) }
+            var rejectReason by remember { mutableStateOf("") }
+
+            LaunchedEffect(Unit) {
+                viewModel.loadPendingMembers()
+            }
+
+            if (rejectingMemberId != null) {
+                AlertDialog(
+                    onDismissRequest = { rejectingMemberId = null; rejectReason = "" },
+                    title = { Text("Reject Member Registration") },
+                    text = {
+                        OutlinedTextField(
+                            value = rejectReason,
+                            onValueChange = { rejectReason = it },
+                            label = { Text("Rejection Reason *") },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    },
+                    confirmButton = {
+                        Button(
+                            onClick = {
+                                val id = rejectingMemberId
+                                if (id != null && rejectReason.isNotBlank()) {
+                                    viewModel.rejectPendingMember(id, rejectReason)
+                                    rejectingMemberId = null
+                                    rejectReason = ""
+                                }
+                            },
+                            enabled = rejectReason.isNotBlank(),
+                            colors = ButtonDefaults.buttonColors(containerColor = ErrorRed)
+                        ) { Text("Reject") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { rejectingMemberId = null; rejectReason = "" }) { Text("Cancel") }
+                    }
+                )
+            }
+
+            TabRow(selectedTabIndex = selectedTab, containerColor = SurfaceWhite, contentColor = OrthodoxBlue) {
+                Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Directory (${users.size})") })
+                Tab(selected = selectedTab == 1, onClick = { selectedTab = 1; viewModel.loadPendingMembers() }, text = { Text("Pending (${pendingMembers.size})") })
+            }
+
+            if (selectedTab == 1) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (pendingMembers.isEmpty()) {
+                        item {
+                            Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                                Text("No pending member verifications.", color = TextSecondary)
+                            }
+                        }
+                    } else {
+                        items(pendingMembers) { pm ->
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(containerColor = SurfaceWhite)
+                            ) {
+                                Column(modifier = Modifier.padding(16.dp)) {
+                                    Text(pm.name, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = TextPrimary)
+                                    Text("Phone: ${pm.phone ?: "N/A"} • Code: ${pm.memberCode ?: "N/A"}", fontSize = 12.sp, color = TextSecondary)
+                                    Text("Church: ${pm.churchName ?: pm.organizationName ?: "Assigned Parish"}", fontSize = 12.sp, color = TextSecondary)
+                                    if (!pm.address.isNullOrBlank()) {
+                                        Text("Address: ${pm.address}", fontSize = 12.sp, color = TextSecondary)
+                                    }
+                                    Spacer(Modifier.height(10.dp))
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Button(
+                                            onClick = { viewModel.approvePendingMember(pm.id) },
+                                            modifier = Modifier.weight(1f),
+                                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF059669))
+                                        ) { Text("Approve") }
+                                        OutlinedButton(
+                                            onClick = { rejectingMemberId = pm.id },
+                                            modifier = Modifier.weight(1f),
+                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = ErrorRed)
+                                        ) { Text("Reject") }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
             var searchQuery by remember { mutableStateOf("") }
             
             OutlinedTextField(
@@ -117,6 +208,7 @@ fun UsersScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                     )
                 }
             }
+            }
         }
     }
 
@@ -128,12 +220,9 @@ fun UsersScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
             onDismiss = { showAddUserDialog = false },
             onConfirm = { name, email, roleName, churchId, dioceseId ->
                 val roleId = when(roleName) {
-                    "Synod Admin" -> com.example.orthodoxapp.utils.Constants.ROLE_SYNOD_ADMIN
-                    "Diocese Admin" -> com.example.orthodoxapp.utils.Constants.ROLE_DIOCESE_ADMIN
-                    "Intermediate Unit Admin" -> com.example.orthodoxapp.utils.Constants.ROLE_INTERMEDIATE_UNIT_ADMIN
-                    "Church Admin" -> com.example.orthodoxapp.utils.Constants.ROLE_CHURCH_ADMIN
-                    "Treasurer" -> com.example.orthodoxapp.utils.Constants.ROLE_TREASURER
-                    "Financial Controller" -> com.example.orthodoxapp.utils.Constants.ROLE_FINANCIAL_CONTROLLER
+                    "Admin" -> com.example.orthodoxapp.utils.Constants.ROLE_ADMIN
+                    "Cashier" -> com.example.orthodoxapp.utils.Constants.ROLE_CASHIER
+                    "Controller / Auditor" -> com.example.orthodoxapp.utils.Constants.ROLE_CONTROLLER
                     else -> com.example.orthodoxapp.utils.Constants.ROLE_MEMBER
                 }
                 
@@ -243,19 +332,16 @@ fun UserCard(user: User, onResetPasswordClick: () -> Unit = {}) {
                 Spacer(Modifier.height(4.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val roleName = when(user.roleId) {
-                        1L -> "Synod Admin"
-                        2L -> "Diocese Admin"
-                        8L -> "Unit Admin"
-                        3L -> "Church Admin"
-                        4L -> "Treasurer"
-                        5L -> "Controller"
+                        1L, 8L -> "Admin"
+                        2L -> "Cashier"
+                        3L, 5L -> "Controller"
                         else -> "Member"
                     }
                     Surface(
                         shape = RoundedCornerShape(8.dp),
                         color = when(user.roleId) {
-                            1L -> ErrorRed.copy(alpha = 0.1f)
-                            2L, 3L -> OrthodoxGold.copy(alpha = 0.1f)
+                            1L, 8L -> ErrorRed.copy(alpha = 0.1f)
+                            2L -> OrthodoxGold.copy(alpha = 0.1f)
                             else -> InfoBlue.copy(alpha = 0.1f)
                         }
                     ) {
@@ -265,8 +351,8 @@ fun UserCard(user: User, onResetPasswordClick: () -> Unit = {}) {
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                             color = when(user.roleId) {
-                                1L -> ErrorRed
-                                2L, 3L -> OrthodoxGoldDark
+                                1L, 8L -> ErrorRed
+                                2L -> OrthodoxGoldDark
                                 else -> InfoBlue
                             }
                         )
@@ -297,21 +383,16 @@ fun AddUserDialog(
     val dioceses by viewModel.dioceses.collectAsState()
     val churches by viewModel.churches.collectAsState()
     val currentRole by viewModel.currentRole.collectAsState()
-    val availableRoles = remember(currentRole) {
+    val currentUser by viewModel.currentUser.collectAsState()
+    val availableRoles = remember(currentRole, currentUser) {
         when (currentRole) {
-            com.example.orthodoxapp.data.model.UserRole.SYNOD_ADMIN -> listOf(
-                "Member", "Treasurer", "Financial Controller", "Church Admin",
-                "Intermediate Unit Admin", "Diocese Admin", "Synod Admin"
-            )
-            com.example.orthodoxapp.data.model.UserRole.DIOCESE_ADMIN -> listOf(
-                "Member", "Treasurer", "Financial Controller", "Church Admin", "Intermediate Unit Admin"
-            )
-            com.example.orthodoxapp.data.model.UserRole.INTERMEDIATE_UNIT_ADMIN -> listOf(
-                "Member", "Treasurer", "Financial Controller", "Church Admin"
-            )
-            com.example.orthodoxapp.data.model.UserRole.CHURCH_ADMIN -> listOf(
-                "Member", "Treasurer", "Financial Controller"
-            )
+            com.example.orthodoxapp.data.model.UserRole.ADMIN -> {
+                if (currentUser?.churchId != null) {
+                    listOf("Member", "Cashier", "Controller / Auditor")
+                } else {
+                    listOf("Member", "Cashier", "Controller / Auditor", "Admin")
+                }
+            }
             else -> listOf("Member")
         }
     }
@@ -391,7 +472,7 @@ fun AddUserDialog(
                 }
 
                 // Church Selector for Church-level roles
-                if (selectedRole in listOf("Church Admin", "Treasurer", "Financial Controller", "Member")) {
+                if (selectedRole in listOf("Admin", "Cashier", "Controller / Auditor", "Member")) {
                     var expandedChurch by remember { mutableStateOf(false) }
                     val filteredChurches = churches.filter { it.dioceseId == selectedDioceseId }
                     

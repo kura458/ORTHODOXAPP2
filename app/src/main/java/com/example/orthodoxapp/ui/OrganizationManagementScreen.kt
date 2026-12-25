@@ -21,6 +21,7 @@ import androidx.compose.foundation.clickable
 import com.example.orthodoxapp.data.model.UserRole
 import com.example.orthodoxapp.data.model.Diocese
 import com.example.orthodoxapp.data.model.Church
+import com.example.orthodoxapp.data.model.OrganizationTypes
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -32,14 +33,30 @@ fun OrganizationManagementScreen(
 ) {
     val churches by viewModel.churches.collectAsState(initial = emptyList())
     val dioceses by viewModel.dioceses.collectAsState(initial = emptyList())
+    val organizations by viewModel.organizations.collectAsState(initial = emptyList())
     val role by viewModel.currentRole.collectAsState()
 
     LaunchedEffect(Unit) {
         viewModel.refreshOrganizations()
     }
     
-    val tabs = remember(role) {
-        if (role == UserRole.SYNOD_ADMIN) listOf("Dioceses", "Churches") else listOf("Churches")
+    val currentUser by viewModel.currentUser.collectAsState()
+    val tabs = remember(role, currentUser) {
+        if (role != UserRole.ADMIN) {
+            listOf("Churches")
+        } else {
+            when (currentUser?.organizationType?.uppercase()) {
+                OrganizationTypes.PATRIARCHATE -> listOf("Dioceses", "Woredas", "Churches")
+                OrganizationTypes.DIOCESE,
+                OrganizationTypes.WOREDA -> listOf("Woredas", "Churches")
+                OrganizationTypes.LOCAL_CHURCH -> listOf("Churches")
+                else -> when {
+                    currentUser?.churchId != null -> listOf("Churches")
+                    currentUser?.intermediateUnitId != null || currentUser?.dioceseId != null -> listOf("Woredas", "Churches")
+                    else -> listOf("Dioceses", "Woredas", "Churches")
+                }
+            }
+        }
     }
     var selectedTab by remember { mutableStateOf(0) }
 
@@ -91,6 +108,7 @@ fun OrganizationManagementScreen(
                 onClick = {
                     val currentType = when (currentTabTitle) {
                         "Dioceses" -> "Diocese"
+                        "Woredas" -> "Woreda"
                         "Churches" -> "Church"
                         else -> null
                     }
@@ -131,7 +149,25 @@ fun OrganizationManagementScreen(
                                 subtitle = "Bishop: ${diocese.bishopName ?: "Not Assigned"}", 
                                 icon = Icons.Default.Public,
                                 onEdit = { onEditClick("Diocese", diocese.id) },
-                                onClick = { selectedTab = tabs.indexOf("Churches") }
+                                onClick = {
+                                    val idx = tabs.indexOf("Woredas")
+                                    if (idx >= 0) selectedTab = idx
+                                }
+                            )
+                        }
+                    }
+                    "Woredas" -> {
+                        val woredas = organizations.filter { it.organizationType == OrganizationTypes.WOREDA }
+                        items(woredas) { woreda ->
+                            val parentName = woreda.parentOrganizationName ?: "Assigned Diocese"
+                            OrgItemCard(
+                                title = woreda.name,
+                                subtitle = "Diocese: $parentName" + (woreda.leaderName?.let { " • $it" } ?: ""),
+                                icon = Icons.Default.AccountTree,
+                                onClick = {
+                                    val idx = tabs.indexOf("Churches")
+                                    if (idx >= 0) selectedTab = idx
+                                }
                             )
                         }
                     }
@@ -145,7 +181,7 @@ fun OrganizationManagementScreen(
                                 subtitle = "Diocese: $parentDiocese", 
                                 icon = Icons.Default.Church,
                                 onEdit = { onEditClick("Church", church.id) },
-                                showAdminAction = role == UserRole.SYNOD_ADMIN || role == UserRole.DIOCESE_ADMIN,
+                                showAdminAction = role == UserRole.ADMIN && currentUser?.churchId == null,
                                 onAdminClick = { 
                                     targetingChurchId = church.id
                                     targetingChurchName = church.name

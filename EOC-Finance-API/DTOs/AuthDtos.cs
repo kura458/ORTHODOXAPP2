@@ -6,11 +6,58 @@ namespace EOC.Finance.API.DTOs
     public class LoginDto
     {
         [Required]
-        [EmailAddress]
         public string Email { get; set; } = string.Empty;
 
         [Required]
         public string Password { get; set; } = string.Empty;
+    }
+
+    public class MemberRegisterDto
+    {
+        [Required]
+        [MaxLength(150)]
+        public string FullName { get; set; } = string.Empty;
+
+        [Required]
+        [MaxLength(30)]
+        public string Phone { get; set; } = string.Empty;
+
+        [EmailAddress]
+        public string? Email { get; set; }
+
+        [Required]
+        [MaxLength(250)]
+        public string Address { get; set; } = string.Empty;
+
+        [Required]
+        public long ChurchId { get; set; }
+
+        [MaxLength(50)]
+        public string? MemberCode { get; set; }
+
+        [Required]
+        [MinLength(6)]
+        public string Password { get; set; } = string.Empty;
+
+        [Required]
+        public string ConfirmPassword { get; set; } = string.Empty;
+    }
+
+    public class MemberRegisterResponseDto
+    {
+        public long UserId { get; set; }
+        public string MemberCode { get; set; } = string.Empty;
+        public string VerificationStatus { get; set; } = "PENDING_VERIFICATION";
+        public string Message { get; set; } = string.Empty;
+        public string? LocalChurchAdminName { get; set; }
+        public string? LocalChurchAdminPhone { get; set; }
+    }
+
+    public class RejectMemberDto
+    {
+        [Required]
+        [MaxLength(500)]
+        public string Reason { get; set; } = string.Empty;
     }
 
     public class AuthResponseDto
@@ -32,6 +79,9 @@ namespace EOC.Finance.API.DTOs
         [Required]
         public long RoleId { get; set; }
 
+        public string? Phone { get; set; }
+        public bool IsActive { get; set; } = true;
+        public long? OrganizationId { get; set; }
         public long? ChurchId { get; set; }
         public long? DioceseId { get; set; }
         public long? IntermediateUnitId { get; set; }
@@ -111,6 +161,16 @@ namespace EOC.Finance.API.DTOs
         public string Name { get; set; } = string.Empty;
 
         public string? Phone { get; set; }
+    }
+
+    public class ChangePasswordDto
+    {
+        [Required]
+        public string CurrentPassword { get; set; } = string.Empty;
+
+        [Required]
+        [MinLength(6)]
+        public string NewPassword { get; set; } = string.Empty;
     }
 
     public class AdminResetPasswordDto

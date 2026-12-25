@@ -51,6 +51,19 @@ object MoneyUtils {
         return acc.setScale(2, RoundingMode.HALF_UP)
     }
 
+    private val TRANSACTION_REF_REGEX = Regex("^(REC|EXP|TLB|BNK|TXN|REF)-\\d{8}-\\d{6}$")
+
+    fun generateRealisticReference(prefix: String): String {
+        val datePart = java.text.SimpleDateFormat("yyyyMMdd", Locale.US).format(java.util.Date())
+        val randomPart = kotlin.random.Random.nextInt(100000, 1000000)
+        return "${prefix.uppercase()}-$datePart-$randomPart"
+    }
+
+    fun normalizeTransactionReferenceOrNull(raw: String?): String? {
+        val trimmed = raw?.trim()?.uppercase() ?: return null
+        return trimmed.takeIf { TRANSACTION_REF_REGEX.matches(it) }
+    }
+
     fun formatBigDecimal(amount: BigDecimal, currency: String = "ETB"): String {
         val formatter = NumberFormat.getNumberInstance(Locale.US).apply {
             minimumFractionDigits = 2

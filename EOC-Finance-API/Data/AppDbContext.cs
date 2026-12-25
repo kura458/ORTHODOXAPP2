@@ -10,6 +10,7 @@ namespace EOC.Finance.API.Data
         public DbSet<User> Users { get; set; }
         public DbSet<UserPermission> UserPermissions { get; set; }
         public DbSet<PasswordResetChallenge> PasswordResetChallenges { get; set; }
+        public DbSet<Organization> Organizations { get; set; }
         public DbSet<Diocese> Dioceses { get; set; }
         public DbSet<IntermediateUnit> IntermediateUnits { get; set; }
         public DbSet<Church> Churches { get; set; }
@@ -47,7 +48,23 @@ namespace EOC.Finance.API.Data
                 .HasForeignKey(p => p.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
 
-            // Set up 5-level hierarchy relationships (Synod -> Diocese -> IntermediateUnit -> Church -> ChurchDepartment)
+            // Set up unified 4-level Organization hierarchy (Patriarchate -> Diocese -> Woreda -> LocalChurch)
+            modelBuilder.Entity<Organization>()
+                .HasOne(o => o.ParentOrganization)
+                .WithMany(o => o.Children)
+                .HasForeignKey(o => o.ParentOrganizationId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            modelBuilder.Entity<Organization>()
+                .HasIndex(o => new { o.OrganizationType, o.ParentOrganizationId });
+
+            modelBuilder.Entity<User>()
+                .HasOne(u => u.Organization)
+                .WithMany()
+                .HasForeignKey(u => u.OrganizationId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            // Legacy hierarchy tables retained for non-destructive migration compatibility
             modelBuilder.Entity<IntermediateUnit>()
                 .HasOne(u => u.Diocese)
                 .WithMany()
