@@ -130,7 +130,7 @@ fun DioceseDashboardScreen(
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text("Profile") },
+                                text = { Text(strings.profile) },
                                 leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) },
                                 onClick = { 
                                     showMenu = false
@@ -138,7 +138,7 @@ fun DioceseDashboardScreen(
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text("Logout") },
+                                text = { Text(strings.signOut) },
                                 leadingIcon = { Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null) },
                                 onClick = { 
                                     showMenu = false
@@ -191,7 +191,7 @@ fun DioceseDashboardScreen(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(Icons.Default.AccountBalance, contentDescription = null, tint = OrthodoxGold, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(8.dp))
-                                    Text("Aggregate Treasury Balance", color = OrthodoxGold, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp)
+                                    Text(strings.aggregateTreasuryBalance, color = OrthodoxGold, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp)
                                 }
                                 Spacer(Modifier.height(4.dp))
                                 Text(formatCurrency((totalIncome - totalExpense).toDouble()), color = PureLinen, fontSize = 34.sp, fontWeight = FontWeight.Black)
@@ -201,7 +201,7 @@ fun DioceseDashboardScreen(
                             Surface(color = PureLinen.copy(alpha = 0.1f), shape = RoundedCornerShape(12.dp)) {
                                 Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                     Text("${churchesInThisDiocese.size}", color = PureLinen, fontWeight = FontWeight.Black, fontSize = 18.sp)
-                                    Text("PARISHES", color = PureLinen.copy(alpha = 0.6f), fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                                    Text(strings.parishesLabel, color = PureLinen.copy(alpha = 0.6f), fontSize = 8.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -213,11 +213,11 @@ fun DioceseDashboardScreen(
                         // Monthly Breakdown
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Column {
-                                Text("This Month Income", color = PureLinen.copy(alpha = 0.5f), fontSize = 11.sp)
+                                Text(strings.thisMonthIncome, color = PureLinen.copy(alpha = 0.5f), fontSize = 11.sp)
                                 Text(formatCompact(monthlyIncome.toDouble()), color = SuccessGreen, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                             }
                             Column(horizontalAlignment = Alignment.End) {
-                                Text("This Month Expense", color = PureLinen.copy(alpha = 0.5f), fontSize = 11.sp)
+                                Text(strings.thisMonthExpense, color = PureLinen.copy(alpha = 0.5f), fontSize = 11.sp)
                                 Text(formatCompact(monthlyExpense.toDouble()), color = Color(0xFFFF6B6B), fontWeight = FontWeight.Bold, fontSize = 16.sp)
                             }
                         }
@@ -234,7 +234,7 @@ fun DioceseDashboardScreen(
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Icon(Icons.Default.Warning, contentDescription = null, tint = OrthodoxGold, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(12.dp))
-                                        Text("$pendingCount Awaiting Blessing", color = OrthodoxGold, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                        Text("$pendingCount ${strings.awaitingBlessing}", color = OrthodoxGold, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                                     }
                                     Text(formatCompact(pendingAmount.toDouble()), color = OrthodoxGold, fontSize = 14.sp, fontWeight = FontWeight.Black)
                                 }
@@ -248,10 +248,10 @@ fun DioceseDashboardScreen(
             item {
                 Column {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Awaiting Diocese Blessing", fontWeight = FontWeight.Black, fontSize = 20.sp, color = TextPrimary)
+                        Text(strings.awaitingBlessing, fontWeight = FontWeight.Black, fontSize = 20.sp, color = TextPrimary)
                         if (pendingRecords.isNotEmpty()) {
                             TextButton(onClick = { onNavigate("approvals") }) {
-                                Text("View All Approvals", color = OrthodoxBlue, fontWeight = FontWeight.Bold)
+                                Text(strings.viewAllApprovals, color = OrthodoxBlue, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -294,14 +294,14 @@ fun DioceseDashboardScreen(
                                             colors = ButtonDefaults.outlinedButtonColors(contentColor = ErrorRed),
                                             border = androidx.compose.foundation.BorderStroke(1.dp, ErrorRed.copy(alpha = 0.3f))
                                         ) {
-                                            Text("Reject")
+                                            Text(strings.reject)
                                         }
                                         Button(
                                             onClick = { viewModel.approveIncome(record.id) },
                                             modifier = Modifier.weight(1f),
                                             colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen)
                                         ) {
-                                            Text("Approve")
+                                            Text(strings.approve)
                                         }
                                     }
                                 }
@@ -315,14 +315,14 @@ fun DioceseDashboardScreen(
             item {
                 Column {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Church-Level Control", fontWeight = FontWeight.Black, fontSize = 20.sp, color = TextPrimary)
-                        TextButton(onClick = { onNavigate("org_management") }) { Text("Manage All Parishes", fontWeight = FontWeight.Bold) }
+                        Text(strings.churchLevelControl, fontWeight = FontWeight.Black, fontSize = 20.sp, color = TextPrimary)
+                        TextButton(onClick = { onNavigate("org_management") }) { Text(strings.manageAllParishes, fontWeight = FontWeight.Bold) }
                     }
                     Spacer(Modifier.height(16.dp))
                     
                     if (churchesInThisDiocese.isEmpty()) {
                         Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), color = SurfaceWhite) {
-                            Text("No parishes found in this diocese.", color = TextSecondary, modifier = Modifier.padding(24.dp))
+                            Text(strings.noParishesInDiocese, color = TextSecondary, modifier = Modifier.padding(24.dp))
                         }
                     } else {
                         churchesInThisDiocese.forEach { church ->
@@ -374,7 +374,7 @@ fun DioceseDashboardScreen(
                                             }
                                             Column(horizontalAlignment = Alignment.End) {
                                                 Text("ETB ${String.format(Locale.getDefault(), "%,.0f", cBalance)}", fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 14.sp)
-                                                Text("Balance", fontSize = 10.sp, color = TextSecondary)
+                                                Text(strings.balanceLabel, fontSize = 10.sp, color = TextSecondary)
                                             }
                                         }
                                     }
@@ -673,12 +673,13 @@ fun ChurchListContent(churches: List<Church>, onNavigate: (String) -> Unit) {
 
 @Composable
 fun FinancialContent(incomes: List<Income>, expenses: List<Expense>, format: (Double) -> String) {
+    val strings = com.example.orthodoxapp.util.LocalAppStrings.current
     LazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        item { Text("Recent Diocese Income", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = TextPrimary) }
+        item { Text(strings.recentDioceseIncome, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = TextPrimary) }
         items(incomes.take(5)) { income: Income ->
             FinancialRow(income.source, format(income.amount.toDouble()), SuccessGreen, Icons.Default.ArrowCircleUp)
         }
-        item { Spacer(Modifier.height(16.dp)); Text("Recent Diocese Expenses", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = TextPrimary) }
+        item { Spacer(Modifier.height(16.dp)); Text(strings.recentDioceseExpenses, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = TextPrimary) }
         items(expenses.take(5)) { expense: Expense ->
             FinancialRow(expense.category, format(expense.amount.toDouble()), ErrorRed, Icons.Default.ArrowCircleDown)
         }

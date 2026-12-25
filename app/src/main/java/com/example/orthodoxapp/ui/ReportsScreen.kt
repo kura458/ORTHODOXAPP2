@@ -37,11 +37,14 @@ fun ReportsScreen(
     val serverTotals by viewModel.serverTotals.collectAsState()
 
     LaunchedEffect(Unit) {
+        viewModel.refreshData()
         viewModel.fetchServerApprovedTotals("ETB")
     }
     
+    val strings = com.example.orthodoxapp.util.LocalAppStrings.current
     var selectedTab by remember { mutableIntStateOf(1) } // 0: Daily, 1: Monthly, 2: Annual
-    val tabs = listOf("Daily", "Monthly", "Annual")
+    var selectedStatusFilter by remember { mutableIntStateOf(0) } // 0: All, 1: Approved, 2: Pending Approvals
+    val tabs = listOf(strings.daily, strings.monthly, strings.annual)
 
     val calendar = java.util.Calendar.getInstance()
     
@@ -74,17 +77,28 @@ fun ReportsScreen(
 
     val filteredIncome = incomeRecords.filter { it.status.equals("APPROVED", ignoreCase = true) && it.date >= startTime }
     val filteredExpense = expenseRecords.filter { it.status.equals("APPROVED", ignoreCase = true) && it.date >= startTime }
+    val pendingIncome = incomeRecords.filter {
+        (it.status.equals("PENDING", ignoreCase = true) || it.status.equals("SUBMITTED", ignoreCase = true)) &&
+            it.date >= startTime
+    }
+    val pendingExpense = expenseRecords.filter {
+        (it.status.equals("PENDING", ignoreCase = true) || it.status.equals("SUBMITTED", ignoreCase = true)) &&
+            it.date >= startTime
+    }
 
     val totalIncome = filteredIncome.fold(java.math.BigDecimal.ZERO) { acc, item -> acc + item.amount }
     val totalExpense = filteredExpense.fold(java.math.BigDecimal.ZERO) { acc, item -> acc + item.amount }
     val net = totalIncome - totalExpense
+    val pendingIncomeTotal = pendingIncome.fold(java.math.BigDecimal.ZERO) { acc, item -> acc + item.amount }
+    val pendingExpenseTotal = pendingExpense.fold(java.math.BigDecimal.ZERO) { acc, item -> acc + item.amount }
+    val totalPendingCount = pendingIncome.size + pendingExpense.size
 
     Scaffold(
         modifier = modifier,
         topBar = {
             Column {
                 TopAppBar(
-                    title = { Text("Financial Reports", fontWeight = FontWeight.Bold, color = PureLinen) },
+                    title = { Text(strings.financialReports, fontWeight = FontWeight.Bold, color = PureLinen) },
                     navigationIcon = {
                         IconButton(onClick = onBack) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = PureLinen)
@@ -139,7 +153,7 @@ fun ReportsScreen(
             // 1. Total Summary Cards
             item {
                 Text(
-                    text = "${tabs[selectedTab]} Summary",
+                    text = "${tabs[selectedTab]} ${strings.summary}",
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 20.sp,
                     color = TextPrimary
@@ -152,11 +166,43 @@ fun ReportsScreen(
                     elevation = CardDefaults.cardElevation(2.dp)
                 ) {
                     Column(modifier = Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                        ReportFinancialRow("Total Income", totalIncome.toDouble(), SuccessGreen, Icons.AutoMirrored.Filled.TrendingUp)
+                        ReportFinancialRow(strings.totalIncome, totalIncome.toDouble(), SuccessGreen, Icons.AutoMirrored.Filled.TrendingUp)
                         HorizontalDivider(color = Color.LightGray.copy(alpha = 0.3f))
-                        ReportFinancialRow("Total Expense", totalExpense.toDouble(), ErrorRed, Icons.AutoMirrored.Filled.TrendingDown)
+                        ReportFinancialRow(strings.totalExpense, totalExpense.toDouble(), ErrorRed, Icons.AutoMirrored.Filled.TrendingDown)
                         HorizontalDivider(color = Color.LightGray.copy(alpha = 0.3f))
-                        ReportFinancialRow("Net Balance", net.toDouble(), OrthodoxBlue, Icons.Default.AccountBalanceWallet)
+                        ReportFinancialRow(strings.netBalance, net.toDouble(), OrthodoxBlue, Icons.Default.AccountBalanceWallet)
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(24.dp),
+                    colors = CardDefaults.cardColors(containerColor = SurfaceWhite),
+                    elevation = CardDefaults.cardElevation(2.dp)
+                ) {
+                    Column(modifier = Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(strings.pendingApprovals, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = TextPrimary)
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = WarningOrange.copy(alpha = 0.14f)
+                            ) {
+                                Text(
+                                    text = "$totalPendingCount ${strings.pending}",
+                                    color = WarningOrange,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                        ReportFinancialRow("${strings.pendingIncome} (${pendingIncome.size})", pendingIncomeTotal.toDouble(), WarningOrange, Icons.Default.HourglassTop)
+                        HorizontalDivider(color = Color.LightGray.copy(alpha = 0.3f))
+                        ReportFinancialRow("${strings.pendingExpense} (${pendingExpense.size})", pendingExpenseTotal.toDouble(), WarningOrange, Icons.Default.PendingActions)
                     }
                 }
             }
@@ -173,7 +219,7 @@ fun ReportsScreen(
                     ) {
                         Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("PDF Report")
+                        Text(strings.pdfReport)
                     }
                     Button(
                         onClick = { com.example.orthodoxapp.util.ReportExportUtility.exportToExcel(context, filteredIncome, filteredExpense, "${tabs[selectedTab]} Financial Report") },
@@ -183,7 +229,7 @@ fun ReportsScreen(
                     ) {
                         Icon(Icons.Default.TableChart, contentDescription = null, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Excel")
+                        Text(strings.excelReport)
                     }
                 }
             }
@@ -197,7 +243,7 @@ fun ReportsScreen(
                     elevation = CardDefaults.cardElevation(2.dp)
                 ) {
                     Column(modifier = Modifier.padding(24.dp)) {
-                        Text("Annual Growth Analytics", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = TextPrimary)
+                        Text(strings.annualGrowthAnalytics, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = TextPrimary)
                         Spacer(Modifier.height(24.dp))
                         
                         val months = listOf("Sep", "Oct", "Nov", "Dec", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug")
@@ -250,15 +296,47 @@ fun ReportsScreen(
             // 4. Detailed Transaction List
             item {
                 Text(
-                    text = "Detailed Records (${tabs[selectedTab]})",
+                    text = "${strings.detailedRecords} (${tabs[selectedTab]})",
                     fontWeight = FontWeight.Bold,
                     fontSize = 18.sp,
                     color = TextPrimary,
                     modifier = Modifier.padding(top = 8.dp)
                 )
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = selectedStatusFilter == 0,
+                        onClick = { selectedStatusFilter = 0 },
+                        label = { Text(strings.all) }
+                    )
+                    FilterChip(
+                        selected = selectedStatusFilter == 1,
+                        onClick = { selectedStatusFilter = 1 },
+                        label = { Text(strings.approved) }
+                    )
+                    FilterChip(
+                        selected = selectedStatusFilter == 2,
+                        onClick = { selectedStatusFilter = 2 },
+                        label = { Text("${strings.pending} ($totalPendingCount)") }
+                    )
+                }
             }
 
-            if (filteredIncome.isEmpty() && filteredExpense.isEmpty()) {
+            val visibleIncome = when (selectedStatusFilter) {
+                1 -> filteredIncome
+                2 -> pendingIncome
+                else -> pendingIncome + filteredIncome
+            }
+            val visibleExpense = when (selectedStatusFilter) {
+                1 -> filteredExpense
+                2 -> pendingExpense
+                else -> pendingExpense + filteredExpense
+            }
+
+            if (visibleIncome.isEmpty() && visibleExpense.isEmpty()) {
                 item {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
@@ -266,44 +344,53 @@ fun ReportsScreen(
                         shape = RoundedCornerShape(16.dp)
                     ) {
                         Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                            Text("No records found for this period.", color = TextSecondary, fontSize = 14.sp)
+                            Text(
+                                if (selectedStatusFilter == 2) strings.noPendingForPeriod
+                                else strings.noRecordsForPeriod,
+                                color = TextSecondary,
+                                fontSize = 14.sp
+                            )
                         }
                     }
                 }
             } else {
                 // Show Income Records
-                if (filteredIncome.isNotEmpty()) {
+                if (visibleIncome.isNotEmpty()) {
                     item {
-                        Text("Income Source Details", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = SuccessGreen)
+                        Text(strings.incomeSourceDetails, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = SuccessGreen)
                     }
-                    items(filteredIncome.size) { index ->
-                        val record = filteredIncome[index]
+                    items(visibleIncome.size) { index ->
+                        val record = visibleIncome[index]
+                        val isPending = !record.status.equals("APPROVED", ignoreCase = true)
                         ReportTransactionItem(
                             title = record.source,
                             category = record.category ?: "Donation",
                             amount = record.amount.toDouble(),
                             date = record.date,
-                            color = SuccessGreen,
-                            icon = Icons.AutoMirrored.Filled.TrendingUp
+                            status = record.status,
+                            color = if (isPending) WarningOrange else SuccessGreen,
+                            icon = if (isPending) Icons.Default.HourglassTop else Icons.AutoMirrored.Filled.TrendingUp
                         )
                     }
                 }
 
                 // Show Expense Records
-                if (filteredExpense.isNotEmpty()) {
+                if (visibleExpense.isNotEmpty()) {
                     item {
                         Spacer(Modifier.height(16.dp))
-                        Text("Expense Breakdown", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = ErrorRed)
+                        Text(strings.expenseBreakdown, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = ErrorRed)
                     }
-                    items(filteredExpense.size) { index ->
-                        val record = filteredExpense[index]
+                    items(visibleExpense.size) { index ->
+                        val record = visibleExpense[index]
+                        val isPending = !record.status.equals("APPROVED", ignoreCase = true)
                         ReportTransactionItem(
                             title = record.description ?: "General Expense",
                             category = record.category,
                             amount = -record.amount.toDouble(),
                             date = record.date,
-                            color = ErrorRed,
-                            icon = Icons.AutoMirrored.Filled.TrendingDown
+                            status = record.status,
+                            color = if (isPending) WarningOrange else ErrorRed,
+                            icon = if (isPending) Icons.Default.PendingActions else Icons.AutoMirrored.Filled.TrendingDown
                         )
                     }
                 }
@@ -320,6 +407,7 @@ fun ReportTransactionItem(
     category: String,
     amount: Double,
     date: Long,
+    status: String,
     color: Color,
     icon: androidx.compose.ui.graphics.vector.ImageVector
 ) {
@@ -340,6 +428,19 @@ fun ReportTransactionItem(
             Column(modifier = Modifier.weight(1f)) {
                 Text(title, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = TextPrimary)
                 Text("$category • ${java.text.DateFormat.getDateInstance().format(date)}", fontSize = 12.sp, color = TextSecondary)
+                Spacer(Modifier.height(4.dp))
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = color.copy(alpha = 0.12f)
+                ) {
+                    Text(
+                        text = status.uppercase(),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = color,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                }
             }
             Text(
                 text = "${if (amount > 0) "+" else ""}${String.format(java.util.Locale.getDefault(), "%,.0f", amount)}",

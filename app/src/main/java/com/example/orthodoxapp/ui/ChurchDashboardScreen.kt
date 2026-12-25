@@ -289,15 +289,15 @@ fun ChurchDashboardScreen(
                                 }
                             },
                             dismissButton = {
-                                TextButton(onClick = { selectedRecord = null }) { Text("Close") }
+                                TextButton(onClick = { selectedRecord = null }) { Text(strings.close) }
                             }
                         )
                     }
 
                     Column {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("Awaiting Blessing", fontWeight = FontWeight.Black, fontSize = 20.sp, color = TextPrimary)
-                            Text("${pendingRecords.size} Pending", fontSize = 12.sp, color = WarningOrange, fontWeight = FontWeight.Bold)
+                            Text(strings.awaitingBlessing, fontWeight = FontWeight.Black, fontSize = 20.sp, color = TextPrimary)
+                            Text("${pendingRecords.size} ${strings.pending}", fontSize = 12.sp, color = WarningOrange, fontWeight = FontWeight.Bold)
                         }
                         Spacer(Modifier.height(16.dp))
                         pendingRecords.take(2).forEach { record ->
@@ -386,7 +386,7 @@ fun ChurchDashboardScreen(
             if (recentRecords.isEmpty()) {
                 item {
                     Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = SurfaceWhite) {
-                        Text("No recent activity recorded.", color = TextSecondary, modifier = Modifier.padding(24.dp))
+                        Text(strings.noRecentActivity, color = TextSecondary, modifier = Modifier.padding(24.dp))
                     }
                 }
             } else {

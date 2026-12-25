@@ -127,8 +127,8 @@ fun ApprovalsScreen(viewModel: FinancialViewModel, onBack: () -> Unit, @Suppress
             TopAppBar(
                 title = {
                     Column {
-                        Text("Financial Approvals", fontWeight = FontWeight.Bold, color = PureLinen)
-                        Text("Verify and authorize submitted records", style = MaterialTheme.typography.labelSmall, color = OrthodoxGold)
+                        Text(strings.financialApprovals, fontWeight = FontWeight.Bold, color = PureLinen)
+                        Text(strings.verifyAndAuthorize, style = MaterialTheme.typography.labelSmall, color = OrthodoxGold)
                     }
                 },
                 navigationIcon = {
@@ -194,12 +194,12 @@ fun ApprovalsScreen(viewModel: FinancialViewModel, onBack: () -> Unit, @Suppress
                 Tab(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
-                    text = { Text("Income (${pendingIncome.size})", fontWeight = FontWeight.Bold) }
+                    text = { Text("${strings.income} (${pendingIncome.size})", fontWeight = FontWeight.Bold) }
                 )
                 Tab(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
-                    text = { Text("Expenses (${pendingExpenses.size})", fontWeight = FontWeight.Bold) }
+                    text = { Text("${strings.expenses} (${pendingExpenses.size})", fontWeight = FontWeight.Bold) }
                 )
             }
 
@@ -238,8 +238,9 @@ fun PendingIncomeList(
     onReject: (Income) -> Unit,
     onSuggestCorrection: (Income) -> Unit = {}
 ) {
+    val strings = com.example.orthodoxapp.util.LocalAppStrings.current
     if (items.isEmpty()) {
-        EmptyState("No submitted income records waiting for approval.")
+        EmptyState(strings.noPendingIncome)
     } else {
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             items(items, key = { it.id }) { income ->
@@ -272,8 +273,9 @@ fun PendingExpenseList(
     onReject: (Expense) -> Unit,
     onSuggestCorrection: (Expense) -> Unit = {}
 ) {
+    val strings = com.example.orthodoxapp.util.LocalAppStrings.current
     if (items.isEmpty()) {
-        EmptyState("No submitted expense requests waiting for approval.")
+        EmptyState(strings.noPendingExpenses)
     } else {
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             items(items, key = { it.id }) { expense ->

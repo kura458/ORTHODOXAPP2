@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -30,11 +31,16 @@ import java.util.*
 @Composable
 fun AuditLogScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
     val auditLogs by viewModel.auditLogs.collectAsState()
+    val strings = com.example.orthodoxapp.util.LocalAppStrings.current
+
+    LaunchedEffect(Unit) {
+        viewModel.refreshData()
+    }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Audit & Transparency", fontWeight = FontWeight.Bold) },
+                title = { Text(strings.auditAndTransparency, fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
@@ -57,7 +63,7 @@ fun AuditLogScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
         ) {
             item {
                 Text(
-                    "System Events Log",
+                    strings.systemEventsLog,
                     color = Color.White,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -65,8 +71,25 @@ fun AuditLogScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                 )
             }
 
-            items(auditLogs) { log ->
-                AuditLogItem(log)
+            if (auditLogs.isEmpty()) {
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFF1A1A2E).copy(alpha = 0.7f)),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text(
+                            strings.noAuditLogsYet,
+                            color = Color.White.copy(alpha = 0.75f),
+                            fontSize = 14.sp,
+                            modifier = Modifier.padding(20.dp)
+                        )
+                    }
+                }
+            } else {
+                items(auditLogs) { log ->
+                    AuditLogItem(log)
+                }
             }
         }
     }

@@ -3,7 +3,6 @@ package com.example.orthodoxapp.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FactCheck
@@ -38,17 +37,22 @@ fun ControllerDashboardScreen(
     val isRefreshing by viewModel.isRefreshing.collectAsState()
     val refreshState by viewModel.refreshState.collectAsState()
 
-    val scopeName = currentUser?.organizationName ?: "Financial Oversight"
+    val strings = com.example.orthodoxapp.util.LocalAppStrings.current
+    val scopeName = currentUser?.organizationName ?: strings.financialOversight
     val pendingReviews = incomeRecords.count { it.status.equals("PENDING", true) || it.status.equals("SUBMITTED", true) } +
         expenseRecords.count { it.status.equals("PENDING", true) || it.status.equals("SUBMITTED", true) }
-    val approvedTotal = incomeRecords.filter { it.status.equals("APPROVED", true) }.sumOf { it.amount.toDouble() } -
-        expenseRecords.filter { it.status.equals("APPROVED", true) }.sumOf { it.amount.toDouble() }
+    val approvedIncome = incomeRecords.filter { it.status.equals("APPROVED", true) }.sumOf { it.amount.toDouble() }
+    val approvedExpense = expenseRecords.filter { it.status.equals("APPROVED", true) }.sumOf { it.amount.toDouble() }
+    val approvedTotal = approvedIncome - approvedExpense
     val rejectedCount = incomeRecords.count { it.status.equals("REJECTED", true) } +
         expenseRecords.count { it.status.equals("REJECTED", true) }
-    val unsyncedCount = pendingReviews
+    val unsyncedCount = incomeRecords.count { it.status.equals("LOCAL_DRAFT", true) || it.status.equals("PENDING_SYNC", true) } +
+        expenseRecords.count { it.status.equals("LOCAL_DRAFT", true) || it.status.equals("PENDING_SYNC", true) }
 
-    val canApprove = remember { canApproveInApprovalsUi(UserRole.CONTROLLER) }
-    val strings = com.example.orthodoxapp.util.LocalAppStrings.current
+    LaunchedEffect(Unit) {
+        viewModel.refreshData()
+    }
+
     val formatEtb = { amount: Double -> "ETB ${String.format(Locale.getDefault(), "%,.2f", amount)}" }
 
     Scaffold(
@@ -130,10 +134,10 @@ fun ControllerDashboardScreen(
 
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    AdminStatCard("Pending Reviews", "$pendingReviews", Icons.AutoMirrored.Filled.FactCheck, WarningOrange, Modifier.weight(1f)) {
+                    AdminStatCard(strings.pendingReviewsLabel, "$pendingReviews", Icons.AutoMirrored.Filled.FactCheck, WarningOrange, Modifier.weight(1f)) {
                         onNavigate(Screen.Approvals.route)
                     }
-                    AdminStatCard("Audit Events", "${auditLogs.size}", Icons.Default.Security, OrthodoxBlue, Modifier.weight(1f)) {
+                    AdminStatCard(strings.auditEvents, "${auditLogs.size}", Icons.Default.Security, OrthodoxBlue, Modifier.weight(1f)) {
                         onNavigate(Screen.AuditLogs.route)
                     }
                 }
@@ -141,64 +145,35 @@ fun ControllerDashboardScreen(
 
             item {
                 Card(
+                    onClick = { onNavigate(Screen.Reports.route) },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(20.dp),
                     colors = CardDefaults.cardColors(containerColor = SurfaceWhite)
                 ) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Reconciliation Summary", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = TextPrimary)
-                        Text("Verified Net Balance: ${formatEtb(approvedTotal)}", fontWeight = FontWeight.Bold, color = OrthodoxBlue, fontSize = 14.sp)
-                        Text("Rejected: $rejectedCount • Pending: $pendingReviews", fontSize = 12.sp, color = TextSecondary)
+                        Text(strings.reconciliationSummary, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = TextPrimary)
+                        Text("${strings.verifiedNetBalance}: ${formatEtb(approvedTotal)}", fontWeight = FontWeight.Bold, color = OrthodoxBlue, fontSize = 14.sp)
+                        Text("${strings.approvedIncomeLabel}: ${formatEtb(approvedIncome)} • ${strings.approvedExpenseLabel}: ${formatEtb(approvedExpense)}", fontSize = 12.sp, color = TextSecondary)
+                        Text("${strings.rejected}: $rejectedCount • ${strings.pending}: $pendingReviews", fontSize = 12.sp, color = TextSecondary)
                     }
                 }
             }
 
             item {
-                Text("Controller Workspace", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = TextPrimary)
+                Text(strings.controllerWorkspace, fontWeight = FontWeight.Bold, fontSize = 17.sp, color = TextPrimary)
                 Spacer(Modifier.height(10.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ManagementActionHorizontal("Pending Approvals", "Approve or reject items", Icons.AutoMirrored.Filled.FactCheck, WarningOrange) {
+                    ManagementActionHorizontal(strings.pendingApprovals, strings.approveOrRejectItems, Icons.AutoMirrored.Filled.FactCheck, WarningOrange) {
                         onNavigate(Screen.Approvals.route)
                     }
-                    ManagementActionHorizontal("Transactions", "View ledger", Icons.AutoMirrored.Filled.ReceiptLong, OrthodoxBlue) {
+                    ManagementActionHorizontal(strings.transactions, strings.viewLedger, Icons.AutoMirrored.Filled.ReceiptLong, OrthodoxBlue) {
                         onNavigate(Screen.Transactions.route)
                     }
-                    ManagementActionHorizontal("Reports", "Financial statements", Icons.Default.Assessment, SuccessGreen) {
+                    ManagementActionHorizontal(strings.reports, strings.financialStatements, Icons.Default.Assessment, SuccessGreen) {
                         onNavigate(Screen.Reports.route)
                     }
-                    ManagementActionHorizontal("Audit Trail", "View activity log", Icons.Default.History, InfoBlue) {
+                    ManagementActionHorizontal(strings.auditTrail, strings.viewActivityLog, Icons.Default.History, InfoBlue) {
                         onNavigate(Screen.AuditLogs.route)
-                    }
-                }
-            }
-
-            item {
-                Text("Recent Audit Trail", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = TextPrimary)
-            }
-
-            if (auditLogs.isEmpty()) {
-                item {
-                    EmptyStateView(
-                        title = "No Audit Logs Recorded",
-                        subtitle = "Financial actions and verification events will appear here.",
-                        icon = Icons.Default.Security
-                    )
-                }
-            } else {
-                items(auditLogs.take(8)) { log ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = CardDefaults.cardColors(containerColor = SurfaceWhite)
-                    ) {
-                        Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.VerifiedUser, contentDescription = null, tint = OrthodoxBlue, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(log.action, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = TextPrimary)
-                                Text(log.details ?: "", fontSize = 12.sp, color = TextSecondary)
-                            }
-                        }
                     }
                 }
             }
