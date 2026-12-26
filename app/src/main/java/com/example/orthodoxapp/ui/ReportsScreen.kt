@@ -86,12 +86,20 @@ fun ReportsScreen(
             it.date >= startTime
     }
 
+    val rejectedIncome = incomeRecords.filter {
+        it.status.equals("REJECTED", ignoreCase = true) && it.date >= startTime
+    }
+    val rejectedExpense = expenseRecords.filter {
+        it.status.equals("REJECTED", ignoreCase = true) && it.date >= startTime
+    }
+
     val totalIncome = filteredIncome.fold(java.math.BigDecimal.ZERO) { acc, item -> acc + item.amount }
     val totalExpense = filteredExpense.fold(java.math.BigDecimal.ZERO) { acc, item -> acc + item.amount }
     val net = totalIncome - totalExpense
     val pendingIncomeTotal = pendingIncome.fold(java.math.BigDecimal.ZERO) { acc, item -> acc + item.amount }
     val pendingExpenseTotal = pendingExpense.fold(java.math.BigDecimal.ZERO) { acc, item -> acc + item.amount }
     val totalPendingCount = pendingIncome.size + pendingExpense.size
+    val totalRejectedCount = rejectedIncome.size + rejectedExpense.size
 
     Scaffold(
         modifier = modifier,
@@ -322,18 +330,25 @@ fun ReportsScreen(
                         onClick = { selectedStatusFilter = 2 },
                         label = { Text("${strings.pending} ($totalPendingCount)") }
                     )
+                    FilterChip(
+                        selected = selectedStatusFilter == 3,
+                        onClick = { selectedStatusFilter = 3 },
+                        label = { Text("${strings.rejected} ($totalRejectedCount)") }
+                    )
                 }
             }
 
             val visibleIncome = when (selectedStatusFilter) {
                 1 -> filteredIncome
                 2 -> pendingIncome
-                else -> pendingIncome + filteredIncome
+                3 -> rejectedIncome
+                else -> pendingIncome + filteredIncome + rejectedIncome
             }
             val visibleExpense = when (selectedStatusFilter) {
                 1 -> filteredExpense
                 2 -> pendingExpense
-                else -> pendingExpense + filteredExpense
+                3 -> rejectedExpense
+                else -> pendingExpense + filteredExpense + rejectedExpense
             }
 
             if (visibleIncome.isEmpty() && visibleExpense.isEmpty()) {
@@ -361,15 +376,24 @@ fun ReportsScreen(
                     }
                     items(visibleIncome.size) { index ->
                         val record = visibleIncome[index]
-                        val isPending = !record.status.equals("APPROVED", ignoreCase = true)
+                        val isRejected = record.status.equals("REJECTED", ignoreCase = true)
+                        val isPending = !record.status.equals("APPROVED", ignoreCase = true) && !isRejected
                         ReportTransactionItem(
                             title = record.source,
                             category = record.category ?: "Donation",
                             amount = record.amount.toDouble(),
                             date = record.date,
                             status = record.status,
-                            color = if (isPending) WarningOrange else SuccessGreen,
-                            icon = if (isPending) Icons.Default.HourglassTop else Icons.AutoMirrored.Filled.TrendingUp
+                            color = when {
+                                isRejected -> ErrorRed
+                                isPending -> WarningOrange
+                                else -> SuccessGreen
+                            },
+                            icon = when {
+                                isRejected -> Icons.Default.Cancel
+                                isPending -> Icons.Default.HourglassTop
+                                else -> Icons.AutoMirrored.Filled.TrendingUp
+                            }
                         )
                     }
                 }
@@ -382,15 +406,24 @@ fun ReportsScreen(
                     }
                     items(visibleExpense.size) { index ->
                         val record = visibleExpense[index]
-                        val isPending = !record.status.equals("APPROVED", ignoreCase = true)
+                        val isRejected = record.status.equals("REJECTED", ignoreCase = true)
+                        val isPending = !record.status.equals("APPROVED", ignoreCase = true) && !isRejected
                         ReportTransactionItem(
                             title = record.description ?: "General Expense",
                             category = record.category,
                             amount = -record.amount.toDouble(),
                             date = record.date,
                             status = record.status,
-                            color = if (isPending) WarningOrange else ErrorRed,
-                            icon = if (isPending) Icons.Default.PendingActions else Icons.AutoMirrored.Filled.TrendingDown
+                            color = when {
+                                isRejected -> ErrorRed
+                                isPending -> WarningOrange
+                                else -> ErrorRed
+                            },
+                            icon = when {
+                                isRejected -> Icons.Default.Cancel
+                                isPending -> Icons.Default.PendingActions
+                                else -> Icons.AutoMirrored.Filled.TrendingDown
+                            }
                         )
                     }
                 }

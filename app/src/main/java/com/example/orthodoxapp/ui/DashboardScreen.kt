@@ -11,6 +11,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.Help
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -55,6 +56,7 @@ fun DashboardScreen(
     val strings = com.example.orthodoxapp.util.LocalAppStrings.current
 
     LaunchedEffect(currentUser?.id) {
+        viewModel.refreshData()
         viewModel.loadMyContributions()
     }
 
@@ -106,11 +108,52 @@ fun DashboardScreen(
     calendar.set(Calendar.HOUR_OF_DAY, 0)
     val startOfMonth = calendar.timeInMillis
     val thisMonthGiving = incomeRecords.filter { it.status == "APPROVED" && it.date >= startOfMonth }.sumOf { it.amount }
+    val isAmh = strings.profile != "Profile"
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
 
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        drawerContent = {
+            ModalDrawerSheet {
+                Column(modifier = Modifier.padding(20.dp)) {
+                    Text(currentUser?.name ?: "Member", fontWeight = FontWeight.Black, fontSize = 18.sp, color = OrthodoxBlue)
+                    Text(churchName, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = OrthodoxGoldDark)
+                }
+                HorizontalDivider()
+                LazyColumn(modifier = Modifier.weight(1f), contentPadding = PaddingValues(vertical = 8.dp)) {
+                    item {
+                        NavigationDrawerItem(label = { Text(strings.home) }, icon = { Icon(Icons.Default.Home, null) }, selected = true, onClick = { coroutineScope.launch { drawerState.close() } }, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
+                    }
+                    item {
+                        NavigationDrawerItem(label = { Text(strings.profile) }, icon = { Icon(Icons.Default.Person, null) }, selected = false, onClick = { coroutineScope.launch { drawerState.close() }; onNavigate(Screen.Profile.route) }, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
+                    }
+                    item {
+                        NavigationDrawerItem(label = { Text(if (isAmh) "የእኔ አስተዋጽኦዎች እና ደረሰኞች" else "My Contributions & Receipts") }, icon = { Icon(Icons.AutoMirrored.Filled.ReceiptLong, null) }, selected = false, onClick = { coroutineScope.launch { drawerState.close() }; onNavigate(Screen.Transactions.route) }, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
+                    }
+                    item {
+                        NavigationDrawerItem(label = { Text(if (isAmh) "አስራት / ስጦታ ይስጡ" else "Make a Contribution / Donation") }, icon = { Icon(Icons.Default.VolunteerActivism, null) }, selected = false, onClick = { coroutineScope.launch { drawerState.close() }; onNavigate(Screen.GlobalPayment.route) }, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
+                    }
+                    item {
+                        NavigationDrawerItem(label = { Text(strings.notifications) }, icon = { Icon(Icons.Default.Notifications, null) }, selected = false, onClick = { coroutineScope.launch { drawerState.close() }; onNavigate(Screen.Notifications.createRoute()) }, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
+                    }
+                    item {
+                        NavigationDrawerItem(label = { Text(strings.settings) }, icon = { Icon(Icons.Default.Settings, null) }, selected = false, onClick = { coroutineScope.launch { drawerState.close() }; onNavigate(Screen.Settings.route) }, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
+                    }
+                }
+                HorizontalDivider()
+                NavigationDrawerItem(label = { Text(strings.signOut, color = ErrorRed, fontWeight = FontWeight.Bold) }, icon = { Icon(Icons.AutoMirrored.Filled.Logout, null, tint = ErrorRed) }, selected = false, onClick = { coroutineScope.launch { drawerState.close() }; onLogout() }, modifier = Modifier.padding(12.dp))
+            }
+        }
+    ) {
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
+                navigationIcon = {
+                    IconButton(onClick = { coroutineScope.launch { drawerState.open() } }) {
+                        Icon(Icons.Default.Menu, contentDescription = "Menu", tint = PureLinen)
+                    }
+                },
                 title = { 
                     Column {
                         Text(churchName, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = PureLinen)
@@ -118,6 +161,16 @@ fun DashboardScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = {
+                        viewModel.refreshData()
+                        viewModel.loadMyContributions()
+                    }) {
+                        if (isRefreshing) {
+                            CircularProgressIndicator(modifier = Modifier.size(22.dp), color = OrthodoxGold, strokeWidth = 2.dp)
+                        } else {
+                            Icon(Icons.Default.Refresh, contentDescription = "Refresh", tint = PureLinen)
+                        }
+                    }
                     IconButton(onClick = { onNavigate("profile") }) {
                         Icon(Icons.Default.AccountCircle, contentDescription = "Profile", tint = PureLinen)
                     }
@@ -562,6 +615,7 @@ fun DashboardScreen(
             
             item { Spacer(Modifier.height(40.dp)) }
         }
+    }
     }
 }
 

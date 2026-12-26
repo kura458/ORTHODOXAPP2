@@ -58,7 +58,7 @@ public sealed class ChurchScopeService : IChurchScopeService
         long? churchId = long.TryParse(user.FindFirst("ChurchId")?.Value, out var cid) ? cid : null;
         long? dioceseId = long.TryParse(user.FindFirst("DioceseId")?.Value, out var did) ? did : null;
         long? intermediateUnitId = long.TryParse(user.FindFirst("IntermediateUnitId")?.Value, out var iuid) ? iuid : null;
-        long? departmentId = long.TryParse(user.FindFirst("DepartmentId")?.Value, out var deptId) ? deptId : null;
+        long? departmentId = null; // ChurchDepartment removed from hierarchy and RBAC
         long? organizationId = long.TryParse(user.FindFirst("OrganizationId")?.Value, out var oid) ? oid : null;
         var organizationType = user.FindFirst("OrganizationType")?.Value;
 
@@ -124,6 +124,13 @@ public sealed class ChurchScopeService : IChurchScopeService
         if (scope == null)
         {
             return Array.Empty<long>();
+        }
+
+        if (scope.Role == AppRoles.Cashier)
+        {
+            return scope.OrganizationId.HasValue
+                ? new[] { scope.OrganizationId.Value }
+                : Array.Empty<long>();
         }
 
         if (scope.OrganizationType == OrganizationTypes.Patriarchate && scope.Role != AppRoles.Member)
@@ -212,6 +219,11 @@ public sealed class ChurchScopeService : IChurchScopeService
             return false;
         }
 
+        if (scope.Role == AppRoles.Cashier)
+        {
+            return scope.IntermediateUnitId.HasValue && scope.IntermediateUnitId.Value == targetIntermediateUnitId;
+        }
+
         if (scope.OrganizationType == OrganizationTypes.Patriarchate)
         {
             return await _context.IntermediateUnits.AnyAsync(u => u.Id == targetIntermediateUnitId, ct);
@@ -231,33 +243,8 @@ public sealed class ChurchScopeService : IChurchScopeService
         return false;
     }
 
-    public async Task<bool> CanAccessDepartmentAsync(ClaimsPrincipal user, long targetDepartmentId, CancellationToken ct = default)
-    {
-        var scope = GetUserScope(user);
-        if (scope == null || targetDepartmentId <= 0)
-        {
-            return false;
-        }
-
-        var departmentChurchId = await _context.ChurchDepartments
-            .AsNoTracking()
-            .Where(d => d.Id == targetDepartmentId)
-            .Select(d => (long?)d.ChurchId)
-            .FirstOrDefaultAsync(ct);
-
-        if (!departmentChurchId.HasValue)
-        {
-            return false;
-        }
-
-        if (scope.DepartmentId.HasValue)
-        {
-            return scope.DepartmentId.Value == targetDepartmentId &&
-                   (!scope.ChurchId.HasValue || departmentChurchId.Value == scope.ChurchId.Value);
-        }
-
-        return await CanAccessChurchAsync(user, departmentChurchId.Value, ct);
-    }
+    public Task<bool> CanAccessDepartmentAsync(ClaimsPrincipal user, long targetDepartmentId, CancellationToken ct = default)
+        => Task.FromResult(false);
 
     /// <summary>
     /// Checks church scope AND confirms the caller holds a financial/administrative role.
@@ -285,6 +272,13 @@ public sealed class ChurchScopeService : IChurchScopeService
             return Array.Empty<long>();
         }
 
+        if (scope.Role == AppRoles.Cashier)
+        {
+            return scope.OrganizationId.HasValue
+                ? new[] { scope.OrganizationId.Value }
+                : Array.Empty<long>();
+        }
+
         if (scope.OrganizationType == OrganizationTypes.Patriarchate && scope.Role != AppRoles.Member)
         {
             return null;
@@ -292,6 +286,14 @@ public sealed class ChurchScopeService : IChurchScopeService
 
         if (scope.Role == AppRoles.Member || scope.OrganizationType == OrganizationTypes.LocalChurch)
         {
+            return scope.ChurchId.HasValue
+                ? new[] { scope.ChurchId.Value }
+                : Array.Empty<long>();
+        }
+
+        if (scope.Role == AppRoles.Cashier)
+        {
+            // 4.2 CASHIER scope: Own organization only; no subordinate church access by default.
             return scope.ChurchId.HasValue
                 ? new[] { scope.ChurchId.Value }
                 : Array.Empty<long>();

@@ -3,11 +3,6 @@ package com.example.orthodoxapp.data.model
 import androidx.room.*
 import java.math.BigDecimal
 
-/**
- * Canonical SRS Roles (Sec 3):
- * 3 staff roles (ADMIN, CASHIER, CONTROLLER) scoped by OrganizationId/OrganizationType
- * across the 4 hierarchy levels (PATRIARCHATE, DIOCESE, WOREDA, LOCAL_CHURCH), plus MEMBER.
- */
 enum class UserRole {
     ADMIN,
     CASHIER,
@@ -80,10 +75,6 @@ data class Permission(
 //      ↓
 //  Members (ምዕመናን)
 // ============================================================
-
-/**
- * Diocese (ሀገረ ስብከት) — Ethiopian Orthodox episcopal territory.
- */
 @Entity(tableName = "dioceses")
 data class Diocese(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,

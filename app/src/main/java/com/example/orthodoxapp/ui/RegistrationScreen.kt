@@ -22,8 +22,8 @@ import com.example.orthodoxapp.ui.theme.PrimaryBlue
 
 /**
  * Public Member Self-Registration Screen (SRS Sec 4).
- * Strictly creates MEMBER accounts only -> Phone OTP Verification -> PENDING_VERIFICATION
- * awaiting Local Church staff approval.
+ * Strictly creates MEMBER accounts only -> PENDING_VERIFICATION
+ * awaiting Local Church Admin approval.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -42,7 +42,6 @@ fun RegistrationScreen(
     var password by remember { mutableStateOf("") }
     var confirmPassword by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
-    var otpCode by remember { mutableStateOf("") }
 
     val publicChurches by viewModel.publicChurches.collectAsState()
     val stepResponse by viewModel.memberRegistrationStep.collectAsState()

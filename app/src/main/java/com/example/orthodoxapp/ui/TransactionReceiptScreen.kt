@@ -38,6 +38,12 @@ fun TransactionReceiptScreen(
     val incomeRecords by viewModel.income.collectAsState()
     val expenseRecords by viewModel.expenses.collectAsState()
     
+    val currentUser by viewModel.currentUser.collectAsState()
+    val churches by viewModel.churches.collectAsState()
+    val orgName = churches.find { it.id == currentUser?.churchId }?.name
+        ?: currentUser?.organizationName
+        ?: "Assigned Organization"
+
     val transactionData = if (type == "INCOME") {
         incomeRecords.find { it.id == id }?.let {
             ReceiptData(
@@ -159,11 +165,11 @@ fun TransactionReceiptScreen(
                         Text(
                             when {
                                 isApproved -> "Officially verified and recorded by the backend."
-                                isLocalDraft -> "Saved locally on this device; awaiting server sync and approval."
-                                else -> "Awaiting administrative approval on the server."
+                                isLocalDraft -> "Provisional offline acknowledgment — NOT an official approved receipt. Saved locally and awaiting server sync and approval."
+                                else -> "Provisional acknowledgment — NOT an official approved receipt. Awaiting administrative approval on the server."
                             },
                             fontSize = 14.sp,
-                            color = textLight,
+                            color = if (isApproved) textLight else Color(0xFFB45309),
                             textAlign = TextAlign.Center
                         )
                         
@@ -185,27 +191,45 @@ fun TransactionReceiptScreen(
                         Spacer(Modifier.height(24.dp))
                         
                         // Details Table
-                        ReceiptDetailRow("Church", "Local Parish Church")
+                        ReceiptDetailRow("Organization", orgName)
                         ReceiptDetailRow(if (type == "INCOME") "From" else "To", transactionData.source)
                         ReceiptDetailRow("Category", transactionData.category)
                         ReceiptDetailRow("Payment Method", transactionData.paymentMethod)
                         ReceiptDetailRow("Transaction ID", transactionData.reference)
+                        ReceiptDetailRow("Approval Status", transactionData.status.uppercase())
                         ReceiptDetailRow("Date", java.text.DateFormat.getDateTimeInstance().format(transactionData.date))
                         
                         Spacer(Modifier.height(24.dp))
                         
                         // Verification Section
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
-                            color = BackgroundLight
-                        ) {
-                            Column(modifier = Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("Official Ecclesiastical Seal", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = OrthodoxBlue)
-                                Spacer(Modifier.height(12.dp))
-                                Icon(Icons.Default.QrCode2, contentDescription = null, modifier = Modifier.size(60.dp), tint = TextPrimary)
-                                Spacer(Modifier.height(8.dp))
-                                Text("Scan to verify cryptographic proof", fontSize = 10.sp, color = TextSecondary)
+                        if (isApproved) {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp),
+                                color = BackgroundLight
+                            ) {
+                                Column(modifier = Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text("Official Ecclesiastical Seal", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = OrthodoxBlue)
+                                    Spacer(Modifier.height(12.dp))
+                                    Icon(Icons.Default.QrCode2, contentDescription = null, modifier = Modifier.size(60.dp), tint = TextPrimary)
+                                    Spacer(Modifier.height(8.dp))
+                                    Text("Scan to verify cryptographic proof", fontSize = 10.sp, color = TextSecondary)
+                                }
+                            }
+                        } else {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp),
+                                color = Color(0xFFFEF3C7)
+                            ) {
+                                Text(
+                                    "PROVISIONAL ACKNOWLEDGMENT ONLY — NOT AN OFFICIAL APPROVED RECEIPT",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF92400E),
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(14.dp)
+                                )
                             }
                         }
                         

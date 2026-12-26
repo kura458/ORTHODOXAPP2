@@ -215,7 +215,7 @@ object SecurityManager {
     fun canPerform(role: UserRole, action: Action, resource: Resource): Boolean {
         return when (resource) {
             Resource.FINANCIALS -> when (role) {
-                UserRole.ADMIN -> action in listOf(Action.READ, Action.APPROVE, Action.EXPORT, Action.CREATE, Action.UPDATE)
+                UserRole.ADMIN -> action in listOf(Action.READ, Action.EXPORT, Action.CREATE, Action.UPDATE)
                 UserRole.CASHIER -> action in listOf(Action.CREATE, Action.READ, Action.UPDATE, Action.EXPORT)
                 UserRole.CONTROLLER -> action in listOf(Action.READ, Action.EXPORT, Action.AUDIT, Action.APPROVE)
                 UserRole.MEMBER -> action == Action.READ

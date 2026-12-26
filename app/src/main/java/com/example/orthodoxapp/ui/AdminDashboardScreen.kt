@@ -42,6 +42,7 @@ fun AdminDashboardScreen(
     }
 ) {
     val dioceses by viewModel.dioceses.collectAsState(initial = emptyList())
+    val organizations by viewModel.organizations.collectAsState(initial = emptyList())
     val churches by viewModel.churches.collectAsState(initial = emptyList())
     val incomes by viewModel.income.collectAsState(initial = emptyList())
     val expenses by viewModel.expenses.collectAsState(initial = emptyList())
@@ -60,8 +61,13 @@ fun AdminDashboardScreen(
     val formatCurrency = { amount: Double -> "ETB ${String.format(java.util.Locale.getDefault(), "%,.2f", amount)}" }
 
     val users by viewModel.users.collectAsState(initial = emptyList())
-    val membersCount = users.filter { it.roleId == com.example.orthodoxapp.utils.Constants.ROLE_MEMBER }.size
+    val membersCount = users.count { it.roleId == com.example.orthodoxapp.utils.Constants.ROLE_MEMBER }
+    val woredaCount = organizations.count {
+        it.organizationType == OrganizationTypes.WOREDA && !it.status.equals("INACTIVE", ignoreCase = true)
+    }
+    val activeChurchCount = churches.count { !it.status.equals("INACTIVE", ignoreCase = true) }
     val pendingRecords = incomes.filter { it.status.equals("PENDING", ignoreCase = true) || it.status.equals("SUBMITTED", ignoreCase = true) }
+    val canApprove = remember { canApproveInApprovalsUi(UserRole.ADMIN) || canRejectInApprovalsUi(UserRole.ADMIN) }
     val strings = com.example.orthodoxapp.util.LocalAppStrings.current
     val dioceseToDeleteState = remember { mutableStateOf<Diocese?>(null) }
 
@@ -120,6 +126,14 @@ fun AdminDashboardScreen(
                             onDismissRequest = { showMenu = false }
                         ) {
                             DropdownMenuItem(
+                                text = { Text(strings.auditTrail) },
+                                leadingIcon = { Icon(Icons.Default.History, contentDescription = null) },
+                                onClick = {
+                                    showMenu = false
+                                    onNavigate(Screen.AuditLogs.route)
+                                }
+                            )
+                            DropdownMenuItem(
                                 text = { Text(strings.settings) },
                                 leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
                                 onClick = { 
@@ -169,6 +183,69 @@ fun AdminDashboardScreen(
             // --- 1. NATIONAL EXECUTIVE SUMMARY ---
             item {
                 Column {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        color = SurfaceWhite
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    user?.organizationName ?: strings.patriarchateTitle,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp,
+                                    color = TextPrimary
+                                )
+                                Text(
+                                    "PATRIARCHATE • ACTIVE",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = OrthodoxBlue
+                                )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = SuccessGreen.copy(alpha = 0.14f)
+                            ) {
+                                Text(
+                                    "LEVEL 1",
+                                    color = SuccessGreen,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        AdminStatCard(strings.dioceses, "${dioceses.size}", Icons.Default.Public, OrthodoxBlue, Modifier.weight(1f)) {
+                            onNavigate(Screen.OrgManagement.route)
+                        }
+                        AdminStatCard("Woredas", "$woredaCount", Icons.Default.AccountTree, InfoBlue, Modifier.weight(1f)) {
+                            onNavigate(Screen.OrgManagement.route)
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        AdminStatCard(strings.churches, "$activeChurchCount", Icons.Default.Church, SuccessGreen, Modifier.weight(1f)) {
+                            onNavigate(Screen.NationalMap.route)
+                        }
+                        AdminStatCard(strings.members, "$membersCount", Icons.Default.People, OrthodoxGold, Modifier.weight(1f)) {
+                            onNavigate(Screen.Users.route)
+                        }
+                    }
+                    Spacer(Modifier.height(18.dp))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text(strings.nationalSummary, fontWeight = FontWeight.Black, fontSize = 22.sp, color = TextPrimary)
                         TextButton(onClick = { onNavigate("reports") }) {
@@ -208,14 +285,32 @@ fun AdminDashboardScreen(
                             }
                         }
                     }
-                    
-                    Spacer(Modifier.height(16.dp))
-                    
-                    // Stats Grid
-                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        StatSmallCard(strings.dioceses, "${dioceses.size}", Icons.Default.LocationCity, InfoBlue, Modifier.weight(1f))
-                        StatSmallCard(strings.churches, "${churches.size}", Icons.Default.AccountBalance, OrthodoxGold, Modifier.weight(1f))
-                        StatSmallCard(strings.members, "$membersCount", Icons.Default.Groups, Color(0xFF10B981), Modifier.weight(1f))
+                }
+            }
+
+            // --- QUICK ACTIONS ---
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(strings.administrativeOperations, fontWeight = FontWeight.Black, fontSize = 18.sp, color = TextPrimary)
+                    ManagementActionHorizontal("Create Diocese", "Register a new Diocese under Patriarchate", Icons.Default.AddBusiness, OrthodoxBlue) {
+                        onNavigate(Screen.AddOrganization.createRoute("Diocese", 0L))
+                    }
+                    ManagementActionHorizontal("Manage Dioceses & Woredas", "Assign staff and oversee hierarchy", Icons.Default.AccountTree, InfoBlue) {
+                        onNavigate(Screen.OrgManagement.route)
+                    }
+                    ManagementActionHorizontal(strings.staffAndUsers, "Manage Patriarchate, Diocese & Woreda staff", Icons.Default.Group, OrthodoxGold) {
+                        onNavigate(Screen.Users.route)
+                    }
+                    ManagementActionHorizontal(strings.reports, strings.viewFullReports, Icons.Default.Assessment, SuccessGreen) {
+                        onNavigate(Screen.Reports.route)
+                    }
+                    ManagementActionHorizontal(strings.auditTrail, strings.viewActivityLog, Icons.Default.History, OrthodoxBlue) {
+                        onNavigate(Screen.AuditLogs.route)
+                    }
+                    if (canApprove) {
+                        ManagementActionHorizontal(strings.approvals, "${pendingRecords.size} ${strings.pending}", Icons.Default.FactCheck, WarningOrange) {
+                            onNavigate(Screen.Approvals.route)
+                        }
                     }
                 }
             }

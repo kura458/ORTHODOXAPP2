@@ -47,7 +47,7 @@ fun RecordExpenseScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
         selectedImageUri = uri
     }
     
-    val categories = listOf("Salary", "Maintenance", "Charity")
+    val categories = listOf("Salary", "Utilities", "Maintenance", "Construction", "Office Supplies", "Charity", "Transportation", "Procurement", "Other")
 
     Scaffold(
         topBar = {
@@ -90,10 +90,53 @@ fun RecordExpenseScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
 
             val currentUser by viewModel.currentUser.collectAsState()
             val churches by viewModel.churches.collectAsState()
-            val userChurch = churches.find { it.id == currentUser?.churchId }
-            val churchName = userChurch?.name ?: "General Parish"
+            val scopedChurches = remember(churches, currentUser) {
+                churches.filter { church ->
+                    !church.status.equals("INACTIVE", ignoreCase = true) && when {
+                        currentUser?.churchId != null -> church.id == currentUser?.churchId
+                        currentUser?.intermediateUnitId != null -> church.intermediateUnitId == currentUser?.intermediateUnitId
+                        currentUser?.dioceseId != null -> church.dioceseId == currentUser?.dioceseId
+                        else -> true
+                    }
+                }
+            }
+            var selectedScopedChurchId by remember(scopedChurches, currentUser) {
+                mutableStateOf(currentUser?.churchId ?: scopedChurches.firstOrNull()?.id)
+            }
+            val userChurch = scopedChurches.find { it.id == (currentUser?.churchId ?: selectedScopedChurchId) }
+            val churchName = userChurch?.name ?: (currentUser?.organizationName ?: "General Parish")
 
             Text("Expense Details for $churchName", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+
+            if (currentUser?.churchId == null && scopedChurches.isNotEmpty()) {
+                var expandedTargetChurch by remember { mutableStateOf(false) }
+                ExposedDropdownMenuBox(
+                    expanded = expandedTargetChurch,
+                    onExpandedChange = { expandedTargetChurch = !expandedTargetChurch },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    OutlinedTextField(
+                        value = userChurch?.name ?: "Select Parish",
+                        onValueChange = { _ -> },
+                        readOnly = true,
+                        label = { Text("Target Parish / Church") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expandedTargetChurch) },
+                        modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    ExposedDropdownMenu(
+                        expanded = expandedTargetChurch,
+                        onDismissRequest = { expandedTargetChurch = false }
+                    ) {
+                        scopedChurches.forEach { church ->
+                            DropdownMenuItem(
+                                text = { Text(church.name) },
+                                onClick = { selectedScopedChurchId = church.id; expandedTargetChurch = false }
+                            )
+                        }
+                    }
+                }
+            }
 
             var isSubmitting by remember { mutableStateOf(false) }
             val actionState by viewModel.actionState.collectAsState()
@@ -267,7 +310,7 @@ fun RecordExpenseScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                         Toast.makeText(context, "Please fill all fields", Toast.LENGTH_SHORT).show()
                     } else {
                         val exactAmount = com.example.orthodoxapp.util.MoneyUtils.parseExactOrNull(amount)
-                        val assignedChurchId = currentUser?.churchId
+                        val assignedChurchId = currentUser?.churchId ?: selectedScopedChurchId
                         if (exactAmount == null || exactAmount <= java.math.BigDecimal.ZERO) {
                             Toast.makeText(context, "Invalid amount", Toast.LENGTH_SHORT).show()
                         } else if (assignedChurchId == null) {

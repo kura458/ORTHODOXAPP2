@@ -4,8 +4,9 @@ namespace EOC.Finance.API.DTOs
 {
     public class CreateIncomeRequest
     {
-        [Required]
-        public long ChurchId { get; set; }
+        public long? ChurchId { get; set; }
+
+        public long? OrganizationId { get; set; }
 
         public long? DepartmentId { get; set; }
 
@@ -36,8 +37,9 @@ namespace EOC.Finance.API.DTOs
 
     public class CreateExpenseRequest
     {
-        [Required]
-        public long ChurchId { get; set; }
+        public long? ChurchId { get; set; }
+
+        public long? OrganizationId { get; set; }
 
         public long? DepartmentId { get; set; }
 

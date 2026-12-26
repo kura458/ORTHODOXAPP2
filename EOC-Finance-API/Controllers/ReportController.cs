@@ -163,20 +163,13 @@ namespace EOC.Finance.API.Controllers
         }
 
         [HttpGet("department/{departmentId}/summary")]
-        public async Task<IActionResult> GetDepartmentSummary(long departmentId, [FromQuery] string period = "ALL", CancellationToken ct = default)
+        public IActionResult GetDepartmentSummary(long departmentId, [FromQuery] string period = "ALL")
         {
-            if (await EnsureReportPermissionAsync(ct) is { } denied) return denied;
-
-            if (!await _scopeService.CanAccessDepartmentAsync(User, departmentId, ct))
+            return StatusCode(StatusCodes.Status410Gone, new
             {
-                return StatusCode(StatusCodes.Status403Forbidden, new
-                {
-                    code = "DEPARTMENT_SCOPE_FORBIDDEN",
-                    message = "You are not authorized to view reports for this department."
-                });
-            }
-
-            return Ok(await _reportService.GenerateDepartmentReportAsync(departmentId, period, ct));
+                code = "DEPARTMENT_HIERARCHY_REMOVED",
+                message = "ChurchDepartment hierarchy and department-level reports have been removed. Use Local Church reports instead."
+            });
         }
 
         [HttpGet("diocese/{dioceseId}/summary")]
@@ -203,7 +196,7 @@ namespace EOC.Finance.API.Controllers
         }
 
         [HttpGet("national/summary")]
-        [Authorize(Roles = AppRoles.Admin)]
+        [Authorize(Roles = $"{AppRoles.Admin},{AppRoles.Controller}")]
         public async Task<IActionResult> GetNationalSummary([FromQuery] string period = "ALL", CancellationToken ct = default)
         {
             if (!_scopeService.IsPatriarchateStaff(User))

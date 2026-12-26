@@ -235,7 +235,7 @@ fun UsersScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
         AddUserDialog(
             viewModel = viewModel,
             onDismiss = { showAddUserDialog = false },
-            onConfirm = { name, email, roleName, churchId, dioceseId ->
+            onConfirm = { name, email, roleName, churchId, dioceseId, organizationId, intermediateUnitId ->
                 val roleId = when(roleName) {
                     "Admin" -> com.example.orthodoxapp.utils.Constants.ROLE_ADMIN
                     "Cashier" -> com.example.orthodoxapp.utils.Constants.ROLE_CASHIER
@@ -248,7 +248,9 @@ fun UsersScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                     email = email,
                     roleId = roleId,
                     churchId = churchId,
-                    dioceseId = dioceseId
+                    dioceseId = dioceseId,
+                    organizationId = organizationId,
+                    intermediateUnitId = intermediateUnitId
                 )
                 showAddUserDialog = false
             }
@@ -499,31 +501,56 @@ fun UserCard(
 fun AddUserDialog(
     viewModel: FinancialViewModel,
     onDismiss: () -> Unit, 
-    onConfirm: (String, String, String, Long?, Long?) -> Unit
+    onConfirm: (String, String, String, Long?, Long?, Long?, Long?) -> Unit
 ) {
     var name by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
-    var selectedRole by remember { mutableStateOf("Member") }
     
     val dioceses by viewModel.dioceses.collectAsState()
+    val organizations by viewModel.organizations.collectAsState()
     val churches by viewModel.churches.collectAsState()
     val currentRole by viewModel.currentRole.collectAsState()
     val currentUser by viewModel.currentUser.collectAsState()
+    val actorOrgType = currentUser?.organizationType?.uppercase() ?: com.example.orthodoxapp.data.model.OrganizationTypes.LOCAL_CHURCH
     val availableRoles = remember(currentRole, currentUser) {
         when (currentRole) {
             com.example.orthodoxapp.data.model.UserRole.ADMIN -> {
-                if (currentUser?.churchId != null) {
-                    listOf("Member", "Cashier", "Controller / Auditor")
-                } else {
-                    listOf("Member", "Cashier", "Controller / Auditor", "Admin")
+                when {
+                    actorOrgType == com.example.orthodoxapp.data.model.OrganizationTypes.PATRIARCHATE ->
+                        listOf("Cashier", "Controller / Auditor", "Admin")
+                    currentUser?.churchId != null ->
+                        listOf("Member", "Cashier", "Controller / Auditor")
+                    else ->
+                        listOf("Member", "Cashier", "Controller / Auditor", "Admin")
                 }
             }
             else -> listOf("Member")
         }
     }
-    
-    var selectedDioceseId by remember { mutableStateOf<Long?>(null) }
-    var selectedChurchId by remember { mutableStateOf<Long?>(null) }
+    var selectedRole by remember(availableRoles) { mutableStateOf(availableRoles.first()) }
+    val availableLevels = remember(actorOrgType, selectedRole) {
+        if (selectedRole == "Member") {
+            listOf("Local Church")
+        } else {
+            when (actorOrgType) {
+                com.example.orthodoxapp.data.model.OrganizationTypes.PATRIARCHATE ->
+                    listOf("Patriarchate", "Diocese", "Woreda")
+                com.example.orthodoxapp.data.model.OrganizationTypes.DIOCESE ->
+                    if (selectedRole == "Admin") listOf("Woreda", "Local Church")
+                    else listOf("Diocese", "Woreda", "Local Church")
+                com.example.orthodoxapp.data.model.OrganizationTypes.WOREDA ->
+                    if (selectedRole == "Admin") listOf("Local Church")
+                    else listOf("Woreda", "Local Church")
+                else -> listOf("Local Church")
+            }
+        }
+    }
+    var selectedLevel by remember(availableLevels) { mutableStateOf(availableLevels.last()) }
+    if (selectedLevel !in availableLevels) selectedLevel = availableLevels.last()
+
+    var selectedDioceseId by remember { mutableStateOf<Long?>(currentUser?.dioceseId) }
+    var selectedWoredaId by remember { mutableStateOf<Long?>(null) }
+    var selectedChurchId by remember { mutableStateOf<Long?>(currentUser?.churchId) }
     
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -569,8 +596,34 @@ fun AddUserDialog(
                     }
                 }
 
-                // Diocese Selector for Diocese Admins or Church-level roles
-                if (selectedRole != "Synod Admin") {
+                if (availableLevels.size > 1) {
+                    var expandedLevel by remember { mutableStateOf(false) }
+                    ExposedDropdownMenuBox(
+                        expanded = expandedLevel,
+                        onExpandedChange = { expandedLevel = !expandedLevel }
+                    ) {
+                        OutlinedTextField(
+                            value = selectedLevel,
+                            onValueChange = { _ -> },
+                            readOnly = true,
+                            label = { Text("Organization Level") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expandedLevel) },
+                            modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                        ExposedDropdownMenu(expanded = expandedLevel, onDismissRequest = { expandedLevel = false }) {
+                            availableLevels.forEach { lvl ->
+                                DropdownMenuItem(
+                                    text = { Text(lvl) },
+                                    onClick = { selectedLevel = lvl; expandedLevel = false }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Diocese Selector for Diocese, Woreda, or Local Church
+                if (selectedLevel in listOf("Diocese", "Woreda", "Local Church") && currentUser?.dioceseId == null) {
                     var expandedDiocese by remember { mutableStateOf(false) }
                     ExposedDropdownMenuBox(
                         expanded = expandedDiocese,
@@ -589,17 +642,57 @@ fun AddUserDialog(
                             dioceses.forEach { d ->
                                 DropdownMenuItem(
                                     text = { Text(d.name) },
-                                    onClick = { selectedDioceseId = d.id; expandedDiocese = false }
+                                    onClick = {
+                                        selectedDioceseId = d.id
+                                        selectedWoredaId = null
+                                        selectedChurchId = null
+                                        expandedDiocese = false
+                                    }
                                 )
                             }
                         }
                     }
                 }
 
-                // Church Selector for Church-level roles
-                if (selectedRole in listOf("Admin", "Cashier", "Controller / Auditor", "Member")) {
+                // Woreda Selector when assigning at Woreda level
+                if (selectedLevel == "Woreda" && currentUser?.intermediateUnitId == null) {
+                    var expandedWoreda by remember { mutableStateOf(false) }
+                    val woredas = organizations.filter {
+                        it.organizationType == com.example.orthodoxapp.data.model.OrganizationTypes.WOREDA &&
+                            !it.status.equals("INACTIVE", ignoreCase = true) &&
+                            (selectedDioceseId == null || it.legacyDioceseId == null || it.legacyDioceseId == selectedDioceseId)
+                    }
+                    ExposedDropdownMenuBox(
+                        expanded = expandedWoreda,
+                        onExpandedChange = { expandedWoreda = !expandedWoreda }
+                    ) {
+                        OutlinedTextField(
+                            value = woredas.find { it.id == selectedWoredaId }?.name ?: "Select Woreda",
+                            onValueChange = { _ -> },
+                            readOnly = true,
+                            label = { Text("Assign to Woreda") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expandedWoreda) },
+                            modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                        ExposedDropdownMenu(expanded = expandedWoreda, onDismissRequest = { expandedWoreda = false }) {
+                            woredas.forEach { w ->
+                                DropdownMenuItem(
+                                    text = { Text(w.name) },
+                                    onClick = { selectedWoredaId = w.id; expandedWoreda = false }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Church Selector for Local Church staff or Member
+                if (selectedLevel == "Local Church" && currentUser?.churchId == null) {
                     var expandedChurch by remember { mutableStateOf(false) }
-                    val filteredChurches = churches.filter { it.dioceseId == selectedDioceseId }
+                    val filteredChurches = churches.filter {
+                        !it.status.equals("INACTIVE", ignoreCase = true) &&
+                            (selectedDioceseId == null || it.dioceseId == selectedDioceseId)
+                    }
                     
                     ExposedDropdownMenuBox(
                         expanded = expandedChurch,
@@ -627,11 +720,30 @@ fun AddUserDialog(
             }
         },
         confirmButton = {
+            val selectedWoreda = organizations.find { it.id == selectedWoredaId }
             Button(
-                onClick = { onConfirm(name, email, selectedRole, selectedChurchId, selectedDioceseId) },
+                onClick = {
+                    when (selectedLevel) {
+                        "Patriarchate" -> onConfirm(name, email, selectedRole, null, null, currentUser?.organizationId, null)
+                        "Diocese" -> onConfirm(name, email, selectedRole, null, selectedDioceseId, null, null)
+                        "Woreda" -> onConfirm(
+                            name,
+                            email,
+                            selectedRole,
+                            null,
+                            selectedWoreda?.legacyDioceseId ?: selectedDioceseId,
+                            selectedWoreda?.id ?: currentUser?.organizationId,
+                            selectedWoreda?.legacyIntermediateUnitId ?: currentUser?.intermediateUnitId
+                        )
+                        else -> onConfirm(name, email, selectedRole, selectedChurchId, selectedDioceseId, null, null)
+                    }
+                },
                 colors = ButtonDefaults.buttonColors(containerColor = OrthodoxBlue),
                 shape = RoundedCornerShape(12.dp),
-                enabled = name.isNotBlank() && email.isNotBlank()
+                enabled = name.isNotBlank() && email.isNotBlank() &&
+                    (selectedLevel != "Local Church" || selectedChurchId != null) &&
+                    (selectedLevel != "Diocese" || selectedDioceseId != null) &&
+                    (selectedLevel != "Woreda" || selectedWoredaId != null || currentUser?.intermediateUnitId != null)
             ) {
                 Text("Register Account")
             }

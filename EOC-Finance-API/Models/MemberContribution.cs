@@ -14,6 +14,11 @@ public class MemberContribution
     [ForeignKey("ChurchId")]
     public Church? Church { get; set; }
 
+    public long? OrganizationId { get; set; }
+
+    [ForeignKey("OrganizationId")]
+    public Organization? Organization { get; set; }
+
     [Required]
     public long MemberId { get; set; }
 
@@ -41,6 +46,13 @@ public class MemberContribution
 
     [ForeignKey("CreatedBy")]
     public User? Creator { get; set; }
+
+    public long? VerifiedBy { get; set; }
+
+    [ForeignKey("VerifiedBy")]
+    public User? Verifier { get; set; }
+
+    public DateTime? VerifiedAtUtc { get; set; }
 
     public long? ApprovedBy { get; set; }
 

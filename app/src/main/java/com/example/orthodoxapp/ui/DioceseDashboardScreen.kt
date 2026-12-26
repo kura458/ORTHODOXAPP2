@@ -1,5 +1,6 @@
 package com.example.orthodoxapp.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -8,27 +9,74 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowCircleDown
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.automirrored.filled.*
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.FactCheck
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.Assessment
-import java.util.Calendar
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.automirrored.filled.TrendingDown
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.orthodoxapp.data.model.*
-import com.example.orthodoxapp.ui.components.AdminStatCard
-import com.example.orthodoxapp.ui.components.ManagementActionHorizontal
 import com.example.orthodoxapp.ui.components.SimpleBarChart
 import com.example.orthodoxapp.ui.theme.*
+import com.example.orthodoxapp.util.LocalAppStrings
+import com.example.orthodoxapp.utils.AppPermissions
+import com.example.orthodoxapp.utils.Constants
+import kotlinx.coroutines.launch
+import java.text.DateFormat
+import java.util.Calendar
+import java.util.Date
 import java.util.Locale
+
+private val DioceseBg = Color(0xFF0F172A)
+private val DioceseCard = Color(0xFF1E293B)
+private val DioceseCardBorder = Color(0xFF334155)
+private val DioceseCyan = Color(0xFF22D3EE)
+private val DioceseSky = Color(0xFF38BDF8)
+private val DioceseGreen = Color(0xFF10B981)
+private val DioceseRose = Color(0xFFF43F5E)
+private val DioceseAmber = Color(0xFFF59E0B)
+private val DioceseText = Color(0xFFF8FAFC)
+private val DioceseMuted = Color(0xFF94A3B8)
+
+private data class DioceseRecentTx(
+    val id: Long,
+    val type: String,
+    val title: String,
+    val subtitle: String,
+    val amount: Double,
+    val status: String,
+    val date: Long,
+    val isIncome: Boolean
+)
+
+private data class WoredaPerformanceRow(
+    val woredaOrg: OrganizationEntity,
+    val churchCount: Int,
+    val approvedIncome: Double,
+    val approvedExpense: Double,
+    val pendingCount: Int
+) {
+    val netBalance: Double get() = approvedIncome - approvedExpense
+}
+
+private data class DioceseMenuItem(
+    val label: String,
+    val icon: ImageVector,
+    val route: String
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -42,559 +90,968 @@ fun DioceseDashboardScreen(
         onNavigate(Screen.Login.route)
     }
 ) {
-    // Data collection
     val churches by viewModel.churches.collectAsState(initial = emptyList())
     val incomes by viewModel.income.collectAsState(initial = emptyList())
     val expenses by viewModel.expenses.collectAsState(initial = emptyList())
     val dioceses by viewModel.dioceses.collectAsState(initial = emptyList())
+    val organizations by viewModel.organizations.collectAsState(initial = emptyList())
+    val users by viewModel.users.collectAsState(initial = emptyList())
+    val notifications by viewModel.notifications.collectAsState(initial = emptyList())
     val user by viewModel.currentUser.collectAsState(initial = null)
-    
-    val effectiveDioceseId = overrideDioceseId ?: user?.dioceseId
-    val currentDiocese = dioceses.find { it.id == effectiveDioceseId }
-    val currentDioceseName = currentDiocese?.name ?: "My Diocese"
-
-    // FILTER DATA BASED ON DIOCESE (Crucial for Synod Admin view)
-    val churchesInThisDiocese = if (effectiveDioceseId != null) {
-        churches.filter { it.dioceseId == effectiveDioceseId }
-    } else {
-        emptyList()
-    }
-    val churchIds = churchesInThisDiocese.map { it.id }.toSet()
-
-    val filteredIncomes = incomes.filter { it.churchId in churchIds }
-
-    val filteredExpenses = expenses.filter { it.churchId in churchIds }
-
-    val totalIncome = filteredIncomes.filter { it.status == "APPROVED" }.sumOf { it.amount }
-    val totalExpense = filteredExpenses.filter { it.status == "APPROVED" }.sumOf { it.amount }
-    
-    // Monthly Calculations
-    val calendar = Calendar.getInstance()
-    calendar.set(Calendar.DAY_OF_MONTH, 1)
-    calendar.set(Calendar.HOUR_OF_DAY, 0)
-    val startOfMonth = calendar.timeInMillis
-    
-    val monthlyIncome = filteredIncomes.filter { it.status == "APPROVED" && it.date >= startOfMonth }.sumOf { it.amount }
-    val monthlyExpense = filteredExpenses.filter { it.status == "APPROVED" && it.date >= startOfMonth }.sumOf { it.amount }
-    
-    val pendingRecords = filteredIncomes.filter { it.status == "PENDING" }
-    val pendingCount = pendingRecords.size
-    val pendingAmount = pendingRecords.sumOf { it.amount }
-
     val isRefreshing by viewModel.isRefreshing.collectAsState()
-    val strings = com.example.orthodoxapp.util.LocalAppStrings.current
+    val strings = LocalAppStrings.current
+    val isAmh = strings.profile != "Profile"
 
-    val formatCurrency = { amount: Double -> "ETB ${String.format(Locale.getDefault(), "%,.2f", amount)}" }
+    LaunchedEffect(Unit) {
+        viewModel.refreshData()
+    }
+
+    var searchQuery by remember { mutableStateOf("") }
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+
+    val effectiveDioceseId = overrideDioceseId ?: user?.dioceseId
+    val dioceseOrg = remember(organizations, effectiveDioceseId, user) {
+        organizations.find {
+            it.organizationType == OrganizationTypes.DIOCESE &&
+                ((effectiveDioceseId != null && it.legacyDioceseId == effectiveDioceseId) ||
+                    (overrideDioceseId == null && it.id == user?.organizationId))
+        }
+    }
+    val currentDiocese = remember(dioceses, effectiveDioceseId) {
+        dioceses.find { it.id == effectiveDioceseId }
+    }
+    val currentDioceseName = currentDiocese?.name ?: dioceseOrg?.name ?: user?.organizationName
+        ?: if (isAmh) "ሀገረ ስብከቴ" else "My Diocese"
+    val dioceseLocation = currentDiocese?.location ?: dioceseOrg?.location ?: "Ethiopia"
+    val dioceseStatus = dioceseOrg?.status ?: "ACTIVE"
+
+    val woredasInDiocese = remember(organizations, dioceseOrg, effectiveDioceseId) {
+        organizations.filter {
+            it.organizationType == OrganizationTypes.WOREDA &&
+                ((dioceseOrg?.id != null && it.parentOrganizationId == dioceseOrg.id) ||
+                    (effectiveDioceseId != null && it.legacyDioceseId == effectiveDioceseId))
+        }
+    }
+    val woredaOrgIds = remember(woredasInDiocese) { woredasInDiocese.map { it.id }.toSet() }
+    val woredaLegacyIds = remember(woredasInDiocese) { woredasInDiocese.mapNotNull { it.legacyIntermediateUnitId }.toSet() }
+
+    val churchesInThisDiocese = remember(churches, effectiveDioceseId, woredaLegacyIds) {
+        if (effectiveDioceseId != null) {
+            churches.filter {
+                it.dioceseId == effectiveDioceseId ||
+                    (it.intermediateUnitId != null && it.intermediateUnitId in woredaLegacyIds)
+            }
+        } else {
+            churches
+        }
+    }
+    val churchIds = remember(churchesInThisDiocese) { churchesInThisDiocese.map { it.id }.toSet() }
+
+    val localChurchOrgs = remember(organizations, woredaOrgIds, dioceseOrg, effectiveDioceseId) {
+        organizations.filter {
+            it.organizationType == OrganizationTypes.LOCAL_CHURCH &&
+                (it.parentOrganizationId in woredaOrgIds ||
+                    (dioceseOrg?.id != null && it.parentOrganizationId == dioceseOrg.id) ||
+                    (effectiveDioceseId != null && it.legacyDioceseId == effectiveDioceseId))
+        }
+    }
+    val localChurchCount = maxOf(churchesInThisDiocese.size, localChurchOrgs.size)
+
+    val scopedOrgIds = remember(dioceseOrg, woredaOrgIds, localChurchOrgs) {
+        buildSet {
+            dioceseOrg?.id?.let { add(it) }
+            addAll(woredaOrgIds)
+            addAll(localChurchOrgs.map { it.id })
+        }
+    }
+
+    val filteredIncomes = remember(incomes, churchIds, effectiveDioceseId) {
+        incomes.filter { effectiveDioceseId == null || it.churchId in churchIds }
+    }
+    val filteredExpenses = remember(expenses, churchIds, effectiveDioceseId) {
+        expenses.filter { effectiveDioceseId == null || it.churchId in churchIds }
+    }
+
+    val approvedIncome = remember(filteredIncomes) {
+        filteredIncomes.filter { it.status.equals("APPROVED", true) }.sumOf { it.amount.toDouble() }
+    }
+    val approvedExpense = remember(filteredExpenses) {
+        filteredExpenses.filter { it.status.equals("APPROVED", true) }.sumOf { it.amount.toDouble() }
+    }
+    val availableBalance = approvedIncome - approvedExpense
+
+    val pendingIncomes = remember(filteredIncomes, user) {
+        filteredIncomes.filter {
+            (it.status.equals("PENDING", true) || it.status.equals("SUBMITTED", true) || it.status.equals("VERIFIED", true)) &&
+                it.createdBy != user?.id
+        }
+    }
+    val pendingExpenses = remember(filteredExpenses, user) {
+        filteredExpenses.filter {
+            (it.status.equals("PENDING", true) || it.status.equals("SUBMITTED", true) || it.status.equals("VERIFIED", true)) &&
+                it.requestedBy != user?.id
+        }
+    }
+    val pendingCount = pendingIncomes.size + pendingExpenses.size
+    val pendingTotal = pendingIncomes.sumOf { it.amount.toDouble() } + pendingExpenses.sumOf { it.amount.toDouble() }
+
+    val dioceseMembers = remember(users, effectiveDioceseId, churchIds) {
+        users.filter {
+            it.roleId == Constants.ROLE_MEMBER &&
+                (effectiveDioceseId == null || it.dioceseId == effectiveDioceseId || it.churchId in churchIds)
+        }
+    }
+    val activeMembersCount = dioceseMembers.count { it.status.equals("ACTIVE", ignoreCase = true) }
+    val inactiveMembersCount = dioceseMembers.count { !it.status.equals("ACTIVE", ignoreCase = true) }
+    val staffCount = remember(users, effectiveDioceseId, dioceseOrg, woredaOrgIds) {
+        users.count {
+            it.roleId != Constants.ROLE_MEMBER &&
+                (effectiveDioceseId == null || it.dioceseId == effectiveDioceseId ||
+                    it.organizationId == dioceseOrg?.id || it.organizationId in woredaOrgIds)
+        }
+    }
+
+    val woredaPerformance = remember(woredasInDiocese, localChurchOrgs, churchesInThisDiocese, filteredIncomes, filteredExpenses, searchQuery) {
+        val rows = woredasInDiocese.map { woredaOrg ->
+            val childChurchOrgs = localChurchOrgs.filter { it.parentOrganizationId == woredaOrg.id }
+            val legacyWoredaId = woredaOrg.legacyIntermediateUnitId
+            val legacyChurches = if (legacyWoredaId != null) {
+                churchesInThisDiocese.filter { it.intermediateUnitId == legacyWoredaId }
+            } else emptyList()
+
+            val wChurchIds = buildSet {
+                childChurchOrgs.mapNotNull { it.legacyChurchId }.forEach { add(it) }
+                legacyChurches.forEach { add(it.id) }
+            }
+            val wOrgIds = buildSet {
+                add(woredaOrg.id)
+                childChurchOrgs.forEach { add(it.id) }
+            }
+            val wIncomes = filteredIncomes.filter { it.churchId in wChurchIds }
+            val wExpenses = filteredExpenses.filter { it.churchId in wChurchIds }
+            WoredaPerformanceRow(
+                woredaOrg = woredaOrg,
+                churchCount = maxOf(childChurchOrgs.size, legacyChurches.size),
+                approvedIncome = wIncomes.filter { it.status.equals("APPROVED", true) }.sumOf { it.amount.toDouble() },
+                approvedExpense = wExpenses.filter { it.status.equals("APPROVED", true) }.sumOf { it.amount.toDouble() },
+                pendingCount = wIncomes.count { it.status.equals("PENDING", true) || it.status.equals("SUBMITTED", true) } +
+                    wExpenses.count { it.status.equals("PENDING", true) || it.status.equals("SUBMITTED", true) }
+            )
+        }
+        if (searchQuery.isBlank()) rows else rows.filter { it.woredaOrg.name.contains(searchQuery, ignoreCase = true) }
+    }
+
+    val recentTransactions = remember(filteredIncomes, filteredExpenses, searchQuery) {
+        val all = buildList {
+            filteredIncomes.forEach {
+                add(
+                    DioceseRecentTx(
+                        id = it.id,
+                        type = "INCOME",
+                        title = it.source,
+                        subtitle = it.category ?: if (isAmh) "ገቢ" else "Income",
+                        amount = it.amount.toDouble(),
+                        status = it.status,
+                        date = it.date,
+                        isIncome = true
+                    )
+                )
+            }
+            filteredExpenses.forEach {
+                add(
+                    DioceseRecentTx(
+                        id = it.id,
+                        type = "EXPENSE",
+                        title = it.recipient ?: it.category,
+                        subtitle = it.category,
+                        amount = it.amount.toDouble(),
+                        status = it.status,
+                        date = it.date,
+                        isIncome = false
+                    )
+                )
+            }
+        }.sortedByDescending { it.date }
+        val filtered = if (searchQuery.isBlank()) all else all.filter {
+            it.title.contains(searchQuery, ignoreCase = true) ||
+                it.subtitle.contains(searchQuery, ignoreCase = true)
+        }
+        filtered.take(6)
+    }
+
+    val canApprove = remember { canApproveInApprovalsUi(UserRole.ADMIN) }
+    val canReject = remember { canRejectInApprovalsUi(UserRole.ADMIN) }
+
+    val formatEtb = { amount: Double -> "ETB ${String.format(Locale.getDefault(), "%,.2f", amount)}" }
     val formatCompact = { amount: Double -> "ETB ${String.format(Locale.getDefault(), "%,.0f", amount)}" }
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        topBar = {
-            TopAppBar(
-                title = { 
-                    Column {
-                        Text(currentDioceseName, style = MaterialTheme.typography.labelSmall, color = OrthodoxGold, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                        Text(strings.dioceseDashboardTitle, fontWeight = FontWeight.Black, color = PureLinen, fontSize = 22.sp)
-                    }
-                },
-                actions = {
-                    IconButton(onClick = { viewModel.refreshData() }) {
-                        if (isRefreshing) {
-                            CircularProgressIndicator(modifier = Modifier.size(24.dp), color = OrthodoxGold, strokeWidth = 2.dp)
-                        } else {
-                            Icon(Icons.Default.Refresh, contentDescription = "Refresh", tint = PureLinen)
-                        }
-                    }
+    val navMenuItems = remember(strings, isAmh, effectiveDioceseId) {
+        buildList {
+            add(DioceseMenuItem(strings.dashboard, Icons.Default.Dashboard, Screen.DioceseDashboard.baseRoute))
+            if (hasAdminPermission(AppPermissions.MANAGE_ORGANIZATION)) {
+                add(DioceseMenuItem(if (isAmh) "የድርጅት አስተዳደር" else "Organization Management", Icons.Default.AccountTree, Screen.OrgManagement.route))
+                add(DioceseMenuItem(if (isAmh) "ወረዳ አስተዳደር" else "Woreda Management", Icons.Default.Lan, Screen.AddOrganization.createRoute("Woreda", 0L)))
+                add(DioceseMenuItem(if (isAmh) "አጥቢያ ቤተ ክርስቲያን" else "Local Church Management", Icons.Default.Church, Screen.AddOrganization.createRoute("Church", 0L)))
+            }
+            if (hasAdminPermission(AppPermissions.MANAGE_USERS)) {
+                add(DioceseMenuItem(if (isAmh) "ሰራተኞች እና ሚናዎች" else "User & Role Management", Icons.Default.Group, Screen.Users.route))
+                add(DioceseMenuItem(if (isAmh) "የምዕመናን አስተዳደር" else "Member Management", Icons.Default.People, Screen.Members.route))
+            }
+            add(DioceseMenuItem(if (isAmh) "የገንዘብ አጠቃላይ እይታ" else "Financial Overview", Icons.Default.AccountBalance, Screen.Reports.route))
+            add(DioceseMenuItem(if (isAmh) "የገቢ አስተዳደር" else "Income Management", Icons.AutoMirrored.Filled.TrendingUp, Screen.Income.route))
+            add(DioceseMenuItem(if (isAmh) "የወጪ አስተዳደር" else "Expense Management", Icons.AutoMirrored.Filled.TrendingDown, Screen.Expense.route))
+            if (hasAdminPermission(AppPermissions.APPROVE_TRANSACTIONS)) {
+                add(DioceseMenuItem(if (isAmh) "ማጽደቂያዎች" else "Approval Management", Icons.AutoMirrored.Filled.FactCheck, Screen.Approvals.route))
+            }
+            add(DioceseMenuItem(if (isAmh) "የፋይናንስ ሪፖርቶች" else "Financial Reports", Icons.Default.Assessment, Screen.Reports.route))
+            add(DioceseMenuItem(if (isAmh) "የኦዲት መዝገብ" else "Audit Logs", Icons.Default.Security, Screen.AuditLogs.route))
+            add(DioceseMenuItem(strings.notifications, Icons.Default.Notifications, Screen.Notifications.createRoute()))
+            add(DioceseMenuItem(strings.settings, Icons.Default.Settings, Screen.Settings.route))
+            add(DioceseMenuItem(strings.profile, Icons.Default.Person, Screen.Profile.route))
+        }
+    }
 
-                    IconButton(onClick = { onNavigate("notifications") }) {
-                        BadgedBox(badge = { if (pendingCount > 0) Badge { Text(pendingCount.toString()) } }) {
-                            Icon(Icons.Default.Notifications, contentDescription = null, tint = PureLinen)
-                        }
-                    }
-                    
-                    var showMenu by remember { mutableStateOf(false) }
-                    Box {
-                        IconButton(onClick = { showMenu = true }) {
-                            Icon(Icons.Default.MoreVert, contentDescription = "More Options", tint = PureLinen)
-                        }
-                        DropdownMenu(
-                            expanded = showMenu,
-                            onDismissRequest = { showMenu = false }
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text(strings.settings) },
-                                leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
-                                onClick = { 
-                                    showMenu = false
-                                    onNavigate("settings") 
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text(strings.profile) },
-                                leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) },
-                                onClick = { 
-                                    showMenu = false
-                                    onNavigate("profile") 
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text(strings.signOut) },
-                                leadingIcon = { Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null) },
-                                onClick = { 
-                                    showMenu = false
-                                    onLogout()
-                                }
-                            )
-                        }
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = OrthodoxBlue)
-            )
-        },
-        bottomBar = {
-            RoleNavigationBar(
-                role = UserRole.ADMIN,
-                organizationType = OrganizationTypes.DIOCESE,
-                currentRoute = Screen.DioceseDashboard.baseRoute,
-                onNavigate = onNavigate
-            )
-        },
-        floatingActionButton = {
-            FloatingActionButton(
-                onClick = {
-                    onNavigate(Screen.AddOrganization.createRoute("Church", 0L))
-                },
-                containerColor = OrthodoxGold,
-                contentColor = Color.Black,
-                shape = CircleShape
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        drawerContent = {
+            ModalDrawerSheet(
+                drawerContainerColor = DioceseCard,
+                drawerContentColor = DioceseText
             ) {
-                Icon(Icons.Default.Add, contentDescription = "Add Church")
-            }
-        }
-    ) { padding ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding).background(BackgroundLight),
-            contentPadding = PaddingValues(24.dp),
-            verticalArrangement = Arrangement.spacedBy(28.dp)
-        ) {
-            // --- 1. EXPANDED FINANCIAL SUMMARY ---
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(32.dp),
-                    colors = CardDefaults.cardColors(containerColor = OrthodoxBlueDark),
-                    elevation = CardDefaults.cardElevation(12.dp)
+                Column(modifier = Modifier.padding(20.dp)) {
+                    Text(currentDioceseName, fontWeight = FontWeight.Black, fontSize = 18.sp, color = DioceseText)
+                    Text(
+                        if (isAmh) "የሀገረ ስብከት አስተዳዳሪ ምናሌ" else "DIOCESE ADMIN MENU",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = DioceseCyan,
+                        letterSpacing = 1.sp
+                    )
+                }
+                HorizontalDivider(color = DioceseCardBorder)
+                LazyColumn(
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(vertical = 8.dp)
                 ) {
-                    Column(modifier = Modifier.padding(28.dp)) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Column {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Default.AccountBalance, contentDescription = null, tint = OrthodoxGold, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(strings.aggregateTreasuryBalance, color = OrthodoxGold, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp)
+                    items(navMenuItems) { item ->
+                        NavigationDrawerItem(
+                            label = { Text(item.label, color = DioceseText, fontSize = 14.sp) },
+                            icon = { Icon(item.icon, contentDescription = null, tint = DioceseSky) },
+                            selected = item.route == Screen.DioceseDashboard.baseRoute,
+                            onClick = {
+                                scope.launch { drawerState.close() }
+                                if (item.route != Screen.DioceseDashboard.baseRoute) {
+                                    onNavigate(item.route)
                                 }
-                                Spacer(Modifier.height(4.dp))
-                                Text(formatCurrency((totalIncome - totalExpense).toDouble()), color = PureLinen, fontSize = 34.sp, fontWeight = FontWeight.Black)
-                            }
-                            
-                            // Church Count Badge
-                            Surface(color = PureLinen.copy(alpha = 0.1f), shape = RoundedCornerShape(12.dp)) {
-                                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text("${churchesInThisDiocese.size}", color = PureLinen, fontWeight = FontWeight.Black, fontSize = 18.sp)
-                                    Text(strings.parishesLabel, color = PureLinen.copy(alpha = 0.6f), fontSize = 8.sp, fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        }
-                        
-                        Spacer(Modifier.height(24.dp))
-                        HorizontalDivider(color = PureLinen.copy(alpha = 0.1f))
-                        Spacer(Modifier.height(20.dp))
-                        
-                        // Monthly Breakdown
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Column {
-                                Text(strings.thisMonthIncome, color = PureLinen.copy(alpha = 0.5f), fontSize = 11.sp)
-                                Text(formatCompact(monthlyIncome.toDouble()), color = SuccessGreen, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                            }
-                            Column(horizontalAlignment = Alignment.End) {
-                                Text(strings.thisMonthExpense, color = PureLinen.copy(alpha = 0.5f), fontSize = 11.sp)
-                                Text(formatCompact(monthlyExpense.toDouble()), color = Color(0xFFFF6B6B), fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                            }
-                        }
-                        
-                        // Pending Approvals
-                        if (pendingCount > 0) {
-                            Spacer(Modifier.height(20.dp))
-                            Surface(
-                                modifier = Modifier.fillMaxWidth().clickable { onNavigate("approvals") },
-                                color = OrthodoxGold.copy(alpha = 0.15f),
-                                shape = RoundedCornerShape(16.dp)
-                            ) {
-                                Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Default.Warning, contentDescription = null, tint = OrthodoxGold, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(12.dp))
-                                        Text("$pendingCount ${strings.awaitingBlessing}", color = OrthodoxGold, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                                    }
-                                    Text(formatCompact(pendingAmount.toDouble()), color = OrthodoxGold, fontSize = 14.sp, fontWeight = FontWeight.Black)
-                                }
-                            }
-                        }
+                            },
+                            colors = NavigationDrawerItemDefaults.colors(
+                                selectedContainerColor = DioceseSky.copy(alpha = 0.15f),
+                                unselectedContainerColor = Color.Transparent
+                            ),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
+                        )
                     }
                 }
-            }
-
-            // --- 2. SUPERVISORY ALERTS & APPROVALS ---
-            item {
-                Column {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text(strings.awaitingBlessing, fontWeight = FontWeight.Black, fontSize = 20.sp, color = TextPrimary)
-                        if (pendingRecords.isNotEmpty()) {
-                            TextButton(onClick = { onNavigate("approvals") }) {
-                                Text(strings.viewAllApprovals, color = OrthodoxBlue, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(16.dp))
-                    
-                    if (pendingRecords.isEmpty()) {
-                        ReminderItem(
-                            title = "Consolidated Report",
-                            message = "Quarterly diocese performance report is due in 3 days.",
-                            icon = Icons.Default.Event,
-                            color = InfoBlue
-                        ) { onNavigate("reports") }
-                    } else {
-                        // Show Preview List of Approvals
-                        pendingRecords.take(2).forEach { record ->
-                            Card(
-                                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-                                shape = RoundedCornerShape(24.dp),
-                                colors = CardDefaults.cardColors(containerColor = SurfaceWhite),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, OrthodoxGold.copy(alpha = 0.2f))
-                            ) {
-                                Column(modifier = Modifier.padding(20.dp)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Surface(shape = CircleShape, color = OrthodoxGold.copy(alpha = 0.1f), modifier = Modifier.size(44.dp)) {
-                                            Icon(Icons.Default.VerifiedUser, contentDescription = null, tint = OrthodoxGold, modifier = Modifier.padding(12.dp))
-                                        }
-                                        Spacer(Modifier.width(16.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(record.source, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                                            val church = churches.find { it.id == record.churchId }
-                                            Text("Parish: ${church?.name ?: "Local Parish"}", fontSize = 12.sp, color = TextSecondary)
-                                        }
-                                        Text("ETB ${String.format(java.util.Locale.getDefault(), "%,.0f", record.amount)}", fontWeight = FontWeight.Black, fontSize = 18.sp, color = TextPrimary)
-                                    }
-                                    Spacer(Modifier.height(20.dp))
-                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                        OutlinedButton(
-                                            onClick = { viewModel.rejectIncome(record.id) },
-                                            modifier = Modifier.weight(1f),
-                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = ErrorRed),
-                                            border = androidx.compose.foundation.BorderStroke(1.dp, ErrorRed.copy(alpha = 0.3f))
-                                        ) {
-                                            Text(strings.reject)
-                                        }
-                                        Button(
-                                            onClick = { viewModel.approveIncome(record.id) },
-                                            modifier = Modifier.weight(1f),
-                                            colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen)
-                                        ) {
-                                            Text(strings.approve)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // --- 4. CHURCH PERFORMANCE OVERVIEW (REAL CONTROL) ---
-            item {
-                Column {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text(strings.churchLevelControl, fontWeight = FontWeight.Black, fontSize = 20.sp, color = TextPrimary)
-                        TextButton(onClick = { onNavigate("org_management") }) { Text(strings.manageAllParishes, fontWeight = FontWeight.Bold) }
-                    }
-                    Spacer(Modifier.height(16.dp))
-                    
-                    if (churchesInThisDiocese.isEmpty()) {
-                        Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), color = SurfaceWhite) {
-                            Text(strings.noParishesInDiocese, color = TextSecondary, modifier = Modifier.padding(24.dp))
-                        }
-                    } else {
-                        churchesInThisDiocese.forEach { church ->
-                            val cIncome = incomes.filter { it.churchId == church.id && it.status == "APPROVED" }.sumOf { it.amount }
-                            val cExpense = expenses.filter { it.churchId == church.id && it.status == "APPROVED" }.sumOf { it.amount }
-                            val cBalance = cIncome - cExpense
-                            val cPending = incomes.count { it.churchId == church.id && it.status == "PENDING" }
-
-                            Card(
-                                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp).clickable { onNavigate(Screen.ChurchDetail.createRoute(church.id)) },
-                                shape = RoundedCornerShape(24.dp),
-                                colors = CardDefaults.cardColors(containerColor = SurfaceWhite),
-                                elevation = CardDefaults.cardElevation(1.dp)
-                            ) {
-                                Row(modifier = Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Box {
-                                        Surface(shape = RoundedCornerShape(14.dp), color = OrthodoxBlue.copy(alpha = 0.1f), modifier = Modifier.size(52.dp)) {
-                                            Icon(Icons.Default.Church, contentDescription = null, tint = OrthodoxBlue, modifier = Modifier.padding(14.dp))
-                                        }
-                                        if (cPending > 0) {
-                                            Surface(
-                                                modifier = Modifier.align(Alignment.TopEnd).offset(4.dp, (-4).dp),
-                                                shape = CircleShape,
-                                                color = ErrorRed
-                                            ) {
-                                                Text(
-                                                    text = cPending.toString(),
-                                                    color = Color.White,
-                                                    fontSize = 10.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-                                    Spacer(Modifier.width(16.dp))
-                                    Column(Modifier.weight(1f)) {
-                                        Text(church.name, fontWeight = FontWeight.Black, fontSize = 16.sp, color = TextPrimary)
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Surface(color = if (cPending > 0) WarningOrange else SuccessGreen, shape = CircleShape, modifier = Modifier.size(6.dp)) {}
-                                            Spacer(Modifier.width(6.dp))
-                                            Text(if (cPending > 0) "$cPending Updates Pending" else "Active Control", fontSize = 11.sp, color = TextSecondary)
-                                        }
-                                    }
-                                    Column(horizontalAlignment = Alignment.End) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            IconButton(onClick = { onNavigate(Screen.AddOrganization.createRoute("Church", church.id)) }) {
-                                                Icon(Icons.Default.Edit, contentDescription = "Update Church", tint = OrthodoxBlue, modifier = Modifier.size(20.dp))
-                                            }
-                                            Column(horizontalAlignment = Alignment.End) {
-                                                Text("ETB ${String.format(Locale.getDefault(), "%,.0f", cBalance)}", fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 14.sp)
-                                                Text(strings.balanceLabel, fontSize = 10.sp, color = TextSecondary)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // --- 5. PERFORMANCE ANALYTICS (INTERACTIVE) ---
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(32.dp),
-                    colors = CardDefaults.cardColors(containerColor = SurfaceWhite),
-                    elevation = CardDefaults.cardElevation(4.dp)
-                ) {
-                    Column(modifier = Modifier.padding(24.dp)) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Column {
-                                Text("Performance Analytics", fontWeight = FontWeight.Black, fontSize = 18.sp, color = TextPrimary)
-                                Text("Real-time revenue stream", fontSize = 12.sp, color = TextSecondary)
-                            }
-                            IconButton(onClick = { onNavigate("reports") }) {
-                                Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = "Full Analytics", tint = OrthodoxBlue)
-                            }
-                        }
-                        val months = listOf("Sep", "Oct", "Nov", "Dec", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug")
-                        val monthlyData = FloatArray(12)
-                        filteredIncomes.filter { it.status == "APPROVED" }.forEach { record ->
-                            val cal = Calendar.getInstance().apply { timeInMillis = record.date }
-                            val calMonth = cal.get(Calendar.MONTH)
-                            val index = (calMonth + 4) % 12
-                            monthlyData[index] += record.amount.toFloat()
-                        }
-
-                        // Determine bar colors based on trend
-                        val barColors = mutableListOf<Color>()
-                        for (i in 0 until 12) {
-                            if (i == 0 || monthlyData[i] >= monthlyData[i - 1]) {
-                                barColors.add(OrthodoxBlue)
-                            } else {
-                                barColors.add(Color(0xFF64748B)) // Slate gray for decrease
-                            }
-                        }
-
-                        Box(Modifier.height(200.dp).fillMaxWidth()) {
-                            SimpleBarChart(
-                                data = monthlyData.toList(),
-                                labels = months,
-                                barColors = barColors,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-                    }
-                }
-            }
-
-            // --- 6. ACTIONABLE REPORTING & AUDIT ---
-            item {
-                Column {
-                    Text("Reporting & Integrity", fontWeight = FontWeight.Black, fontSize = 20.sp, color = TextPrimary)
-                    Spacer(Modifier.height(16.dp))
-                    ManagementActionHorizontal(
-                        title = "Generate Reports", 
-                        subtitle = "Quarterly, Semi-annual, and Annual audits", 
-                        icon = Icons.Default.Assessment, 
-                        color = Color(0xFF0EA5E9)
-                    ) { onNavigate("reports") }
-                    Spacer(Modifier.height(12.dp))
-                    ManagementActionHorizontal(
-                        title = "Audit & Monitoring", 
-                        subtitle = "Full transparency and system activity tracking", 
-                        icon = Icons.Default.Security, 
-                        color = Color(0xFF8B5CF6)
-                    ) { onNavigate("audit_logs") }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PerformanceMetricCard(label: String, value: String, color: Color, modifier: Modifier) {
-    Card(
-        modifier = modifier,
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = SurfaceWhite),
-        elevation = CardDefaults.cardElevation(1.dp)
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(label, fontSize = 11.sp, color = TextSecondary, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(4.dp))
-            Text(value, fontSize = 18.sp, fontWeight = FontWeight.Black, color = color)
-        }
-    }
-}
-
-@Composable
-fun ReminderItem(title: String, message: String, icon: ImageVector, color: Color, onClick: () -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth().clickable { onClick() },
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = color.copy(alpha = 0.08f)),
-        border = androidx.compose.foundation.BorderStroke(1.dp, color.copy(alpha = 0.2f))
-    ) {
-        Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Surface(shape = CircleShape, color = color, modifier = Modifier.size(36.dp)) {
-                Icon(icon, contentDescription = null, tint = Color.Black, modifier = Modifier.padding(8.dp))
-            }
-            Spacer(Modifier.width(16.dp))
-            Column {
-                Text(title, fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 14.sp)
-                Text(message, fontSize = 12.sp, color = TextSecondary)
-            }
-        }
-    }
-}
-
-@Composable
-fun ParishListItem(church: Church, onClick: () -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth().clickable { onClick() },
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = SurfaceWhite),
-        elevation = CardDefaults.cardElevation(0.5.dp)
-    ) {
-        Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Surface(shape = RoundedCornerShape(12.dp), color = OrthodoxBlue.copy(alpha = 0.1f), modifier = Modifier.size(48.dp)) {
-                Icon(Icons.Default.Church, contentDescription = null, tint = OrthodoxBlue, modifier = Modifier.padding(12.dp))
-            }
-            Spacer(Modifier.width(16.dp))
-            Column(Modifier.weight(1f)) {
-                Text(church.name, fontWeight = FontWeight.Bold, color = TextPrimary)
-                Text(church.location ?: "Ethiopia", fontSize = 12.sp, color = TextSecondary)
-            }
-            Icon(Icons.Default.ChevronRight, contentDescription = null, tint = Color.LightGray)
-        }
-    }
-}
-
-@Composable
-fun DioceseDashboardContent(churchesCount: Int, income: Double, expense: Double, format: (Double) -> String) {
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(24.dp),
-        contentPadding = PaddingValues(bottom = 32.dp)
-    ) {
-        // Stats Section - Using a more spacious layout
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                AdminStatCardHorizontal(
-                    label = "Active Parishes",
-                    value = "$churchesCount",
-                    icon = Icons.Default.Church,
-                    color = OrthodoxBlue
+                HorizontalDivider(color = DioceseCardBorder)
+                NavigationDrawerItem(
+                    label = { Text(strings.signOut, color = DioceseRose, fontWeight = FontWeight.Bold) },
+                    icon = { Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, tint = DioceseRose) },
+                    selected = false,
+                    onClick = {
+                        scope.launch { drawerState.close() }
+                        onLogout()
+                    },
+                    colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color.Transparent),
+                    modifier = Modifier.padding(12.dp)
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    AdminStatCardSmall(
-                        label = "Revenue",
-                        value = format(income),
-                        icon = Icons.AutoMirrored.Filled.TrendingUp,
-                        color = SuccessGreen,
-                        modifier = Modifier.weight(1f)
-                    )
-                    AdminStatCardSmall(
-                        label = "Expenses",
-                        value = format(expense),
-                        icon = Icons.AutoMirrored.Filled.TrendingDown,
-                        color = ErrorRed,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
             }
         }
-        
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = SurfaceWhite),
-                elevation = CardDefaults.cardElevation(4.dp),
-                shape = RoundedCornerShape(24.dp)
+    ) {
+        Scaffold(
+            modifier = modifier.fillMaxSize(),
+            containerColor = DioceseBg,
+            topBar = {
+                TopAppBar(
+                    navigationIcon = {
+                        IconButton(onClick = { scope.launch { drawerState.open() } }) {
+                            Icon(Icons.Default.Menu, contentDescription = "Menu", tint = DioceseText)
+                        }
+                    },
+                    title = {
+                        Column {
+                            Text(
+                                text = currentDioceseName,
+                                fontWeight = FontWeight.Black,
+                                color = DioceseText,
+                                fontSize = 18.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "$dioceseLocation • $dioceseStatus",
+                                fontSize = 11.sp,
+                                color = DioceseCyan,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = { viewModel.refreshData() }) {
+                            if (isRefreshing) {
+                                CircularProgressIndicator(modifier = Modifier.size(22.dp), color = DioceseCyan, strokeWidth = 2.dp)
+                            } else {
+                                Icon(Icons.Default.Refresh, contentDescription = "Refresh", tint = DioceseText)
+                            }
+                        }
+                        IconButton(onClick = { onNavigate(Screen.Notifications.createRoute()) }) {
+                            BadgedBox(badge = {
+                                val badgeCount = pendingCount + notifications.count { !it.isRead }
+                                if (badgeCount > 0) Badge(containerColor = DioceseRose) { Text(badgeCount.toString(), color = Color.White) }
+                            }) {
+                                Icon(Icons.Default.Notifications, contentDescription = "Notifications", tint = DioceseText)
+                            }
+                        }
+                        var showMenu by remember { mutableStateOf(false) }
+                        Box {
+                            IconButton(onClick = { showMenu = true }) {
+                                Icon(Icons.Default.MoreVert, contentDescription = "Options", tint = DioceseText)
+                            }
+                            DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                                DropdownMenuItem(
+                                    text = { Text(strings.settings) },
+                                    leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
+                                    onClick = { showMenu = false; onNavigate(Screen.Settings.route) }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(strings.profile) },
+                                    leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) },
+                                    onClick = { showMenu = false; onNavigate(Screen.Profile.route) }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(strings.signOut) },
+                                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null) },
+                                    onClick = { showMenu = false; onLogout() }
+                                )
+                            }
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = DioceseBg)
+                )
+            },
+            bottomBar = {
+                RoleNavigationBar(
+                    role = UserRole.ADMIN,
+                    organizationType = OrganizationTypes.DIOCESE,
+                    currentRoute = Screen.DioceseDashboard.baseRoute,
+                    onNavigate = onNavigate
+                )
+            },
+            floatingActionButton = {
+                if (hasAdminPermission(AppPermissions.MANAGE_ORGANIZATION)) {
+                    FloatingActionButton(
+                        onClick = { onNavigate(Screen.AddOrganization.createRoute("Woreda", 0L)) },
+                        containerColor = DioceseCyan,
+                        contentColor = DioceseBg,
+                        shape = CircleShape
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = if (isAmh) "ወረዳ ጨምር" else "Add Woreda")
+                    }
+                }
+            }
+        ) { padding ->
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .background(DioceseBg),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                Column(modifier = Modifier.padding(24.dp)) {
+                // Search Bar
+                item {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = {
+                            Text(
+                                if (isAmh) "ወረዳዎችን ወይም ግብይቶችን ይፈልጉ..." else "Search woredas or transactions...",
+                                color = DioceseMuted,
+                                fontSize = 13.sp
+                            )
+                        },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = DioceseCyan) },
+                        trailingIcon = {
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { searchQuery = "" }) {
+                                    Icon(Icons.Default.Close, contentDescription = null, tint = DioceseMuted)
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = DioceseCard,
+                            unfocusedContainerColor = DioceseCard,
+                            focusedBorderColor = DioceseCyan,
+                            unfocusedBorderColor = DioceseCardBorder,
+                            focusedTextColor = DioceseText,
+                            unfocusedTextColor = DioceseText
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                // 1. CONSOLIDATED DIOCESE TREASURY CARD (FINANCE & GIVING)
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(24.dp),
+                        colors = CardDefaults.cardColors(containerColor = DioceseCard),
+                        border = BorderStroke(1.dp, DioceseCardBorder)
+                    ) {
+                        Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Default.AccountBalance, contentDescription = null, tint = DioceseCyan, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        if (isAmh) "የተጣራ ቀሪ ሂሳብ" else "AVAILABLE BALANCE",
+                                        color = DioceseCyan,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 0.8.sp
+                                    )
+                                }
+                                Surface(
+                                    color = DioceseGreen.copy(alpha = 0.16f),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Text(
+                                        dioceseStatus,
+                                        color = DioceseGreen,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = formatEtb(availableBalance),
+                                color = DioceseText,
+                                fontSize = 30.sp,
+                                fontWeight = FontWeight.Black,
+                                modifier = Modifier.clickable { onNavigate(Screen.Reports.route) }
+                            )
+                            HorizontalDivider(color = DioceseCardBorder)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                DioceseMetricTile(
+                                    label = if (isAmh) "ጠቅላላ ገቢ" else "Total Income",
+                                    value = formatCompact(approvedIncome),
+                                    accent = DioceseGreen,
+                                    icon = Icons.AutoMirrored.Filled.TrendingUp,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { onNavigate(Screen.Income.route) }
+                                )
+                                DioceseMetricTile(
+                                    label = if (isAmh) "ጠቅላላ ወጪ" else "Total Expenses",
+                                    value = formatCompact(approvedExpense),
+                                    accent = DioceseRose,
+                                    icon = Icons.AutoMirrored.Filled.TrendingDown,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { onNavigate(Screen.Expense.route) }
+                                )
+                            }
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onNavigate(Screen.Approvals.route) },
+                                color = DioceseAmber.copy(alpha = 0.12f),
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, DioceseAmber.copy(alpha = 0.3f))
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Default.HourglassTop, contentDescription = null, tint = DioceseAmber, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(10.dp))
+                                        Text(
+                                            if (isAmh) "ማጽደቂያ የሚጠብቁ ($pendingCount)" else "Pending Approvals ($pendingCount)",
+                                            color = DioceseAmber,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.sp
+                                        )
+                                    }
+                                    Text(formatCompact(pendingTotal), color = DioceseAmber, fontWeight = FontWeight.Black, fontSize = 13.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 2. PEOPLE & ORGANIZATION MANAGEMENT CARD
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(24.dp),
+                        colors = CardDefaults.cardColors(containerColor = DioceseCard),
+                        border = BorderStroke(1.dp, DioceseCardBorder)
+                    ) {
+                        Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    if (isAmh) "ሰዎች እና መዋቅር" else "PEOPLE & STRUCTURE",
+                                    color = DioceseText,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 14.sp,
+                                    letterSpacing = 0.8.sp
+                                )
+                                TextButton(onClick = { onNavigate(Screen.OrgManagement.route) }) {
+                                    Text(if (isAmh) "አስተዳድር" else "Manage", color = DioceseCyan, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                DioceseCountCard(
+                                    label = if (isAmh) "ወረዳዎች" else "Woredas",
+                                    count = woredasInDiocese.size,
+                                    accent = DioceseCyan,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { onNavigate(Screen.OrgManagement.route) }
+                                )
+                                DioceseCountCard(
+                                    label = if (isAmh) "አጥቢያዎች" else "Churches",
+                                    count = localChurchCount,
+                                    accent = DioceseSky,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { onNavigate(Screen.OrgManagement.route) }
+                                )
+                                DioceseCountCard(
+                                    label = if (isAmh) "ምዕመናን" else "Members",
+                                    count = dioceseMembers.size,
+                                    accent = DioceseGreen,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { onNavigate(Screen.Members.route) }
+                                )
+                            }
+                            // Active vs Inactive Member bar
+                            val totalMem = dioceseMembers.size.coerceAtLeast(1)
+                            val activeFraction = activeMembersCount.toFloat() / totalMem.toFloat()
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        if (isAmh) "ንቁ ምዕመናን: $activeMembersCount" else "Active: $activeMembersCount",
+                                        color = DioceseGreen,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        if (isAmh) "ያልነቁ: $inactiveMembersCount • ሰራተኞች: $staffCount"
+                                        else "Inactive: $inactiveMembersCount • Staff: $staffCount",
+                                        color = DioceseMuted,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(8.dp)
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(DioceseCardBorder)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(activeFraction.coerceIn(0f, 1f))
+                                            .fillMaxHeight()
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(DioceseGreen)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 3. PENDING APPROVALS PREVIEW
+                if (pendingIncomes.isNotEmpty() || pendingExpenses.isNotEmpty()) {
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                if (isAmh) "ማጽደቂያ የሚጠብቁ" else "Pending Approvals",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 17.sp,
+                                color = DioceseText
+                            )
+                            TextButton(onClick = { onNavigate(Screen.Approvals.route) }) {
+                                Text(strings.viewAllApprovals, color = DioceseCyan)
+                            }
+                        }
+                    }
+                    items(pendingIncomes.take(2), key = { "p_inc_${it.id}" }) { record ->
+                        val churchName = churches.find { it.id == record.churchId }?.name
+                            ?: if (isAmh) "አጥቢያ" else "Local Church"
+                        DiocesePendingApprovalCard(
+                            title = record.source,
+                            subtitle = "$churchName • ${record.category ?: "Income"}",
+                            amountText = formatCompact(record.amount.toDouble()),
+                            canApprove = canApprove,
+                            canReject = canReject,
+                            approveLabel = strings.approve,
+                            rejectLabel = strings.reject,
+                            onApprove = { viewModel.approveIncome(record.id) },
+                            onReject = { viewModel.rejectIncome(record.id) },
+                            onOpen = { onNavigate(Screen.Approvals.route) }
+                        )
+                    }
+                    items(pendingExpenses.take(2), key = { "p_exp_${it.id}" }) { record ->
+                        val churchName = churches.find { it.id == record.churchId }?.name
+                            ?: if (isAmh) "አጥቢያ" else "Local Church"
+                        DiocesePendingApprovalCard(
+                            title = record.recipient ?: record.category,
+                            subtitle = "$churchName • ${record.category}",
+                            amountText = formatCompact(record.amount.toDouble()),
+                            canApprove = canApprove,
+                            canReject = canReject,
+                            approveLabel = strings.approve,
+                            rejectLabel = strings.reject,
+                            onApprove = { viewModel.approveExpense(record.id) },
+                            onReject = { viewModel.rejectExpense(record.id) },
+                            onOpen = { onNavigate(Screen.Approvals.route) }
+                        )
+                    }
+                }
+
+                // 4. WOREDA PERFORMANCE
+                item {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Revenue Performance", fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, color = TextPrimary)
-                        Text("Last 6 Months", fontSize = 12.sp, color = TextSecondary)
-                    }
-                    Spacer(Modifier.height(24.dp))
-                    val strings = com.example.orthodoxapp.util.LocalAppStrings.current
-                    Box(Modifier.height(220.dp).fillMaxWidth()) {
-                        SimpleBarChart(
-                            data = listOf(45f, 52f, 48f, 65f, 70f, 75f, 80f, 85f, 90f, 95f, 100f, 110f),
-                            labels = listOf("Sep", "Oct", "Nov", "Dec", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug"),
-                            barColor = OrthodoxBlue,
-                            modifier = Modifier.fillMaxSize()
+                        Text(
+                            if (isAmh) "የወረዳዎች አፈጻጸም (${woredaPerformance.size})" else "Woreda Performance (${woredaPerformance.size})",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 17.sp,
+                            color = DioceseText
                         )
+                        TextButton(onClick = { onNavigate(Screen.OrgManagement.route) }) {
+                            Text(if (isAmh) "ሁሉም" else "View All", color = DioceseCyan)
+                        }
                     }
                 }
-            }
-        }
-
-        item {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                color = OrthodoxGold.copy(alpha = 0.08f),
-                border = androidx.compose.foundation.BorderStroke(1.dp, OrthodoxGold.copy(alpha = 0.2f))
-            ) {
-                Row(modifier = Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Surface(shape = CircleShape, color = OrthodoxGold, modifier = Modifier.size(32.dp)) {
-                        Icon(Icons.Default.Info, contentDescription = null, tint = Color.Black, modifier = Modifier.padding(6.dp))
+                if (woredaPerformance.isEmpty()) {
+                    item {
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onNavigate(Screen.AddOrganization.createRoute("Woreda", 0L)) },
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(containerColor = DioceseCard),
+                            border = BorderStroke(1.dp, DioceseCardBorder)
+                        ) {
+                            Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Lan, contentDescription = null, tint = DioceseCyan)
+                                Spacer(Modifier.width(12.dp))
+                                Text(
+                                    if (isAmh) "ምንም ወረዳ አልተገኘም። አዲስ ወረዳ ለመጨመር ይንኩ።"
+                                    else "No Woredas found in this Diocese. Tap to add a Woreda.",
+                                    color = DioceseMuted,
+                                    fontSize = 13.sp
+                                )
+                            }
+                        }
                     }
-                    Spacer(Modifier.width(16.dp))
-                    Text("Pro Insight: Parish contributions are up 12% this quarter. Schedule a review with the finance committee to allocate surplus funds.", fontSize = 13.sp, color = TextPrimary, fontWeight = FontWeight.SemiBold)
+                } else {
+                    items(woredaPerformance, key = { "w_${it.woredaOrg.id}" }) { row ->
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onNavigate(Screen.OrgManagement.route) },
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(containerColor = DioceseCard),
+                            border = BorderStroke(1.dp, DioceseCardBorder)
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(row.woredaOrg.name, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = DioceseText)
+                                        Text(
+                                            if (isAmh) "${row.churchCount} አጥቢያዎች • ${row.woredaOrg.status}"
+                                            else "${row.churchCount} Churches • ${row.woredaOrg.status}",
+                                            fontSize = 12.sp,
+                                            color = DioceseMuted
+                                        )
+                                    }
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text(formatCompact(row.netBalance), fontWeight = FontWeight.Black, color = DioceseCyan, fontSize = 14.sp)
+                                        if (row.pendingCount > 0) {
+                                            Text(
+                                                if (isAmh) "${row.pendingCount} በመጠባበቅ ላይ" else "${row.pendingCount} pending",
+                                                color = DioceseAmber,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                }
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(
+                                        "${if (isAmh) "ገቢ" else "In"}: ${formatCompact(row.approvedIncome)}",
+                                        color = DioceseGreen,
+                                        fontSize = 12.sp
+                                    )
+                                    Text(
+                                        "${if (isAmh) "ወጪ" else "Out"}: ${formatCompact(row.approvedExpense)}",
+                                        color = DioceseRose,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 5. MONTH-WISE REVENUE CHART (REAL DATA)
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(24.dp),
+                        colors = CardDefaults.cardColors(containerColor = DioceseCard),
+                        border = BorderStroke(1.dp, DioceseCardBorder)
+                    ) {
+                        Column(modifier = Modifier.padding(20.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column {
+                                    Text(
+                                        if (isAmh) "ወርሃዊ የገቢ አፈጻጸም" else "Month-wise Revenue",
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 16.sp,
+                                        color = DioceseText
+                                    )
+                                    Text(
+                                        if (isAmh) "መስከረም - ነሐሴ (የጸደቀ)" else "Sep - Aug (Approved)",
+                                        fontSize = 12.sp,
+                                        color = DioceseMuted
+                                    )
+                                }
+                                IconButton(onClick = { onNavigate(Screen.Reports.route) }) {
+                                    Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = "Reports", tint = DioceseCyan)
+                                }
+                            }
+                            val months = listOf("Sep", "Oct", "Nov", "Dec", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug")
+                            val monthlyData = FloatArray(12)
+                            filteredIncomes.filter { it.status.equals("APPROVED", true) }.forEach { record ->
+                                val cal = Calendar.getInstance().apply { timeInMillis = record.date }
+                                val index = (cal.get(Calendar.MONTH) + 4) % 12
+                                monthlyData[index] += record.amount.toFloat()
+                            }
+                            val barColors = monthlyData.indices.map { i ->
+                                if (i == 0 || monthlyData[i] >= monthlyData[i - 1]) DioceseCyan else DioceseSky.copy(alpha = 0.55f)
+                            }
+                            Box(modifier = Modifier.height(180.dp).fillMaxWidth()) {
+                                SimpleBarChart(
+                                    data = monthlyData.toList(),
+                                    labels = months,
+                                    barColors = barColors,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // 6. RECENT TRANSACTIONS
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            if (isAmh) "የቅርብ ጊዜ ግብይቶች" else "Recent Transactions",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 17.sp,
+                            color = DioceseText
+                        )
+                        TextButton(onClick = { onNavigate(Screen.Transactions.route) }) {
+                            Text(if (isAmh) "ሁሉንም እይ" else "See All", color = DioceseCyan)
+                        }
+                    }
+                }
+                if (recentTransactions.isEmpty()) {
+                    item {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = DioceseCard),
+                            border = BorderStroke(1.dp, DioceseCardBorder)
+                        ) {
+                            Text(
+                                if (isAmh) "ምንም ግብይት አልተገኘም" else "No recent transactions found.",
+                                color = DioceseMuted,
+                                modifier = Modifier.padding(16.dp)
+                            )
+                        }
+                    }
+                } else {
+                    items(recentTransactions, key = { "${it.type}_${it.id}" }) { tx ->
+                        val dateText = remember(tx.date) {
+                            DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(tx.date))
+                        }
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onNavigate(Screen.Receipt.createRoute(tx.type, tx.id)) },
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = DioceseCard),
+                            border = BorderStroke(1.dp, DioceseCardBorder)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = (if (tx.isIncome) DioceseGreen else DioceseRose).copy(alpha = 0.16f),
+                                    modifier = Modifier.size(40.dp)
+                                ) {
+                                    Icon(
+                                        if (tx.isIncome) Icons.AutoMirrored.Filled.TrendingUp else Icons.AutoMirrored.Filled.TrendingDown,
+                                        contentDescription = null,
+                                        tint = if (tx.isIncome) DioceseGreen else DioceseRose,
+                                        modifier = Modifier.padding(9.dp)
+                                    )
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(tx.title, fontWeight = FontWeight.Bold, color = DioceseText, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("${tx.subtitle} • $dateText • ${tx.status}", color = DioceseMuted, fontSize = 11.sp)
+                                }
+                                Text(
+                                    "${if (tx.isIncome) "+" else "-"}${formatCompact(tx.amount)}",
+                                    fontWeight = FontWeight.Black,
+                                    color = if (tx.isIncome) DioceseGreen else DioceseRose,
+                                    fontSize = 13.sp
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // 7. NOTIFICATIONS
+                if (notifications.isNotEmpty()) {
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(strings.notifications, fontWeight = FontWeight.Bold, fontSize = 17.sp, color = DioceseText)
+                            TextButton(onClick = { onNavigate(Screen.Notifications.createRoute()) }) {
+                                Text(if (isAmh) "ሁሉም" else "View All", color = DioceseCyan)
+                            }
+                        }
+                    }
+                    items(notifications.take(3), key = { "n_${it.id}" }) { n ->
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onNavigate(Screen.Notifications.createRoute()) },
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = DioceseCard),
+                            border = BorderStroke(1.dp, DioceseCardBorder)
+                        ) {
+                            Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.NotificationsActive, contentDescription = null, tint = DioceseAmber, modifier = Modifier.size(20.dp))
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(n.title, fontWeight = FontWeight.Bold, color = DioceseText, fontSize = 13.sp)
+                                    Text(n.message, color = DioceseMuted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 8. DIOCESE ADMIN WORKSPACE / NAVIGATION GRID
+                item {
+                    Text(
+                        if (isAmh) "ፈጣን አገልግሎቶች" else "Diocese Admin Workspace",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 17.sp,
+                        color = DioceseText
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    val workspaceItems = navMenuItems.filter { it.route != Screen.DioceseDashboard.baseRoute }
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        workspaceItems.chunked(2).forEach { pair ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                pair.forEach { item ->
+                                    Card(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clickable { onNavigate(item.route) },
+                                        shape = RoundedCornerShape(16.dp),
+                                        colors = CardDefaults.cardColors(containerColor = DioceseCard),
+                                        border = BorderStroke(1.dp, DioceseCardBorder)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(14.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(item.icon, contentDescription = null, tint = DioceseCyan, modifier = Modifier.size(20.dp))
+                                            Spacer(Modifier.width(10.dp))
+                                            Text(
+                                                item.label,
+                                                color = DioceseText,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                                if (pair.size == 1) {
+                                    Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -602,100 +1059,108 @@ fun DioceseDashboardContent(churchesCount: Int, income: Double, expense: Double,
 }
 
 @Composable
-fun AdminStatCardHorizontal(label: String, value: String, icon: ImageVector, color: Color) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = SurfaceWhite),
-        elevation = CardDefaults.cardElevation(2.dp)
+private fun DioceseMetricTile(
+    label: String,
+    value: String,
+    accent: Color,
+    icon: ImageVector,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = modifier.clickable { onClick() },
+        color = accent.copy(alpha = 0.1f),
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.25f))
     ) {
-        Row(
-            modifier = Modifier.padding(20.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(20.dp)
-        ) {
-            Surface(shape = RoundedCornerShape(16.dp), color = color.copy(alpha = 0.1f), modifier = Modifier.size(56.dp)) {
-                Icon(icon, contentDescription = null, tint = color, modifier = Modifier.padding(14.dp))
-            }
-            Column {
-                Text(label, fontSize = 14.sp, color = TextSecondary, fontWeight = FontWeight.Bold)
-                Text(value, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = TextPrimary)
-            }
-        }
-    }
-}
-
-@Composable
-fun AdminStatCardSmall(label: String, value: String, icon: ImageVector, color: Color, modifier: Modifier = Modifier) {
-    Card(
-        modifier = modifier,
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = color.copy(alpha = 0.05f)),
-        border = androidx.compose.foundation.BorderStroke(1.dp, color.copy(alpha = 0.1f))
-    ) {
-        Column(modifier = Modifier.padding(20.dp)) {
-            Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(24.dp))
-            Spacer(Modifier.height(12.dp))
-            Text(label, fontSize = 12.sp, color = TextSecondary, fontWeight = FontWeight.Bold)
-            Text(value, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = color)
-        }
-    }
-}
-
-@Composable
-fun ChurchListContent(churches: List<Church>, onNavigate: (String) -> Unit) {
-    LazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        items(churches) { church ->
-            Card(
-                modifier = Modifier.fillMaxWidth().clickable { onNavigate("church_dashboard") },
-                colors = CardDefaults.cardColors(containerColor = SurfaceWhite),
-                shape = RoundedCornerShape(16.dp),
-                elevation = CardDefaults.cardElevation(1.dp)
-            ) {
-                Row(modifier = Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Surface(modifier = Modifier.size(52.dp), shape = RoundedCornerShape(12.dp), color = OrthodoxBlue.copy(alpha = 0.1f)) {
-                        Icon(Icons.Default.Church, contentDescription = null, tint = OrthodoxBlue, modifier = Modifier.padding(14.dp))
-                    }
-                    Spacer(Modifier.width(16.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(church.name, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = TextPrimary)
-                        Text(church.location ?: "Ethiopia", fontSize = 12.sp, color = TextSecondary)
-                    }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text("Active", color = SuccessGreen, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = Color.LightGray)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun FinancialContent(incomes: List<Income>, expenses: List<Expense>, format: (Double) -> String) {
-    val strings = com.example.orthodoxapp.util.LocalAppStrings.current
-    LazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        item { Text(strings.recentDioceseIncome, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = TextPrimary) }
-        items(incomes.take(5)) { income: Income ->
-            FinancialRow(income.source, format(income.amount.toDouble()), SuccessGreen, Icons.Default.ArrowCircleUp)
-        }
-        item { Spacer(Modifier.height(16.dp)); Text(strings.recentDioceseExpenses, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = TextPrimary) }
-        items(expenses.take(5)) { expense: Expense ->
-            FinancialRow(expense.category, format(expense.amount.toDouble()), ErrorRed, Icons.Default.ArrowCircleDown)
-        }
-    }
-}
-
-@Composable
-fun FinancialRow(label: String, amount: String, color: Color, icon: ImageVector) {
-    Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = SurfaceWhite), shape = RoundedCornerShape(16.dp)) {
-        Row(modifier = Modifier.padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(24.dp))
-                Spacer(Modifier.width(12.dp))
-                Text(label, fontWeight = FontWeight.Bold, color = TextPrimary)
+                Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(label, color = DioceseMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
             }
-            Text(amount, color = color, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+            Text(value, color = accent, fontWeight = FontWeight.Black, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun DioceseCountCard(
+    label: String,
+    count: Int,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = modifier.clickable { onClick() },
+        color = DioceseBg.copy(alpha = 0.65f),
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, DioceseCardBorder)
+    ) {
+        Column(modifier = Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(count.toString(), color = accent, fontWeight = FontWeight.Black, fontSize = 22.sp)
+            Text(label, color = DioceseMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun DiocesePendingApprovalCard(
+    title: String,
+    subtitle: String,
+    amountText: String,
+    canApprove: Boolean,
+    canReject: Boolean,
+    approveLabel: String,
+    rejectLabel: String,
+    onApprove: () -> Unit,
+    onReject: () -> Unit,
+    onOpen: () -> Unit
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onOpen() },
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = DioceseCard),
+        border = BorderStroke(1.dp, DioceseAmber.copy(alpha = 0.35f))
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(shape = CircleShape, color = DioceseAmber.copy(alpha = 0.16f), modifier = Modifier.size(40.dp)) {
+                    Icon(Icons.Default.VerifiedUser, contentDescription = null, tint = DioceseAmber, modifier = Modifier.padding(9.dp))
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(title, fontWeight = FontWeight.Bold, color = DioceseText, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(subtitle, color = DioceseMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Text(amountText, fontWeight = FontWeight.Black, color = DioceseText, fontSize = 15.sp)
+            }
+            if (canApprove || canReject) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (canReject) {
+                        OutlinedButton(
+                            onClick = onReject,
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = DioceseRose),
+                            border = BorderStroke(1.dp, DioceseRose.copy(alpha = 0.4f))
+                        ) {
+                            Text(rejectLabel)
+                        }
+                    }
+                    if (canApprove) {
+                        Button(
+                            onClick = onApprove,
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.buttonColors(containerColor = DioceseGreen, contentColor = Color.White)
+                        ) {
+                            Text(approveLabel)
+                        }
+                    }
+                }
+            }
         }
     }
 }

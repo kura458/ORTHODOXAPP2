@@ -43,8 +43,8 @@ namespace EOC.Finance.API.Services
 
             if (scopedChurchIds != null)
             {
-                approvedIncomes = approvedIncomes.Where(i => scopedChurchIds.Contains(i.ChurchId));
-                approvedExpenses = approvedExpenses.Where(e => scopedChurchIds.Contains(e.ChurchId));
+                approvedIncomes = approvedIncomes.Where(i => i.ChurchId.HasValue && scopedChurchIds.Contains(i.ChurchId.Value));
+                approvedExpenses = approvedExpenses.Where(e => e.ChurchId.HasValue && scopedChurchIds.Contains(e.ChurchId.Value));
                 churchesQuery = churchesQuery.Where(c => scopedChurchIds.Contains(c.Id));
                 donorsQuery = donorsQuery.Where(d => scopedChurchIds.Contains(d.ChurchId));
             }

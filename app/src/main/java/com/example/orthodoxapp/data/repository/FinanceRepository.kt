@@ -1032,21 +1032,18 @@ class FinanceRepository(
         }
     }
 
-    suspend fun addChureGroup(name: String, contributionAmount: Double, frequency: String, churchId: Long) {
-        dao.insertChureGroup(ChureGroup(
-            name = name,
-            contributionAmount = contributionAmount,
-            frequency = frequency,
-            churchId = churchId
-        ))
-    }
-
-    suspend fun approveIncome(id: Long, userId: Long): Result<Unit> {
+    private suspend fun executeWorkflowAction(
+        userId: Long,
+        auditAction: String,
+        auditDetails: String,
+        onLocalSuccess: suspend () -> Unit,
+        apiCall: suspend () -> retrofit2.Response<*>
+    ): Result<Unit> {
         return try {
-            val response = api.approveIncome(id)
+            val response = apiCall()
             if (response.isSuccessful) {
-                dao.updateIncomeStatus(id, "APPROVED")
-                repositoryLogAction(userId, "APPROVE_INCOME", "Income record $id approved via server")
+                onLocalSuccess()
+                repositoryLogAction(userId, auditAction, auditDetails)
                 Result.success(Unit)
             } else {
                 val serverMessage = runCatching {
@@ -1061,28 +1058,71 @@ class FinanceRepository(
         }
     }
 
-    suspend fun rejectIncome(id: Long, userId: Long, reason: String = "Rejected by reviewer"): Result<Unit> {
-        return try {
-            val response = api.rejectIncome(
+    suspend fun verifyIncome(id: Long, userId: Long): Result<Unit> = executeWorkflowAction(
+        userId = userId,
+        auditAction = "VERIFY_INCOME",
+        auditDetails = "Income record $id verified via server",
+        onLocalSuccess = { dao.updateIncomeStatus(id, "VERIFIED") },
+        apiCall = { api.verifyIncome(id) }
+    )
+
+    suspend fun verifyExpense(id: Long, userId: Long): Result<Unit> = executeWorkflowAction(
+        userId = userId,
+        auditAction = "VERIFY_EXPENSE",
+        auditDetails = "Expense record $id verified via server",
+        onLocalSuccess = { dao.patchExpenseStatus(id, "VERIFIED") },
+        apiCall = { api.verifyExpense(id) }
+    )
+
+    suspend fun verifyContribution(id: Long, userId: Long): Result<Unit> = executeWorkflowAction(
+        userId = userId,
+        auditAction = "VERIFY_CONTRIBUTION",
+        auditDetails = "Member contribution $id verified via server",
+        onLocalSuccess = {},
+        apiCall = { api.verifyContribution(id) }
+    )
+
+    suspend fun approveContribution(id: Long, userId: Long): Result<Unit> = executeWorkflowAction(
+        userId = userId,
+        auditAction = "APPROVE_CONTRIBUTION",
+        auditDetails = "Member contribution $id approved via server",
+        onLocalSuccess = {},
+        apiCall = { api.approveContribution(id) }
+    )
+
+    suspend fun rejectContribution(id: Long, userId: Long, reason: String = "Rejected by reviewer"): Result<Unit> = executeWorkflowAction(
+        userId = userId,
+        auditAction = "REJECT_CONTRIBUTION",
+        auditDetails = "Member contribution $id rejected via server: $reason",
+        onLocalSuccess = {},
+        apiCall = {
+            api.rejectContribution(
                 id,
                 com.example.orthodoxapp.data.network.RejectTransactionRequestDto(reason.ifBlank { "Rejected by reviewer" })
             )
-            if (response.isSuccessful) {
-                dao.updateIncomeStatus(id, "REJECTED")
-                repositoryLogAction(userId, "REJECT_INCOME", "Income record $id rejected via server: $reason")
-                Result.success(Unit)
-            } else {
-                val serverMessage = runCatching {
-                    response.errorBody()?.string()?.let { bodyStr ->
-                        org.json.JSONObject(bodyStr).optString("message").takeIf { it.isNotBlank() }
-                    }
-                }.getOrNull()
-                Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(response.code(), serverMessage)))
-            }
-        } catch (e: Exception) {
-            Result.failure(Exception(com.example.orthodoxapp.util.ErrorHandler.toUserMessage(e)))
         }
-    }
+    )
+
+    suspend fun approveIncome(id: Long, userId: Long): Result<Unit> = executeWorkflowAction(
+        userId = userId,
+        auditAction = "APPROVE_INCOME",
+        auditDetails = "Income record $id approved via server",
+        onLocalSuccess = { dao.updateIncomeStatus(id, "APPROVED") },
+        apiCall = { api.approveIncome(id) }
+    )
+
+    suspend fun rejectIncome(id: Long, userId: Long, reason: String = "Rejected by reviewer"): Result<Unit> = executeWorkflowAction(
+        userId = userId,
+        auditAction = "REJECT_INCOME",
+        auditDetails = "Income record $id rejected via server: $reason",
+        onLocalSuccess = { dao.updateIncomeStatus(id, "REJECTED") },
+        apiCall = {
+            api.rejectIncome(
+                id,
+                com.example.orthodoxapp.data.network.RejectTransactionRequestDto(reason.ifBlank { "Rejected by reviewer" })
+            )
+        }
+    )
 
     suspend fun pushNotificationToChurch(churchId: Long, title: String, message: String, type: String) {
         val members = dao.getUsersByChurch(churchId).first()
@@ -1096,15 +1136,26 @@ class FinanceRepository(
         }
     }
 
-    suspend fun approveExpense(id: Long, userId: Long) {
-        dao.patchExpenseStatus(id, "APPROVED")
-        repositoryLogAction(userId, "APPROVE_EXPENSE", "Expense record $id approved")
-    }
+    suspend fun approveExpense(id: Long, userId: Long): Result<Unit> = executeWorkflowAction(
+        userId = userId,
+        auditAction = "APPROVE_EXPENSE",
+        auditDetails = "Expense record $id approved via server",
+        onLocalSuccess = { dao.patchExpenseStatus(id, "APPROVED") },
+        apiCall = { api.approveExpense(id) }
+    )
 
-    suspend fun rejectExpense(id: Long, userId: Long) {
-        dao.patchExpenseStatus(id, "REJECTED")
-        repositoryLogAction(userId, "REJECT_EXPENSE", "Expense record $id rejected")
-    }
+    suspend fun rejectExpense(id: Long, userId: Long, reason: String = "Rejected by reviewer"): Result<Unit> = executeWorkflowAction(
+        userId = userId,
+        auditAction = "REJECT_EXPENSE",
+        auditDetails = "Expense record $id rejected via server: $reason",
+        onLocalSuccess = { dao.patchExpenseStatus(id, "REJECTED") },
+        apiCall = {
+            api.rejectExpense(
+                id,
+                com.example.orthodoxapp.data.network.RejectTransactionRequestDto(reason.ifBlank { "Rejected by reviewer" })
+            )
+        }
+    )
 
     suspend fun approveChurch(id: Long, userId: Long) {
         dao.updateChurchStatus(id, "ACTIVE")

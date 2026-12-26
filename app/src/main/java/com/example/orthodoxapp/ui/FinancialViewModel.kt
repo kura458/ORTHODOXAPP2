@@ -238,9 +238,7 @@ class FinancialViewModel(
             try {
                 val syncResult = repository.syncPendingQueue()
                 val reconcileResult = repository.reconcileFromServer()
-                if (currentRole.value == UserRole.MEMBER) {
-                    repository.getMyContributionsFromServer().onSuccess { _memberContributions.value = it }
-                }
+                repository.getMyContributionsFromServer().onSuccess { _memberContributions.value = it }
                 fetchExchangeRates()
                 runCatching { repository.checkInactiveMembers() }
 
@@ -935,12 +933,6 @@ class FinancialViewModel(
         }
     }
 
-    fun createChureGroup(name: String, contributionAmount: Double, frequency: String, churchId: Long) {
-        viewModelScope.launch { 
-            repository.addChureGroup(name, contributionAmount, frequency, churchId)
-        }
-    }
-
     fun addDiocese(name: String, location: String? = null, bishopName: String? = null, adminName: String? = null, adminEmail: String? = null, @Suppress("UNUSED_PARAMETER") adminPassword: String? = null) {
         viewModelScope.launch {
             try {
@@ -1177,7 +1169,16 @@ class FinancialViewModel(
         }
     }
 
-    fun addUser(name: String, email: String, roleId: Long, churchId: Long? = null, dioceseId: Long? = null, phone: String? = null) {
+    fun addUser(
+        name: String,
+        email: String,
+        roleId: Long,
+        churchId: Long? = null,
+        dioceseId: Long? = null,
+        phone: String? = null,
+        organizationId: Long? = null,
+        intermediateUnitId: Long? = null
+    ) {
         viewModelScope.launch {
             _actionState.value = ActionState.Loading
             val created = repository.createManagedAccount(
@@ -1186,8 +1187,10 @@ class FinancialViewModel(
                     email = email.trim().lowercase(),
                     phone = phone?.trim()?.takeIf { it.isNotEmpty() },
                     roleId = roleId,
+                    organizationId = organizationId,
                     churchId = churchId,
-                    dioceseId = dioceseId
+                    dioceseId = dioceseId,
+                    intermediateUnitId = intermediateUnitId
                 )
             )
             if (created.isSuccess) {
@@ -1239,11 +1242,87 @@ class FinancialViewModel(
         }
     }
 
+    fun verifyContribution(contributionId: Long) {
+        viewModelScope.launch {
+            _actionState.value = ActionState.Loading
+            val result = repository.verifyContribution(contributionId, currentUser.value?.id ?: 1L)
+            if (result.isSuccess) {
+                repository.getMyContributionsFromServer().onSuccess { _memberContributions.value = it }
+                _actionState.value = ActionState.Success
+            } else {
+                _actionState.value = ActionState.Error(
+                    result.exceptionOrNull()?.message ?: "Failed to verify gift."
+                )
+            }
+        }
+    }
+
+    fun approveContribution(contributionId: Long) {
+        viewModelScope.launch {
+            _actionState.value = ActionState.Loading
+            val result = repository.approveContribution(contributionId, currentUser.value?.id ?: 1L)
+            if (result.isSuccess) {
+                repository.getMyContributionsFromServer().onSuccess { _memberContributions.value = it }
+                _actionState.value = ActionState.Success
+            } else {
+                _actionState.value = ActionState.Error(
+                    result.exceptionOrNull()?.message ?: "Failed to approve gift."
+                )
+            }
+        }
+    }
+
+    fun rejectContribution(contributionId: Long, reason: String = "Rejected by reviewer") {
+        viewModelScope.launch {
+            _actionState.value = ActionState.Loading
+            val result = repository.rejectContribution(contributionId, currentUser.value?.id ?: 1L, reason)
+            if (result.isSuccess) {
+                repository.getMyContributionsFromServer().onSuccess { _memberContributions.value = it }
+                _actionState.value = ActionState.Success
+            } else {
+                _actionState.value = ActionState.Error(
+                    result.exceptionOrNull()?.message ?: "Failed to reject gift."
+                )
+            }
+        }
+    }
+
+    fun verifyIncome(incomeId: Long) {
+        viewModelScope.launch {
+            _actionState.value = ActionState.Loading
+            val result = repository.verifyIncome(incomeId, currentUser.value?.id ?: 1L)
+            if (result.isSuccess) {
+                refreshData()
+                _actionState.value = ActionState.Success
+            } else {
+                _actionState.value = ActionState.Error(
+                    result.exceptionOrNull()?.message ?: "Failed to verify income."
+                )
+            }
+        }
+    }
+
+    fun verifyExpense(expenseId: Long) {
+        viewModelScope.launch {
+            _actionState.value = ActionState.Loading
+            val result = repository.verifyExpense(expenseId, currentUser.value?.id ?: 1L)
+            if (result.isSuccess) {
+                refreshData()
+                _actionState.value = ActionState.Success
+            } else {
+                _actionState.value = ActionState.Error(
+                    result.exceptionOrNull()?.message ?: "Failed to verify expense."
+                )
+            }
+        }
+    }
+
     fun approveIncome(incomeId: Long) {
         viewModelScope.launch {
             _actionState.value = ActionState.Loading
             val result = repository.approveIncome(incomeId, currentUser.value?.id ?: 1L)
             if (result.isSuccess) {
+                refreshData()
                 _actionState.value = ActionState.Success
             } else {
                 _actionState.value = ActionState.Error(
@@ -1301,24 +1380,34 @@ class FinancialViewModel(
 
     fun approveIncome(income: Income) = approveIncome(income.id)
 
-    fun approveExpense(expense: Expense) {
-        viewModelScope.launch { 
-            repository.approveExpense(expense.id, currentUser.value?.id ?: 1L)
-            logAudit("APPROVE_EXPENSE", "Expense ID: ${expense.id} Approved", "expenses", expense.id)
-        }
-    }
+    fun approveExpense(expense: Expense) = approveExpense(expense.id)
 
     fun approveExpense(expenseId: Long) {
-        viewModelScope.launch { 
-            repository.approveExpense(expenseId, currentUser.value?.id ?: 1L)
-            logAudit("APPROVE_EXPENSE", "Expense ID: $expenseId Approved", "expenses", expenseId)
+        viewModelScope.launch {
+            _actionState.value = ActionState.Loading
+            val result = repository.approveExpense(expenseId, currentUser.value?.id ?: 1L)
+            if (result.isSuccess) {
+                refreshData()
+                _actionState.value = ActionState.Success
+            } else {
+                _actionState.value = ActionState.Error(
+                    result.exceptionOrNull()?.message ?: "Failed to approve expense."
+                )
+            }
         }
     }
 
-    fun rejectExpense(id: Long) {
-        viewModelScope.launch { 
-            repository.rejectExpense(id, currentUser.value?.id ?: 1L)
-            logAudit("REJECT_EXPENSE", "Expense ID: $id Rejected", "expenses", id)
+    fun rejectExpense(id: Long, reason: String = "Rejected by reviewer") {
+        viewModelScope.launch {
+            _actionState.value = ActionState.Loading
+            val result = repository.rejectExpense(id, currentUser.value?.id ?: 1L, reason)
+            if (result.isSuccess) {
+                _actionState.value = ActionState.Success
+            } else {
+                _actionState.value = ActionState.Error(
+                    result.exceptionOrNull()?.message ?: "Failed to reject expense."
+                )
+            }
         }
     }
 
@@ -1332,39 +1421,58 @@ class FinancialViewModel(
 
     private fun getRoleFromId(id: Long): UserRole = SecurityManager.getRoleFromId(id) ?: UserRole.MEMBER
 
-    fun addChurchAdmin(churchId: Long, name: String, email: String) {
-        assignAdminAccount(
-            defaultName = "Church Admin",
+    fun addChurchAdmin(churchId: Long, name: String, email: String) =
+        assignChurchStaff(churchId, name, email, com.example.orthodoxapp.utils.Constants.ROLE_ADMIN)
+
+    fun addDioceseAdmin(dioceseId: Long, name: String, email: String) =
+        assignDioceseStaff(dioceseId, name, email, com.example.orthodoxapp.utils.Constants.ROLE_ADMIN)
+
+    fun addWoredaAdmin(woreda: com.example.orthodoxapp.data.model.OrganizationEntity, name: String, email: String) =
+        assignWoredaStaff(woreda, name, email, com.example.orthodoxapp.utils.Constants.ROLE_ADMIN)
+
+    fun assignChurchStaff(churchId: Long, name: String, email: String, roleId: Long) {
+        assignStaffAccount(
+            defaultName = defaultNameForRole(roleId, "Church"),
             name = name,
             email = email,
+            roleId = roleId,
             churchId = churchId
         )
     }
 
-    fun addDioceseAdmin(dioceseId: Long, name: String, email: String) {
-        assignAdminAccount(
-            defaultName = "Diocese Admin",
+    fun assignDioceseStaff(dioceseId: Long, name: String, email: String, roleId: Long) {
+        assignStaffAccount(
+            defaultName = defaultNameForRole(roleId, "Diocese"),
             name = name,
             email = email,
+            roleId = roleId,
             dioceseId = dioceseId
         )
     }
 
-    fun addWoredaAdmin(woreda: com.example.orthodoxapp.data.model.OrganizationEntity, name: String, email: String) {
-        assignAdminAccount(
-            defaultName = "Woreda Admin",
+    fun assignWoredaStaff(woreda: com.example.orthodoxapp.data.model.OrganizationEntity, name: String, email: String, roleId: Long) {
+        assignStaffAccount(
+            defaultName = defaultNameForRole(roleId, "Woreda"),
             name = name,
             email = email,
+            roleId = roleId,
             organizationId = woreda.id,
             dioceseId = woreda.legacyDioceseId,
             intermediateUnitId = woreda.legacyIntermediateUnitId
         )
     }
 
-    private fun assignAdminAccount(
+    private fun defaultNameForRole(roleId: Long, levelLabel: String): String = when (roleId) {
+        com.example.orthodoxapp.utils.Constants.ROLE_CASHIER -> "$levelLabel Cashier"
+        com.example.orthodoxapp.utils.Constants.ROLE_CONTROLLER -> "$levelLabel Controller"
+        else -> "$levelLabel Admin"
+    }
+
+    private fun assignStaffAccount(
         defaultName: String,
         name: String,
         email: String,
+        roleId: Long = com.example.orthodoxapp.utils.Constants.ROLE_ADMIN,
         organizationId: Long? = null,
         dioceseId: Long? = null,
         intermediateUnitId: Long? = null,
@@ -1378,7 +1486,7 @@ class FinancialViewModel(
                     com.example.orthodoxapp.data.network.CreateAccountRequest(
                         name = actualName,
                         email = email.trim().lowercase(),
-                        roleId = com.example.orthodoxapp.utils.Constants.ROLE_ADMIN,
+                        roleId = roleId,
                         organizationId = organizationId,
                         churchId = churchId,
                         dioceseId = dioceseId,

@@ -30,11 +30,11 @@ namespace EOC.Finance.API.Services
             var churches = await _context.Churches.Where(c => c.DioceseId == dioceseId).Select(c => c.Id).ToListAsync();
 
             var incomeRecords = await _context.IncomeRecords
-                .Where(i => churches.Contains(i.ChurchId) && i.Date >= startDate && i.Date <= endDate && i.Status == "APPROVED")
+                .Where(i => i.ChurchId.HasValue && churches.Contains(i.ChurchId.Value) && i.Date >= startDate && i.Date <= endDate && i.Status == "APPROVED")
                 .ToListAsync();
 
             var expenseRecords = await _context.Expenses
-                .Where(e => churches.Contains(e.ChurchId) && e.Date >= startDate && e.Date <= endDate && e.Status == "FINAL_APPROVED")
+                .Where(e => e.ChurchId.HasValue && churches.Contains(e.ChurchId.Value) && e.Date >= startDate && e.Date <= endDate && e.Status == "FINAL_APPROVED")
                 .ToListAsync();
 
             // Constructing an IFRS/GAAP compliant CSV format

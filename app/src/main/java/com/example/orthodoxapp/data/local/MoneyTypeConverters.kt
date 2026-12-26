@@ -4,9 +4,6 @@ import androidx.room.TypeConverter
 import java.math.BigDecimal
 import java.math.RoundingMode
 
-/**
- * Room TypeConverters for exact monetary BigDecimal storage as normalized decimal TEXT.
- */
 class MoneyTypeConverters {
     @TypeConverter
     fun fromBigDecimal(value: BigDecimal?): String? =

@@ -171,6 +171,62 @@ public static class DbSeeder
         }
     }
 
+    private static async Task EnsureMissingLevelStaffSeededAsync(
+        AppDbContext db,
+        IPasswordHasher<User> hasher,
+        IConfiguration config)
+    {
+        var defaultPassword = config["SeedAdmin:Password"] is { Length: >= 6 } cfgPass ? cfgPass : "123456";
+        var orgs = await db.Organizations.AsNoTracking().ToListAsync();
+        var patriarchate = orgs.FirstOrDefault(o => o.OrganizationType == OrganizationTypes.Patriarchate);
+        var dioceseOrg = orgs.FirstOrDefault(o => o.OrganizationType == OrganizationTypes.Diocese);
+        var woredaOrg = orgs.FirstOrDefault(o => o.OrganizationType == OrganizationTypes.Woreda);
+        var existingEmails = (await db.Users.Select(u => u.Email.ToLower()).ToListAsync()).ToHashSet();
+
+        var toAdd = new List<User>();
+        void AddIfMissing(string name, string email, long roleId, long? dioceseId, long? unitId, long? orgId)
+        {
+            var normalized = email.ToLowerInvariant();
+            if (existingEmails.Contains(normalized)) return;
+            var u = new User
+            {
+                Name = name,
+                Email = normalized,
+                RoleId = roleId,
+                DioceseId = dioceseId,
+                IntermediateUnitId = unitId,
+                OrganizationId = orgId,
+                IsActive = true,
+                MustSetPassword = false
+            };
+            u.PasswordHash = hasher.HashPassword(u, defaultPassword);
+            toAdd.Add(u);
+            existingEmails.Add(normalized);
+        }
+
+        if (patriarchate != null)
+        {
+            AddIfMissing("Patriarchate Cashier", "synod.cashier@eoc.et", 2, null, null, patriarchate.Id);
+            AddIfMissing("Patriarchate Controller", "synod.controller@eoc.et", 3, null, null, patriarchate.Id);
+        }
+        if (dioceseOrg != null)
+        {
+            AddIfMissing("Diocese Cashier", "diocese.cashier@eoc.et", 2, dioceseOrg.LegacyDioceseId, null, dioceseOrg.Id);
+            AddIfMissing("Diocese Controller", "diocese.controller@eoc.et", 3, dioceseOrg.LegacyDioceseId, null, dioceseOrg.Id);
+        }
+        if (woredaOrg != null)
+        {
+            AddIfMissing("Woreda Cashier", "woreda.cashier@eoc.et", 2, woredaOrg.LegacyDioceseId, woredaOrg.LegacyIntermediateUnitId, woredaOrg.Id);
+            AddIfMissing("Woreda Controller", "woreda.controller@eoc.et", 3, woredaOrg.LegacyDioceseId, woredaOrg.LegacyIntermediateUnitId, woredaOrg.Id);
+        }
+
+        if (toAdd.Count > 0)
+        {
+            db.Users.AddRange(toAdd);
+            await db.SaveChangesAsync();
+        }
+    }
+
     public static async Task SeedDevelopmentDataAsync(
         AppDbContext db,
         IPasswordHasher<User> hasher,
@@ -184,6 +240,7 @@ public static class DbSeeder
         if (await db.Dioceses.AnyAsync() || await db.Users.AnyAsync())
         {
             await EnsureSrsOrganizationsAndRolesSyncedAsync(db);
+            await EnsureMissingLevelStaffSeededAsync(db, hasher, config);
             return;
         }
 
@@ -309,6 +366,7 @@ public static class DbSeeder
             member);
         await db.SaveChangesAsync();
         await EnsureSrsOrganizationsAndRolesSyncedAsync(db);
+        await EnsureMissingLevelStaffSeededAsync(db, hasher, config);
 
         var now = DateTime.UtcNow;
 

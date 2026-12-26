@@ -113,7 +113,7 @@ namespace EOC.Finance.API.Validators
     {
         public CreateIncomeRequestValidator()
         {
-            RuleFor(x => x.ChurchId).GreaterThan(0);
+            RuleFor(x => x.ChurchId).GreaterThan(0).When(x => x.ChurchId.HasValue);
             RuleFor(x => x.Amount).GreaterThan(0).LessThanOrEqualTo(10000000)
                 .PrecisionScale(18, 2, true).WithMessage("Amount cannot have more than 2 decimal places.");
             RuleFor(x => x.Currency)
@@ -130,7 +130,7 @@ namespace EOC.Finance.API.Validators
     {
         public CreateExpenseRequestValidator()
         {
-            RuleFor(x => x.ChurchId).GreaterThan(0);
+            RuleFor(x => x.ChurchId).GreaterThan(0).When(x => x.ChurchId.HasValue);
             RuleFor(x => x.Amount).GreaterThan(0).LessThanOrEqualTo(10000000)
                 .PrecisionScale(18, 2, true).WithMessage("Amount cannot have more than 2 decimal places.");
             RuleFor(x => x.Currency)

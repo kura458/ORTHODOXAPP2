@@ -65,12 +65,8 @@ public static class AppPermissions
             {
                 ManageOrganization,
                 ManageUsers,
-                ManageDepartments,
                 ViewFinancialRecords,
                 ViewFinancialReports,
-                ApproveTransactions,
-                RejectTransactions,
-                ReturnForCorrection,
                 ViewAuditLogs,
                 ManageBudgets,
                 ManageApprovalPolicies,
@@ -83,7 +79,6 @@ public static class AppPermissions
                 EditFinancialRecords,
                 ViewFinancialRecords,
                 ViewFinancialReports,
-                ManageBudgets,
                 RecordInKindDonation,
                 InitiateFundTransfer
             },

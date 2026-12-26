@@ -92,6 +92,9 @@ namespace EOC.Finance.API.Controllers
             if (!OrganizationTypes.IsValid(orgType))
                 return BadRequest(new { message = "Invalid OrganizationType. Allowed: PATRIARCHATE, DIOCESE, WOREDA, LOCAL_CHURCH." });
 
+            if (scope.OrganizationType == OrganizationTypes.Patriarchate && orgType == OrganizationTypes.LocalChurch)
+                return StatusCode(StatusCodes.Status403Forbidden, new { code = "LOCAL_CHURCH_SCOPE_FORBIDDEN", message = "Patriarchate admins cannot directly create Local Churches; delegate via Diocese or Woreda admins." });
+
             if (scope.OrganizationType == OrganizationTypes.LocalChurch)
                 return StatusCode(StatusCodes.Status403Forbidden, new { message = "Local church admins cannot create child organizations." });
 
@@ -104,11 +107,39 @@ namespace EOC.Finance.API.Controllers
             if (dto.ParentOrganizationId.HasValue && !await _scopeService.CanAccessOrganizationAsync(User, dto.ParentOrganizationId.Value, ct))
                 return StatusCode(StatusCodes.Status403Forbidden, new { message = "Parent organization is outside your scope." });
 
+            var effectiveParentId = orgType == OrganizationTypes.Patriarchate
+                ? null
+                : (dto.ParentOrganizationId ?? scope.OrganizationId);
+
+            if (effectiveParentId.HasValue)
+            {
+                var parentOrg = await _context.Organizations.AsNoTracking()
+                    .FirstOrDefaultAsync(o => o.Id == effectiveParentId.Value && o.Status != "INACTIVE", ct);
+                if (parentOrg == null)
+                    return BadRequest(new { code = "INVALID_PARENT_ORGANIZATION", message = "Parent organization does not exist." });
+
+                var expectedParentType = orgType switch
+                {
+                    OrganizationTypes.Diocese => OrganizationTypes.Patriarchate,
+                    OrganizationTypes.Woreda => OrganizationTypes.Diocese,
+                    OrganizationTypes.LocalChurch => OrganizationTypes.Woreda,
+                    _ => null
+                };
+                if (expectedParentType != null && parentOrg.OrganizationType != expectedParentType)
+                {
+                    return BadRequest(new
+                    {
+                        code = "INVALID_HIERARCHY_RELATIONSHIP",
+                        message = $"{orgType} must belong to a {expectedParentType} parent organization."
+                    });
+                }
+            }
+
             var org = new Organization
             {
                 Name = dto.Name.Trim(),
                 OrganizationType = orgType,
-                ParentOrganizationId = dto.ParentOrganizationId ?? scope.OrganizationId,
+                ParentOrganizationId = effectiveParentId,
                 Location = dto.Location?.Trim(),
                 ContactInformation = dto.ContactInformation?.Trim(),
                 LeaderName = dto.LeaderName?.Trim(),
@@ -331,6 +362,8 @@ namespace EOC.Finance.API.Controllers
         {
             var scope = _scopeService.GetUserScope(User);
             if (scope == null) return Unauthorized();
+            if (scope.OrganizationType == OrganizationTypes.Patriarchate)
+                return StatusCode(StatusCodes.Status403Forbidden, new { code = "LOCAL_CHURCH_SCOPE_FORBIDDEN", message = "Patriarchate admins cannot directly create Local Churches; delegate via Diocese or Woreda admins." });
             if (scope.OrganizationType == OrganizationTypes.LocalChurch)
                 return StatusCode(StatusCodes.Status403Forbidden, new { message = "Local church admin cannot create churches." });
             if (string.IsNullOrWhiteSpace(dto.Name))
@@ -404,6 +437,8 @@ namespace EOC.Finance.API.Controllers
         {
             var scope = _scopeService.GetUserScope(User);
             if (scope == null) return Unauthorized();
+            if (scope.OrganizationType == OrganizationTypes.Patriarchate)
+                return StatusCode(StatusCodes.Status403Forbidden, new { code = "LOCAL_CHURCH_SCOPE_FORBIDDEN", message = "Patriarchate admins cannot directly update Local Churches; delegate via Diocese or Woreda admins." });
             if (scope.OrganizationType == OrganizationTypes.LocalChurch)
                 return StatusCode(StatusCodes.Status403Forbidden, new { message = "Local church admin cannot update churches." });
 
@@ -447,6 +482,8 @@ namespace EOC.Finance.API.Controllers
         {
             var scope = _scopeService.GetUserScope(User);
             if (scope == null) return Unauthorized();
+            if (scope.OrganizationType == OrganizationTypes.Patriarchate)
+                return StatusCode(StatusCodes.Status403Forbidden, new { code = "LOCAL_CHURCH_SCOPE_FORBIDDEN", message = "Patriarchate admins cannot directly delete Local Churches; delegate via Diocese or Woreda admins." });
             if (scope.OrganizationType == OrganizationTypes.LocalChurch)
                 return StatusCode(StatusCodes.Status403Forbidden, new { message = "Local church admin cannot delete churches." });
 

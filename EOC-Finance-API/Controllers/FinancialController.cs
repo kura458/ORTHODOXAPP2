@@ -49,23 +49,29 @@ public class FinancialController : ControllerBase
 
         var scope = _scopeService.GetUserScope(User);
         if (scope == null) return Unauthorized();
-        if (scope.DepartmentId.HasValue && departmentId.HasValue && departmentId.Value != scope.DepartmentId.Value)
-            return ForbiddenDepartment("You are not authorized to access records for this department.");
-        if (departmentId.HasValue && !await _scopeService.CanAccessDepartmentAsync(User, departmentId.Value, ct))
-            return ForbiddenDepartment("You are not authorized to access records for this department.");
 
         var scopedChurchIds = await _scopeService.GetScopedChurchIdsAsync(User, ct);
+        var scopedOrgIds = await _scopeService.GetScopedOrganizationIdsAsync(User, ct);
         IQueryable<Income> query = _context.IncomeRecords.AsNoTracking();
 
-        if (scopedChurchIds != null)
+        if (scopedChurchIds != null || scopedOrgIds != null)
         {
-            if (scopedChurchIds.Count == 0) return Ok(Array.Empty<Income>());
-            query = query.Where(i => scopedChurchIds.Contains(i.ChurchId));
+            var churchIds = scopedChurchIds ?? Array.Empty<long>();
+            var orgIds = scopedOrgIds ?? Array.Empty<long>();
+            if (churchIds.Count == 0 && orgIds.Count == 0)
+            {
+                if (scope.Role == AppRoles.Cashier)
+                    query = query.Where(i => i.CreatedBy == scope.UserId);
+                else
+                    return Ok(Array.Empty<Income>());
+            }
+            else
+            {
+                query = query.Where(i =>
+                    (i.OrganizationId.HasValue && orgIds.Contains(i.OrganizationId.Value)) ||
+                    (i.ChurchId.HasValue && churchIds.Contains(i.ChurchId.Value)));
+            }
         }
-
-        var effectiveDepartmentId = scope.DepartmentId ?? departmentId;
-        if (effectiveDepartmentId.HasValue)
-            query = query.Where(i => i.DepartmentId == effectiveDepartmentId.Value);
 
         if (!string.IsNullOrWhiteSpace(status))
             query = query.Where(i => i.Status == status.Trim().ToUpperInvariant());
@@ -91,25 +97,27 @@ public class FinancialController : ControllerBase
         if (_permissionService != null && !await _permissionService.HasPermissionAsync(User, AppPermissions.RecordIncome, ct))
             return ForbiddenPermission(AppPermissions.RecordIncome);
 
-        var (scope, error) = await ValidateCreateScopeAsync(request.ChurchId, request.Amount, "record income", ct);
+        var (scope, effectiveChurchId, effectiveOrganizationId, error) = await ValidateTransactionCreateScopeAsync(
+            request.ChurchId, request.OrganizationId, request.Amount, "record income", ct);
         if (error != null) return error;
-
-        var (effectiveDepartmentId, deptError) = await ResolveAndValidateDepartmentAsync(scope!, request.ChurchId, request.DepartmentId, ct);
-        if (deptError != null) return deptError;
 
         var normalizedKey = NormalizeKey(request.ClientTransactionId);
         if (normalizedKey != null)
         {
             var existing = await _context.IncomeRecords.AsNoTracking()
-                .FirstOrDefaultAsync(i => i.ChurchId == request.ChurchId && i.ClientTransactionId == normalizedKey, ct);
+                .FirstOrDefaultAsync(i =>
+                    i.ClientTransactionId == normalizedKey &&
+                    ((effectiveOrganizationId.HasValue && i.OrganizationId == effectiveOrganizationId.Value) ||
+                     (effectiveChurchId.HasValue && i.ChurchId == effectiveChurchId.Value)), ct);
             if (existing != null) return Ok(existing);
         }
 
         var initialStatus = ResolveInitialStatus(request.Status);
         var income = new Income
         {
-            ChurchId = request.ChurchId,
-            DepartmentId = effectiveDepartmentId,
+            ChurchId = effectiveChurchId,
+            OrganizationId = effectiveOrganizationId,
+            DepartmentId = null,
             Amount = request.Amount,
             Currency = NormalizeCurrency(request.Currency),
             OriginalAmount = request.OriginalAmount,
@@ -121,6 +129,7 @@ public class FinancialController : ControllerBase
             ReferenceNumber = request.ReferenceNumber,
             ClientTransactionId = normalizedKey,
             CreatedBy = scope!.UserId,
+            VerifiedBy = null,
             ApprovedBy = null,
             Date = DateTime.UtcNow,
             Status = initialStatus
@@ -135,13 +144,16 @@ public class FinancialController : ControllerBase
                 Action = $"INCOME_{initialStatus}",
                 TableName = "IncomeRecords",
                 RecordId = entity.Id,
-                Details = $"Role={scope.Role}; ChurchId={entity.ChurchId}; Amount={entity.Amount} {entity.Currency}",
+                Details = $"Role={scope.Role}; OrganizationId={entity.OrganizationId}; ChurchId={entity.ChurchId}; Amount={entity.Amount} {entity.Currency}",
                 Timestamp = DateTime.UtcNow
             },
             async () => normalizedKey == null
                 ? null
                 : await _context.IncomeRecords.AsNoTracking()
-                    .FirstOrDefaultAsync(i => i.ChurchId == request.ChurchId && i.ClientTransactionId == normalizedKey, ct),
+                    .FirstOrDefaultAsync(i =>
+                        i.ClientTransactionId == normalizedKey &&
+                        ((effectiveOrganizationId.HasValue && i.OrganizationId == effectiveOrganizationId.Value) ||
+                         (effectiveChurchId.HasValue && i.ChurchId == effectiveChurchId.Value)), ct),
             ct);
 
         return Ok(saved);
@@ -151,6 +163,12 @@ public class FinancialController : ControllerBase
     [Authorize(Roles = AppRoles.CreatorRoles)]
     public async Task<IActionResult> SubmitIncome(long id, CancellationToken ct = default)
         => FromWorkflowResult(await _workflowService.SubmitIncomeAsync(id, User, ct), income => Ok(income));
+
+    [HttpPost("income/{id}/verify")]
+    [Authorize(Roles = AppRoles.ApproverRoles)]
+    public async Task<IActionResult> VerifyIncome(long id, CancellationToken ct = default)
+        => FromWorkflowResult(await _workflowService.VerifyIncomeAsync(id, User, ct),
+            income => Ok(new { message = "Income record verified successfully.", income }));
 
     [HttpPost("income/{id}/approve")]
     [Authorize(Roles = AppRoles.ApproverRoles)]
@@ -181,23 +199,29 @@ public class FinancialController : ControllerBase
 
         var scope = _scopeService.GetUserScope(User);
         if (scope == null) return Unauthorized();
-        if (scope.DepartmentId.HasValue && departmentId.HasValue && departmentId.Value != scope.DepartmentId.Value)
-            return ForbiddenDepartment("You are not authorized to access expenses for this department.");
-        if (departmentId.HasValue && !await _scopeService.CanAccessDepartmentAsync(User, departmentId.Value, ct))
-            return ForbiddenDepartment("You are not authorized to access expenses for this department.");
 
         var scopedChurchIds = await _scopeService.GetScopedChurchIdsAsync(User, ct);
+        var scopedOrgIds = await _scopeService.GetScopedOrganizationIdsAsync(User, ct);
         IQueryable<Expense> query = _context.Expenses.AsNoTracking();
 
-        if (scopedChurchIds != null)
+        if (scopedChurchIds != null || scopedOrgIds != null)
         {
-            if (scopedChurchIds.Count == 0) return Ok(Array.Empty<Expense>());
-            query = query.Where(e => scopedChurchIds.Contains(e.ChurchId));
+            var churchIds = scopedChurchIds ?? Array.Empty<long>();
+            var orgIds = scopedOrgIds ?? Array.Empty<long>();
+            if (churchIds.Count == 0 && orgIds.Count == 0)
+            {
+                if (scope.Role == AppRoles.Cashier)
+                    query = query.Where(e => e.RequestedBy == scope.UserId);
+                else
+                    return Ok(Array.Empty<Expense>());
+            }
+            else
+            {
+                query = query.Where(e =>
+                    (e.OrganizationId.HasValue && orgIds.Contains(e.OrganizationId.Value)) ||
+                    (e.ChurchId.HasValue && churchIds.Contains(e.ChurchId.Value)));
+            }
         }
-
-        var effectiveDepartmentId = scope.DepartmentId ?? departmentId;
-        if (effectiveDepartmentId.HasValue)
-            query = query.Where(e => e.DepartmentId == effectiveDepartmentId.Value);
 
         if (!string.IsNullOrWhiteSpace(status))
             query = query.Where(e => e.Status == status.Trim().ToUpperInvariant());
@@ -223,25 +247,27 @@ public class FinancialController : ControllerBase
         if (_permissionService != null && !await _permissionService.HasPermissionAsync(User, AppPermissions.RecordExpense, ct))
             return ForbiddenPermission(AppPermissions.RecordExpense);
 
-        var (scope, error) = await ValidateCreateScopeAsync(request.ChurchId, request.Amount, "record expenses", ct);
+        var (scope, effectiveChurchId, effectiveOrganizationId, error) = await ValidateTransactionCreateScopeAsync(
+            request.ChurchId, request.OrganizationId, request.Amount, "record expenses", ct);
         if (error != null) return error;
-
-        var (effectiveDepartmentId, deptError) = await ResolveAndValidateDepartmentAsync(scope!, request.ChurchId, request.DepartmentId, ct);
-        if (deptError != null) return deptError;
 
         var normalizedKey = NormalizeKey(request.ClientTransactionId);
         if (normalizedKey != null)
         {
             var existing = await _context.Expenses.AsNoTracking()
-                .FirstOrDefaultAsync(e => e.ChurchId == request.ChurchId && e.ClientTransactionId == normalizedKey, ct);
+                .FirstOrDefaultAsync(e =>
+                    e.ClientTransactionId == normalizedKey &&
+                    ((effectiveOrganizationId.HasValue && e.OrganizationId == effectiveOrganizationId.Value) ||
+                     (effectiveChurchId.HasValue && e.ChurchId == effectiveChurchId.Value)), ct);
             if (existing != null) return Ok(existing);
         }
 
         var initialStatus = ResolveInitialStatus(request.Status);
         var expense = new Expense
         {
-            ChurchId = request.ChurchId,
-            DepartmentId = effectiveDepartmentId,
+            ChurchId = effectiveChurchId,
+            OrganizationId = effectiveOrganizationId,
+            DepartmentId = null,
             Amount = request.Amount,
             Currency = NormalizeCurrency(request.Currency),
             Recipient = request.Recipient.Trim(),
@@ -251,6 +277,7 @@ public class FinancialController : ControllerBase
             ReferenceNumber = request.ReferenceNumber,
             ClientTransactionId = normalizedKey,
             RequestedBy = scope!.UserId,
+            VerifiedBy = null,
             ApprovedBy = null,
             RejectionReason = null,
             Date = DateTime.UtcNow,
@@ -266,13 +293,16 @@ public class FinancialController : ControllerBase
                 Action = $"EXPENSE_{initialStatus}",
                 TableName = "Expenses",
                 RecordId = entity.Id,
-                Details = $"Role={scope.Role}; ChurchId={entity.ChurchId}; Amount={entity.Amount} {entity.Currency}",
+                Details = $"Role={scope.Role}; OrganizationId={entity.OrganizationId}; ChurchId={entity.ChurchId}; Amount={entity.Amount} {entity.Currency}",
                 Timestamp = DateTime.UtcNow
             },
             async () => normalizedKey == null
                 ? null
                 : await _context.Expenses.AsNoTracking()
-                    .FirstOrDefaultAsync(e => e.ChurchId == request.ChurchId && e.ClientTransactionId == normalizedKey, ct),
+                    .FirstOrDefaultAsync(e =>
+                        e.ClientTransactionId == normalizedKey &&
+                        ((effectiveOrganizationId.HasValue && e.OrganizationId == effectiveOrganizationId.Value) ||
+                         (effectiveChurchId.HasValue && e.ChurchId == effectiveChurchId.Value)), ct),
             ct);
 
         return Ok(saved);
@@ -282,6 +312,12 @@ public class FinancialController : ControllerBase
     [Authorize(Roles = AppRoles.CreatorRoles)]
     public async Task<IActionResult> SubmitExpense(long id, CancellationToken ct = default)
         => FromWorkflowResult(await _workflowService.SubmitExpenseAsync(id, User, ct), expense => Ok(expense));
+
+    [HttpPost("expenses/{id}/verify")]
+    [Authorize(Roles = AppRoles.ApproverRoles)]
+    public async Task<IActionResult> VerifyExpense(long id, CancellationToken ct = default)
+        => FromWorkflowResult(await _workflowService.VerifyExpenseAsync(id, User, ct),
+            expense => Ok(new { message = "Expense record verified successfully.", expense }));
 
     [HttpPost("expenses/{id}/approve")]
     [Authorize(Roles = AppRoles.ApproverRoles)]
@@ -308,6 +344,7 @@ public class FinancialController : ControllerBase
         if (scope == null) return Unauthorized();
 
         var scopedChurchIds = await _scopeService.GetScopedChurchIdsAsync(User, ct);
+        var scopedOrgIds = await _scopeService.GetScopedOrganizationIdsAsync(User, ct);
         var normalizedCurrency = NormalizeCurrency(currency);
 
         var incomeQuery = _context.IncomeRecords.AsNoTracking()
@@ -315,20 +352,31 @@ public class FinancialController : ControllerBase
         var expenseQuery = _context.Expenses.AsNoTracking()
             .Where(e => e.Status == TransactionStatuses.Approved && e.Currency == normalizedCurrency);
 
-        if (scopedChurchIds != null)
+        if (scopedChurchIds != null || scopedOrgIds != null)
         {
-            if (scopedChurchIds.Count == 0)
+            var churchIds = scopedChurchIds ?? Array.Empty<long>();
+            var orgIds = scopedOrgIds ?? Array.Empty<long>();
+            if (churchIds.Count == 0 && orgIds.Count == 0)
             {
-                return Ok(new { currency = normalizedCurrency, approvedIncome = 0m, approvedExpenses = 0m, approvedBalance = 0m });
+                if (scope.Role == AppRoles.Cashier)
+                {
+                    incomeQuery = incomeQuery.Where(i => i.CreatedBy == scope.UserId);
+                    expenseQuery = expenseQuery.Where(e => e.RequestedBy == scope.UserId);
+                }
+                else
+                {
+                    return Ok(new { currency = normalizedCurrency, approvedIncome = 0m, approvedExpenses = 0m, approvedBalance = 0m });
+                }
             }
-            incomeQuery = incomeQuery.Where(i => scopedChurchIds.Contains(i.ChurchId));
-            expenseQuery = expenseQuery.Where(e => scopedChurchIds.Contains(e.ChurchId));
-        }
-
-        if (scope.DepartmentId.HasValue)
-        {
-            incomeQuery = incomeQuery.Where(i => i.DepartmentId == scope.DepartmentId.Value);
-            expenseQuery = expenseQuery.Where(e => e.DepartmentId == scope.DepartmentId.Value);
+            else
+            {
+                incomeQuery = incomeQuery.Where(i =>
+                    (i.OrganizationId.HasValue && orgIds.Contains(i.OrganizationId.Value)) ||
+                    (i.ChurchId.HasValue && churchIds.Contains(i.ChurchId.Value)));
+                expenseQuery = expenseQuery.Where(e =>
+                    (e.OrganizationId.HasValue && orgIds.Contains(e.OrganizationId.Value)) ||
+                    (e.ChurchId.HasValue && churchIds.Contains(e.ChurchId.Value)));
+            }
         }
 
         var approvedIncome = await incomeQuery.SumAsync(i => (decimal?)i.Amount, ct) ?? 0m;
@@ -460,7 +508,8 @@ public class FinancialController : ControllerBase
             if (_permissionService != null && !await _permissionService.HasPermissionAsync(User, AppPermissions.RecordIncome, ct))
                 return ForbiddenPermission(AppPermissions.RecordIncome);
 
-            var (validatedScope, error) = await ValidateCreateScopeAsync(request.ChurchId, request.Amount, "record contributions", ct);
+            var (validatedScope, _, _, error) = await ValidateTransactionCreateScopeAsync(
+                request.ChurchId, null, request.Amount, "record contributions", ct);
             if (error != null) return error;
             scope = validatedScope;
 
@@ -482,9 +531,14 @@ public class FinancialController : ControllerBase
         }
 
         var initialStatus = isMemberActor ? "SUBMITTED" : ResolveInitialStatus(request.Status);
+        var contributionOrgId = await _context.Organizations.AsNoTracking()
+            .Where(o => o.OrganizationType == OrganizationTypes.LocalChurch && o.LegacyChurchId == request.ChurchId && o.Status != "INACTIVE")
+            .Select(o => (long?)o.Id)
+            .FirstOrDefaultAsync(ct);
         var contribution = new MemberContribution
         {
             ChurchId = request.ChurchId,
+            OrganizationId = contributionOrgId,
             MemberId = request.MemberId,
             Amount = request.Amount,
             Currency = NormalizeCurrency(request.Currency),
@@ -520,6 +574,12 @@ public class FinancialController : ControllerBase
         return Ok(saved);
     }
 
+    [HttpPost("contributions/{id}/verify")]
+    [Authorize(Roles = AppRoles.ApproverRoles)]
+    public async Task<IActionResult> VerifyContribution(long id, CancellationToken ct = default)
+        => FromWorkflowResult(await _workflowService.VerifyContributionAsync(id, User, ct),
+            contribution => Ok(new { message = "Contribution verified successfully.", contribution }));
+
     [HttpPost("contributions/{id}/approve")]
     [Authorize(Roles = AppRoles.ApproverRoles)]
     public async Task<IActionResult> ApproveContribution(long id, CancellationToken ct = default)
@@ -546,21 +606,17 @@ public class FinancialController : ControllerBase
 
         var income = await _context.IncomeRecords.FindAsync(new object[] { id }, ct);
         if (income == null) return NotFound(new { message = "Income record not found." });
-        if (!await _scopeService.CanAccessChurchAsync(User, income.ChurchId, ct))
-            return ForbiddenChurch("You are not authorized to edit income for this church.");
-        if (scope.DepartmentId.HasValue && income.DepartmentId != scope.DepartmentId.Value)
-            return ForbiddenDepartment("You are not authorized to edit income for another department.");
+        var canAccessIncome = (income.OrganizationId.HasValue && await _scopeService.CanAccessOrganizationAsync(User, income.OrganizationId.Value, ct)) ||
+                              (income.ChurchId.HasValue && await _scopeService.CanAccessChurchAsync(User, income.ChurchId.Value, ct));
+        if (!canAccessIncome)
+            return ForbiddenChurch("You are not authorized to edit income for this organization.");
         if (income.Status is not (TransactionStatuses.Draft or TransactionStatuses.Rejected))
             return InvalidState($"Approved or submitted income records cannot be edited. Current status: {income.Status}.");
         if (request.Amount <= 0)
             return BadRequest(new { code = "INVALID_AMOUNT", message = "Amount must be greater than zero." });
 
-        var (effectiveDepartmentId, deptError) = await ResolveAndValidateDepartmentAsync(scope, income.ChurchId, request.DepartmentId ?? income.DepartmentId, ct);
-        if (deptError != null) return deptError;
-
         var previousAmount = income.Amount;
         income.Amount = request.Amount;
-        income.DepartmentId = effectiveDepartmentId;
         income.Source = request.Source.Trim();
         income.Category = request.Category.Trim();
         income.Description = request.Description;
@@ -583,21 +639,17 @@ public class FinancialController : ControllerBase
 
         var expense = await _context.Expenses.FindAsync(new object[] { id }, ct);
         if (expense == null) return NotFound(new { message = "Expense record not found." });
-        if (!await _scopeService.CanAccessChurchAsync(User, expense.ChurchId, ct))
-            return ForbiddenChurch("You are not authorized to edit expenses for this church.");
-        if (scope.DepartmentId.HasValue && expense.DepartmentId != scope.DepartmentId.Value)
-            return ForbiddenDepartment("You are not authorized to edit expenses for another department.");
+        var canAccessExpense = (expense.OrganizationId.HasValue && await _scopeService.CanAccessOrganizationAsync(User, expense.OrganizationId.Value, ct)) ||
+                               (expense.ChurchId.HasValue && await _scopeService.CanAccessChurchAsync(User, expense.ChurchId.Value, ct));
+        if (!canAccessExpense)
+            return ForbiddenChurch("You are not authorized to edit expenses for this organization.");
         if (expense.Status is not (TransactionStatuses.Draft or TransactionStatuses.Rejected))
             return InvalidState($"Approved or submitted expense records cannot be edited. Current status: {expense.Status}.");
         if (request.Amount <= 0)
             return BadRequest(new { code = "INVALID_AMOUNT", message = "Amount must be greater than zero." });
 
-        var (effectiveDepartmentId, deptError) = await ResolveAndValidateDepartmentAsync(scope, expense.ChurchId, request.DepartmentId ?? expense.DepartmentId, ct);
-        if (deptError != null) return deptError;
-
         var previousAmount = expense.Amount;
         expense.Amount = request.Amount;
-        expense.DepartmentId = effectiveDepartmentId;
         expense.Recipient = request.Recipient.Trim();
         expense.Category = request.Category.Trim();
         expense.Description = request.Description;
@@ -636,7 +688,7 @@ public class FinancialController : ControllerBase
             case "income":
                 var inc = await _context.IncomeRecords.AsNoTracking().FirstOrDefaultAsync(i => i.Id == id, ct);
                 if (inc == null) return NotFound(new { message = "Income record not found." });
-                churchId = inc.ChurchId;
+                churchId = inc.ChurchId ?? 0;
                 actorCreatorId = inc.CreatedBy;
                 actorApproverId = inc.ApprovedBy;
                 tableName = "IncomeRecords";
@@ -646,7 +698,7 @@ public class FinancialController : ControllerBase
             case "expenses":
                 var exp = await _context.Expenses.AsNoTracking().FirstOrDefaultAsync(e => e.Id == id, ct);
                 if (exp == null) return NotFound(new { message = "Expense record not found." });
-                churchId = exp.ChurchId;
+                churchId = exp.ChurchId ?? 0;
                 actorCreatorId = exp.RequestedBy;
                 actorApproverId = exp.ApprovedBy;
                 tableName = "Expenses";
@@ -709,10 +761,6 @@ public class FinancialController : ControllerBase
 
             var userQuery = _context.Users.AsNoTracking()
                 .Where(u => u.ChurchId.HasValue && scopedChurchIds.Contains(u.ChurchId.Value));
-            if (scope.DepartmentId.HasValue)
-            {
-                userQuery = userQuery.Where(u => u.DepartmentId == scope.DepartmentId.Value);
-            }
 
             var scopedUserIds = await userQuery
                 .Select(u => u.Id)
@@ -734,23 +782,55 @@ public class FinancialController : ControllerBase
 
     // --- SHARED WORKFLOW HELPERS ---
 
-    private async Task<(UserScope? Scope, IActionResult? Error)> ValidateCreateScopeAsync(
-        long churchId, decimal amount, string actionVerb, CancellationToken ct)
+    private async Task<(UserScope? Scope, long? EffectiveChurchId, long? EffectiveOrganizationId, IActionResult? Error)> ValidateTransactionCreateScopeAsync(
+        long? requestedChurchId, long? requestedOrganizationId, decimal amount, string actionVerb, CancellationToken ct)
     {
         var scope = _scopeService.GetUserScope(User);
-        if (scope == null) return (null, Unauthorized());
+        if (scope == null) return (null, null, null, Unauthorized());
 
         if (amount <= 0)
         {
-            return (null, BadRequest(new { code = "INVALID_AMOUNT", message = "Amount must be greater than zero." }));
+            return (null, null, null, BadRequest(new { code = "INVALID_AMOUNT", message = "Amount must be greater than zero." }));
         }
 
-        if (!await _scopeService.CanAccessChurchAsync(User, churchId, ct))
+        if (scope.OrganizationType == OrganizationTypes.LocalChurch)
         {
-            return (null, ForbiddenChurch($"You are not authorized to {actionVerb} for this church."));
+            if (!scope.ChurchId.HasValue)
+                return (null, null, null, ForbiddenChurch($"You are not authorized to {actionVerb} without an assigned church."));
+
+            if (requestedChurchId.HasValue && requestedChurchId.Value > 0 && requestedChurchId.Value != scope.ChurchId.Value)
+                return (null, null, null, ForbiddenChurch($"You are not authorized to {actionVerb} for another church."));
+
+            var orgId = scope.OrganizationId ?? await _context.Organizations.AsNoTracking()
+                .Where(o => o.OrganizationType == OrganizationTypes.LocalChurch && o.LegacyChurchId == scope.ChurchId.Value && o.Status != "INACTIVE")
+                .Select(o => (long?)o.Id)
+                .FirstOrDefaultAsync(ct);
+
+            return (scope, scope.ChurchId.Value, orgId, null);
         }
 
-        return (scope, null);
+        if (requestedChurchId.HasValue && requestedChurchId.Value > 0)
+        {
+            if (!await _scopeService.CanAccessChurchAsync(User, requestedChurchId.Value, ct))
+            {
+                return (null, null, null, ForbiddenChurch($"You are not authorized to {actionVerb} for this church."));
+            }
+
+            var orgId = await _context.Organizations.AsNoTracking()
+                .Where(o => o.OrganizationType == OrganizationTypes.LocalChurch && o.LegacyChurchId == requestedChurchId.Value && o.Status != "INACTIVE")
+                .Select(o => (long?)o.Id)
+                .FirstOrDefaultAsync(ct);
+
+            return (scope, requestedChurchId.Value, orgId ?? scope.OrganizationId, null);
+        }
+
+        var targetOrgId = requestedOrganizationId ?? scope.OrganizationId;
+        if (!targetOrgId.HasValue || !await _scopeService.CanAccessOrganizationAsync(User, targetOrgId.Value, ct))
+        {
+            return (null, null, null, ForbiddenChurch($"You are not authorized to {actionVerb} for this organization."));
+        }
+
+        return (scope, null, targetOrgId.Value, null);
     }
 
     private IActionResult FromWorkflowResult<T>(WorkflowActionResult<T> result, Func<T, IActionResult> onSuccess)
@@ -776,37 +856,6 @@ public class FinancialController : ControllerBase
             Details = details,
             Timestamp = DateTime.UtcNow
         });
-    }
-
-    private async Task<(long? DepartmentId, IActionResult? Error)> ResolveAndValidateDepartmentAsync(
-        UserScope scope, long churchId, long? requestedDepartmentId, CancellationToken ct)
-    {
-        if (scope.DepartmentId.HasValue && requestedDepartmentId.HasValue && requestedDepartmentId.Value != scope.DepartmentId.Value)
-        {
-            return (null, ForbiddenDepartment("You are not authorized to attribute transactions to another department."));
-        }
-
-        var effectiveDepartmentId = scope.DepartmentId ?? requestedDepartmentId;
-        if (!effectiveDepartmentId.HasValue)
-        {
-            return (null, null);
-        }
-
-        var deptExistsInChurch = await _context.ChurchDepartments
-            .AsNoTracking()
-            .AnyAsync(d => d.Id == effectiveDepartmentId.Value && d.ChurchId == churchId, ct);
-
-        if (!deptExistsInChurch)
-        {
-            return (null, BadRequest(new { code = "INVALID_DEPARTMENT_ID", message = "Department does not exist or does not belong to the specified church." }));
-        }
-
-        if (!await _scopeService.CanAccessDepartmentAsync(User, effectiveDepartmentId.Value, ct))
-        {
-            return (null, ForbiddenDepartment("You are not authorized to access this department."));
-        }
-
-        return (effectiveDepartmentId, null);
     }
 
     private IActionResult ForbiddenChurch(string message) =>

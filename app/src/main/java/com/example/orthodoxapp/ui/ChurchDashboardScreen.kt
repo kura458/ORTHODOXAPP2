@@ -30,6 +30,7 @@ import com.example.orthodoxapp.ui.components.ManagementActionHorizontal
 import com.example.orthodoxapp.ui.components.SimpleBarChart
 import com.example.orthodoxapp.ui.theme.*
 import com.example.orthodoxapp.data.model.*
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -48,6 +49,12 @@ fun ChurchDashboardScreen(
     val incomeRecords by viewModel.income.collectAsState()
     val expenseRecords by viewModel.expenses.collectAsState()
     val churches by viewModel.churches.collectAsState()
+    val pendingMembers by viewModel.pendingMembers.collectAsState()
+
+    LaunchedEffect(Unit) {
+        viewModel.refreshData()
+        viewModel.loadPendingMembers()
+    }
     
     val currentChurch = churches.find { it.id == currentUser?.churchId }
     val churchName = currentChurch?.name ?: "Local Parish"
@@ -68,9 +75,82 @@ fun ChurchDashboardScreen(
 
 
     val users by viewModel.users.collectAsState()
-    val memberCount = users.filter { it.roleId == com.example.orthodoxapp.utils.Constants.ROLE_MEMBER }.size
+    val churchMembers = users.filter { it.roleId == com.example.orthodoxapp.utils.Constants.ROLE_MEMBER }
+    val memberCount = churchMembers.size
+    val activeMemberCount = churchMembers.count { it.status.equals("ACTIVE", true) }
     val pendingRecords = incomeRecords.filter { it.status == "PENDING" }
+    val startOfToday = remember {
+        Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+    }
+    val todayIncome = incomeRecords.filter { it.date >= startOfToday && !it.status.equals("REJECTED", true) }.sumOf { it.amount }
+    val todayExpense = expenseRecords.filter { it.date >= startOfToday && !it.status.equals("REJECTED", true) }.sumOf { it.amount }
+    val isAmh = strings.profile != "Profile"
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
 
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        drawerContent = {
+            ModalDrawerSheet {
+                Column(modifier = Modifier.padding(20.dp)) {
+                    Text(churchName, fontWeight = FontWeight.Black, fontSize = 18.sp, color = OrthodoxBlue)
+                    Text(if (isAmh) "የአጥቢያ አስተዳዳሪ" else "LOCAL CHURCH ADMIN", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = OrthodoxGold)
+                }
+                HorizontalDivider()
+                LazyColumn(modifier = Modifier.weight(1f), contentPadding = PaddingValues(vertical = 8.dp)) {
+                    item {
+                        NavigationDrawerItem(label = { Text(strings.dashboard) }, icon = { Icon(Icons.Default.Dashboard, null) }, selected = true, onClick = { scope.launch { drawerState.close() } }, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
+                    }
+                    item {
+                        NavigationDrawerItem(label = { Text(strings.memberManagementTitle) }, icon = { Icon(Icons.Default.People, null) }, selected = false, onClick = { scope.launch { drawerState.close() }; onNavigate(Screen.Members.route) }, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
+                    }
+                    item {
+                        NavigationDrawerItem(label = { Text(if (isAmh) "የምዕመናን ምዝገባ ጥያቄዎች (${pendingMembers.size})" else "Registration Requests (${pendingMembers.size})") }, icon = { Icon(Icons.Default.PersonAdd, null) }, selected = false, onClick = { scope.launch { drawerState.close() }; onNavigate(Screen.Members.route) }, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
+                    }
+                    item {
+                        NavigationDrawerItem(label = { Text(strings.staffAndUsers) }, icon = { Icon(Icons.Default.Group, null) }, selected = false, onClick = { scope.launch { drawerState.close() }; onNavigate(Screen.Users.route) }, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
+                    }
+                    item {
+                        NavigationDrawerItem(label = { Text(strings.income) }, icon = { Icon(Icons.AutoMirrored.Filled.TrendingUp, null) }, selected = false, onClick = { scope.launch { drawerState.close() }; onNavigate(Screen.Income.route) }, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
+                    }
+                    item {
+                        NavigationDrawerItem(label = { Text(strings.expenses) }, icon = { Icon(Icons.AutoMirrored.Filled.TrendingDown, null) }, selected = false, onClick = { scope.launch { drawerState.close() }; onNavigate(Screen.Expense.route) }, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
+                    }
+                    item {
+                        NavigationDrawerItem(label = { Text(strings.approvals) }, icon = { Icon(Icons.AutoMirrored.Filled.FactCheck, null) }, selected = false, onClick = { scope.launch { drawerState.close() }; onNavigate(Screen.Approvals.route) }, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
+                    }
+                    item {
+                        NavigationDrawerItem(label = { Text(strings.transactions) }, icon = { Icon(Icons.AutoMirrored.Filled.ReceiptLong, null) }, selected = false, onClick = { scope.launch { drawerState.close() }; onNavigate(Screen.Transactions.route) }, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
+                    }
+                    item {
+                        NavigationDrawerItem(label = { Text(if (isAmh) "ንብረቶች" else "Asset Management") }, icon = { Icon(Icons.Default.Inventory, null) }, selected = false, onClick = { scope.launch { drawerState.close() }; onNavigate(Screen.Assets.route) }, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
+                    }
+                    item {
+                        NavigationDrawerItem(label = { Text(strings.reports) }, icon = { Icon(Icons.Default.Assessment, null) }, selected = false, onClick = { scope.launch { drawerState.close() }; onNavigate(Screen.Reports.route) }, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
+                    }
+                    item {
+                        NavigationDrawerItem(label = { Text(strings.auditTrail) }, icon = { Icon(Icons.Default.Security, null) }, selected = false, onClick = { scope.launch { drawerState.close() }; onNavigate(Screen.AuditLogs.route) }, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
+                    }
+                    item {
+                        NavigationDrawerItem(label = { Text(strings.notifications) }, icon = { Icon(Icons.Default.Notifications, null) }, selected = false, onClick = { scope.launch { drawerState.close() }; onNavigate(Screen.Notifications.createRoute()) }, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
+                    }
+                    item {
+                        NavigationDrawerItem(label = { Text(strings.settings) }, icon = { Icon(Icons.Default.Settings, null) }, selected = false, onClick = { scope.launch { drawerState.close() }; onNavigate(Screen.Settings.route) }, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
+                    }
+                    item {
+                        NavigationDrawerItem(label = { Text(strings.profile) }, icon = { Icon(Icons.Default.Person, null) }, selected = false, onClick = { scope.launch { drawerState.close() }; onNavigate(Screen.Profile.route) }, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
+                    }
+                }
+                HorizontalDivider()
+                NavigationDrawerItem(label = { Text(strings.signOut, color = ErrorRed, fontWeight = FontWeight.Bold) }, icon = { Icon(Icons.AutoMirrored.Filled.Logout, null, tint = ErrorRed) }, selected = false, onClick = { scope.launch { drawerState.close() }; onLogout() }, modifier = Modifier.padding(12.dp))
+            }
+        }
+    ) {
     Scaffold(
         modifier = modifier,
         topBar = {
@@ -89,9 +169,13 @@ fun ChurchDashboardScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
-                            Text(
-                                text = currentUser?.name ?: "User",
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = { scope.launch { drawerState.open() } }) {
+                                Icon(Icons.Default.Menu, contentDescription = "Menu", tint = PureLinen)
+                            }
+                            Column {
+                                Text(
+                                    text = currentUser?.name ?: "User",
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = PureLinen
@@ -106,6 +190,7 @@ fun ChurchDashboardScreen(
                                     fontWeight = FontWeight.Medium
                                 )
                             }
+                        }
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             val isRefreshing by viewModel.isRefreshing.collectAsState()
@@ -218,10 +303,12 @@ fun ChurchDashboardScreen(
                             Column {
                                 Text(strings.income, color = PureLinen.copy(alpha = 0.5f), fontSize = 12.sp)
                                 Text("ETB ${String.format("%,.0f", totalIncome)}", color = SuccessGreen, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                                Text("${if (isAmh) "ዛሬ" else "Today"}: ETB ${String.format("%,.0f", todayIncome)}", color = PureLinen.copy(alpha = 0.7f), fontSize = 11.sp)
                             }
                             Column(horizontalAlignment = Alignment.End) {
                                 Text(strings.expenses, color = PureLinen.copy(alpha = 0.5f), fontSize = 12.sp)
                                 Text("ETB ${String.format("%,.0f", totalExpense)}", color = ErrorRed, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                                Text("${if (isAmh) "ዛሬ" else "Today"}: ETB ${String.format("%,.0f", todayExpense)}", color = PureLinen.copy(alpha = 0.7f), fontSize = 11.sp)
                             }
                         }
                     }
@@ -281,11 +368,13 @@ fun ChurchDashboardScreen(
                                 }
                             },
                             confirmButton = {
-                                Button(onClick = { 
-                                    viewModel.approveIncome(selectedRecord!!.id)
-                                    selectedRecord = null 
-                                }, colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen)) {
-                                    Text("Approve Now")
+                                if (canApproveInApprovalsUi(UserRole.ADMIN)) {
+                                    Button(onClick = { 
+                                        viewModel.approveIncome(selectedRecord!!.id)
+                                        selectedRecord = null 
+                                    }, colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen)) {
+                                        Text("Approve Now")
+                                    }
                                 }
                             },
                             dismissButton = {
@@ -322,22 +411,28 @@ fun ChurchDashboardScreen(
                                         }
                                         Text("ETB ${String.format("%,.0f", record.amount)}", fontWeight = FontWeight.Black, fontSize = 18.sp, color = TextPrimary)
                                     }
-                                    Spacer(Modifier.height(20.dp))
-                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                        OutlinedButton(
-                                            onClick = { viewModel.rejectIncome(record.id) },
-                                            modifier = Modifier.weight(1f),
-                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = ErrorRed),
-                                            border = androidx.compose.foundation.BorderStroke(1.dp, ErrorRed.copy(alpha = 0.3f))
-                                        ) {
-                                            Text(strings.reject)
-                                        }
-                                        Button(
-                                            onClick = { viewModel.approveIncome(record.id) },
-                                            modifier = Modifier.weight(1f),
-                                            colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen)
-                                        ) {
-                                            Text(strings.approve)
+                                    if (canApproveInApprovalsUi(UserRole.ADMIN) || canRejectInApprovalsUi(UserRole.ADMIN)) {
+                                        Spacer(Modifier.height(20.dp))
+                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                            if (canRejectInApprovalsUi(UserRole.ADMIN)) {
+                                                OutlinedButton(
+                                                    onClick = { viewModel.rejectIncome(record.id) },
+                                                    modifier = Modifier.weight(1f),
+                                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = ErrorRed),
+                                                    border = androidx.compose.foundation.BorderStroke(1.dp, ErrorRed.copy(alpha = 0.3f))
+                                                ) {
+                                                    Text(strings.reject)
+                                                }
+                                            }
+                                            if (canApproveInApprovalsUi(UserRole.ADMIN)) {
+                                                Button(
+                                                    onClick = { viewModel.approveIncome(record.id) },
+                                                    modifier = Modifier.weight(1f),
+                                                    colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen)
+                                                ) {
+                                                    Text(strings.approve)
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -362,6 +457,13 @@ fun ChurchDashboardScreen(
                         Column {
                             Text(strings.totalParishPopulation, fontSize = 13.sp, color = Color(0xFF0369A1), fontWeight = FontWeight.Bold)
                             Text("$memberCount ${strings.registeredMembersLabel}", fontSize = 24.sp, fontWeight = FontWeight.Black, color = Color(0xFF0C4A6E))
+                            Text(
+                                if (isAmh) "ንቁ: $activeMemberCount • በመጠባበቅ ላይ: ${pendingMembers.size}"
+                                else "Active: $activeMemberCount • Pending Requests: ${pendingMembers.size}",
+                                fontSize = 12.sp,
+                                color = Color(0xFF0369A1),
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
                     }
                 }
@@ -413,6 +515,7 @@ fun ChurchDashboardScreen(
             }
 
         }
+    }
     }
 }
 

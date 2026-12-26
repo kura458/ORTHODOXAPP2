@@ -48,13 +48,30 @@ import kotlinx.coroutines.launch
 @Composable
 fun GlobalPaymentScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
     val strings = com.example.orthodoxapp.util.LocalAppStrings.current
-    val donationTypes = listOf("Tithe", "Offering", "Vow", "Donation", "Charity", "Other")
+    val donationTypes = listOf(
+        "Tithe",
+        "Bikurat",
+        "Vow",
+        "Charity",
+        "Monthly Offering",
+        "Annual Offering",
+        "Feast",
+        "Building Fund",
+        "Offering",
+        "Donation",
+        "Other"
+    )
     val donationTypeLabels = mapOf(
         "Tithe" to strings.purposeTithe,
-        "Offering" to strings.purposeOffering,
+        "Bikurat" to strings.purposeBikurat,
         "Vow" to strings.purposeVow,
-        "Donation" to strings.purposeDonation,
         "Charity" to strings.purposeCharity,
+        "Monthly Offering" to strings.purposeMonthly,
+        "Annual Offering" to strings.purposeAnnual,
+        "Feast" to strings.purposeFeast,
+        "Building Fund" to strings.purposeBuilding,
+        "Offering" to strings.purposeOffering,
+        "Donation" to strings.purposeDonation,
         "Other" to strings.purposeOther
     )
     var selectedDonationType by remember { mutableStateOf(donationTypes.first()) }

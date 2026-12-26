@@ -31,15 +31,75 @@ import java.util.Locale
 fun NotificationsScreen(viewModel: FinancialViewModel, filter: String = "", onBack: () -> Unit) {
     val allNotifications by viewModel.notifications.collectAsState()
     val reminders by viewModel.reminders.collectAsState()
-
-    val notifications = remember(allNotifications, filter) {
-        if (filter.isEmpty()) allNotifications
-        else allNotifications.filter { it.title.startsWith("[$filter]") }
-    }
-
+    val currentRole by viewModel.currentRole.collectAsState()
     val incomeList by viewModel.income.collectAsState()
+    val expenseList by viewModel.expenses.collectAsState()
+    val contributionList by viewModel.memberContributions.collectAsState()
     val churches by viewModel.churches.collectAsState()
     val users by viewModel.users.collectAsState()
+
+    LaunchedEffect(Unit) {
+        viewModel.refreshData()
+    }
+
+    val pendingAlerts = remember(currentRole, incomeList, expenseList, contributionList) {
+        if (currentRole == UserRole.MEMBER) emptyList()
+        else {
+            val isPendingStatus: (String) -> Boolean = {
+                it.equals("PENDING", true) || it.equals("SUBMITTED", true) || it.equals("VERIFIED", true)
+            }
+            buildList {
+                incomeList.filter { isPendingStatus(it.status) }.forEach { inc ->
+                    add(
+                        Notification(
+                            id = -100000L - inc.id,
+                            userId = inc.createdBy,
+                            title = "Pending Income: ${inc.source}",
+                            message = "ETB ${String.format(Locale.getDefault(), "%,.2f", inc.amount)} • Status: ${inc.status}",
+                            type = "APPROVAL",
+                            entityId = inc.id,
+                            isRead = false,
+                            date = inc.date
+                        )
+                    )
+                }
+                expenseList.filter { isPendingStatus(it.status) }.forEach { exp ->
+                    add(
+                        Notification(
+                            id = -200000L - exp.id,
+                            userId = exp.requestedBy,
+                            title = "Pending Expense: ${exp.recipient ?: exp.category}",
+                            message = "ETB ${String.format(Locale.getDefault(), "%,.2f", exp.amount)} • Status: ${exp.status}",
+                            type = "ALERT",
+                            entityId = exp.id,
+                            isRead = false,
+                            date = exp.date
+                        )
+                    )
+                }
+                contributionList.filter { isPendingStatus(it.status) }.forEach { c ->
+                    add(
+                        Notification(
+                            id = -300000L - c.id,
+                            userId = c.memberId,
+                            title = "Pending Gift: ${c.category}",
+                            message = "ETB ${String.format(Locale.getDefault(), "%,.2f", c.amount)} • Status: ${c.status}",
+                            type = "DONATION",
+                            entityId = c.id,
+                            isRead = false,
+                            date = System.currentTimeMillis()
+                        )
+                    )
+                }
+            }.sortedByDescending { it.date }
+        }
+    }
+
+    val notifications = remember(allNotifications, pendingAlerts, filter) {
+        val merged = (pendingAlerts + allNotifications).distinctBy { it.id }
+        if (filter.isEmpty()) merged
+        else merged.filter { it.title.startsWith("[$filter]") }
+    }
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var selectedNotification by remember { mutableStateOf<Notification?>(null) }

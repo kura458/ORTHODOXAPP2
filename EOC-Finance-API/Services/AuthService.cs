@@ -292,11 +292,6 @@ namespace EOC.Finance.API.Services
                 claimsList.Add(new Claim("IntermediateUnitId", user.IntermediateUnitId.Value.ToString()));
             }
 
-            if (user.DepartmentId.HasValue)
-            {
-                claimsList.Add(new Claim("DepartmentId", user.DepartmentId.Value.ToString()));
-            }
-
             var tokenDescriptor = new SecurityTokenDescriptor
             {
                 Subject = new ClaimsIdentity(claimsList),
@@ -338,7 +333,15 @@ namespace EOC.Finance.API.Services
             long? effectiveIntermediateUnitId = dto.IntermediateUnitId;
             long? effectiveOrganizationId = dto.OrganizationId;
 
-            if (actorScope.OrganizationType == OrganizationTypes.LocalChurch)
+            if (actorScope.OrganizationType == OrganizationTypes.Patriarchate)
+            {
+                if (dto.ChurchId.HasValue || targetRole == AppRoles.Member)
+                {
+                    return new AccountCreationResult(false, 403, "LOCAL_CHURCH_SCOPE_FORBIDDEN",
+                        "Patriarchate admins cannot directly manage Local Church accounts or Members; delegate via Diocese or Woreda admins.", null);
+                }
+            }
+            else if (actorScope.OrganizationType == OrganizationTypes.LocalChurch)
             {
                 if (targetRole == AppRoles.Admin)
                 {
@@ -357,20 +360,35 @@ namespace EOC.Finance.API.Services
             }
             else if (actorScope.OrganizationType == OrganizationTypes.Woreda)
             {
-                if (!actorScope.IntermediateUnitId.HasValue || !dto.ChurchId.HasValue)
+                if (dto.ChurchId.HasValue)
                 {
-                    return new AccountCreationResult(false, 400, "CHURCH_REQUIRED",
-                        "Target ChurchId is required.", null);
+                    if (!actorScope.IntermediateUnitId.HasValue)
+                    {
+                        return new AccountCreationResult(false, 403, "INTERMEDIATE_UNIT_SCOPE_FORBIDDEN",
+                            "Woreda scope is required.", null);
+                    }
+                    var inUnit = await _context.Churches.AnyAsync(
+                        c => c.Id == dto.ChurchId.Value && c.IntermediateUnitId == actorScope.IntermediateUnitId.Value, ct);
+                    if (!inUnit)
+                    {
+                        return new AccountCreationResult(false, 403, "INTERMEDIATE_UNIT_SCOPE_FORBIDDEN",
+                            "Target church is outside your assigned woreda.", null);
+                    }
+                    effectiveIntermediateUnitId = actorScope.IntermediateUnitId.Value;
+                    effectiveDioceseId = actorScope.DioceseId;
                 }
-                var inUnit = await _context.Churches.AnyAsync(
-                    c => c.Id == dto.ChurchId.Value && c.IntermediateUnitId == actorScope.IntermediateUnitId.Value, ct);
-                if (!inUnit)
+                else
                 {
-                    return new AccountCreationResult(false, 403, "INTERMEDIATE_UNIT_SCOPE_FORBIDDEN",
-                        "Target church is outside your assigned woreda.", null);
+                    if (targetRole is not (AppRoles.Cashier or AppRoles.Controller))
+                    {
+                        return new AccountCreationResult(false, 403, "ROLE_ASSIGNMENT_FORBIDDEN",
+                            "Woreda admins can only create CASHIER or CONTROLLER at the Woreda level; select a Local Church for ADMIN or MEMBER.", null);
+                    }
+                    effectiveOrganizationId = actorScope.OrganizationId;
+                    effectiveIntermediateUnitId = actorScope.IntermediateUnitId;
+                    effectiveDioceseId = actorScope.DioceseId;
+                    effectiveChurchId = null;
                 }
-                effectiveIntermediateUnitId = actorScope.IntermediateUnitId.Value;
-                effectiveDioceseId = actorScope.DioceseId;
             }
             else if (actorScope.OrganizationType == OrganizationTypes.Diocese)
             {
@@ -386,25 +404,46 @@ namespace EOC.Finance.API.Services
                         .AsNoTracking()
                         .Include(o => o.ParentOrganization)
                         .FirstOrDefaultAsync(o => o.Id == dto.OrganizationId.Value && o.Status != "INACTIVE", ct);
-                    if (targetOrg == null || targetOrg.OrganizationType != OrganizationTypes.Woreda)
+                    if (targetOrg == null || targetOrg.OrganizationType is not (OrganizationTypes.Woreda or OrganizationTypes.Diocese))
                     {
                         return new AccountCreationResult(false, 400, "INVALID_ORGANIZATION_ID",
-                            "Target woreda organization does not exist.", null);
+                            "Target woreda or diocese organization does not exist.", null);
                     }
 
-                    var inDiocese = targetOrg.LegacyDioceseId == actorScope.DioceseId.Value ||
-                                    (actorScope.OrganizationId.HasValue && targetOrg.ParentOrganizationId == actorScope.OrganizationId.Value) ||
-                                    targetOrg.ParentOrganization?.LegacyDioceseId == actorScope.DioceseId.Value;
-                    if (!inDiocese)
+                    if (targetOrg.OrganizationType == OrganizationTypes.Diocese)
                     {
-                        return new AccountCreationResult(false, 403, "DIOCESE_SCOPE_FORBIDDEN",
-                            "Target woreda is outside your assigned diocese.", null);
+                        if (targetOrg.LegacyDioceseId != actorScope.DioceseId.Value &&
+                            targetOrg.Id != actorScope.OrganizationId)
+                        {
+                            return new AccountCreationResult(false, 403, "DIOCESE_SCOPE_FORBIDDEN",
+                                "Target diocese is outside your assigned scope.", null);
+                        }
+                        if (targetRole is not (AppRoles.Cashier or AppRoles.Controller))
+                        {
+                            return new AccountCreationResult(false, 403, "ROLE_ASSIGNMENT_FORBIDDEN",
+                                "Diocese admins can only create CASHIER or CONTROLLER at the Diocese level.", null);
+                        }
+                        effectiveOrganizationId = targetOrg.Id;
+                        effectiveDioceseId = actorScope.DioceseId.Value;
+                        effectiveIntermediateUnitId = null;
+                        effectiveChurchId = null;
                     }
+                    else
+                    {
+                        var inDiocese = targetOrg.LegacyDioceseId == actorScope.DioceseId.Value ||
+                                        (actorScope.OrganizationId.HasValue && targetOrg.ParentOrganizationId == actorScope.OrganizationId.Value) ||
+                                        targetOrg.ParentOrganization?.LegacyDioceseId == actorScope.DioceseId.Value;
+                        if (!inDiocese)
+                        {
+                            return new AccountCreationResult(false, 403, "DIOCESE_SCOPE_FORBIDDEN",
+                                "Target woreda is outside your assigned diocese.", null);
+                        }
 
-                    effectiveOrganizationId = targetOrg.Id;
-                    effectiveIntermediateUnitId = dto.IntermediateUnitId ?? targetOrg.LegacyIntermediateUnitId;
-                    effectiveChurchId = null;
-                    effectiveDioceseId = actorScope.DioceseId.Value;
+                        effectiveOrganizationId = targetOrg.Id;
+                        effectiveIntermediateUnitId = dto.IntermediateUnitId ?? targetOrg.LegacyIntermediateUnitId;
+                        effectiveChurchId = null;
+                        effectiveDioceseId = actorScope.DioceseId.Value;
+                    }
                 }
                 else if (dto.IntermediateUnitId.HasValue && !dto.ChurchId.HasValue)
                 {
@@ -419,13 +458,8 @@ namespace EOC.Finance.API.Services
                     effectiveChurchId = null;
                     effectiveDioceseId = actorScope.DioceseId.Value;
                 }
-                else
+                else if (dto.ChurchId.HasValue)
                 {
-                    if (!dto.ChurchId.HasValue)
-                    {
-                        return new AccountCreationResult(false, 400, "CHURCH_REQUIRED",
-                            "Target ChurchId is required.", null);
-                    }
                     var inDiocese = await _context.Churches.AnyAsync(
                         c => c.Id == dto.ChurchId.Value && c.DioceseId == actorScope.DioceseId.Value, ct);
                     if (!inDiocese)
@@ -434,6 +468,18 @@ namespace EOC.Finance.API.Services
                             "Target church is outside your assigned diocese.", null);
                     }
                     effectiveDioceseId = actorScope.DioceseId.Value;
+                }
+                else
+                {
+                    if (targetRole is not (AppRoles.Cashier or AppRoles.Controller))
+                    {
+                        return new AccountCreationResult(false, 403, "ROLE_ASSIGNMENT_FORBIDDEN",
+                            "Diocese admins can only create CASHIER or CONTROLLER at the Diocese level.", null);
+                    }
+                    effectiveOrganizationId = actorScope.OrganizationId;
+                    effectiveDioceseId = actorScope.DioceseId.Value;
+                    effectiveIntermediateUnitId = null;
+                    effectiveChurchId = null;
                 }
             }
 
@@ -494,16 +540,10 @@ namespace EOC.Finance.API.Services
                 }
             }
 
-            if (dto.DepartmentId.HasValue)
+            if (targetRole == AppRoles.Member && !effectiveChurchId.HasValue)
             {
-                var dept = await _context.ChurchDepartments
-                    .AsNoTracking()
-                    .FirstOrDefaultAsync(d => d.Id == dto.DepartmentId.Value, ct);
-                if (dept == null || (effectiveChurchId.HasValue && dept.ChurchId != effectiveChurchId.Value))
-                {
-                    return new AccountCreationResult(false, 400, "INVALID_DEPARTMENT_ID",
-                        "Department does not exist or does not belong to the assigned church.", null);
-                }
+                return new AccountCreationResult(false, 400, "CHURCH_REQUIRED",
+                    "Members must belong to a primary Local Church.", null);
             }
 
             if (await _context.Users.AnyAsync(u => u.Email.ToLower() == normalizedEmail, ct))
@@ -540,7 +580,7 @@ namespace EOC.Finance.API.Services
                 Email = normalizedEmail,
                 Phone = dto.Phone?.Trim(),
                 PasswordHash = string.Empty,
-                IsActive = false,
+                IsActive = targetRole == AppRoles.Member ? dto.IsActive : false,
                 MustSetPassword = targetRole != AppRoles.Member,
                 VerificationStatus = "APPROVED",
                 PasswordSetupTokenHash = tokenHash,
@@ -550,7 +590,7 @@ namespace EOC.Finance.API.Services
                 ChurchId = effectiveChurchId,
                 DioceseId = effectiveDioceseId,
                 IntermediateUnitId = effectiveIntermediateUnitId,
-                DepartmentId = dto.DepartmentId
+                DepartmentId = null
             };
 
             if (targetRole == AppRoles.Member)
@@ -1558,7 +1598,7 @@ namespace EOC.Finance.API.Services
 
             query = actorScope.OrganizationType switch
             {
-                OrganizationTypes.Patriarchate => query,
+                OrganizationTypes.Patriarchate => query.Where(_ => false),
                 OrganizationTypes.Diocese when actorScope.DioceseId.HasValue =>
                     query.Where(u => u.DioceseId == actorScope.DioceseId.Value),
                 OrganizationTypes.Woreda when actorScope.IntermediateUnitId.HasValue =>
@@ -1704,7 +1744,7 @@ namespace EOC.Finance.API.Services
         private static bool IsMemberInActorScope(UserScope actorScope, User member) =>
             actorScope.OrganizationType switch
             {
-                OrganizationTypes.Patriarchate => true,
+                OrganizationTypes.Patriarchate => false,
                 OrganizationTypes.Diocese => actorScope.DioceseId.HasValue && member.DioceseId == actorScope.DioceseId.Value,
                 OrganizationTypes.Woreda => actorScope.IntermediateUnitId.HasValue && member.IntermediateUnitId == actorScope.IntermediateUnitId.Value,
                 OrganizationTypes.LocalChurch => actorScope.ChurchId.HasValue && member.ChurchId == actorScope.ChurchId.Value,

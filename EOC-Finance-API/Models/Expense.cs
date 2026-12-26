@@ -29,11 +29,15 @@ namespace EOC.Finance.API.Models
         [Required]
         public string Status { get; set; } = "SUBMITTED"; // Draft, Submitted, Approved, Rejected
 
-        [Required]
-        public long ChurchId { get; set; }
+        public long? ChurchId { get; set; }
 
         [ForeignKey("ChurchId")]
         public Church? Church { get; set; }
+
+        public long? OrganizationId { get; set; }
+
+        [ForeignKey("OrganizationId")]
+        public Organization? Organization { get; set; }
 
         public long? DepartmentId { get; set; }
 
@@ -44,6 +48,13 @@ namespace EOC.Finance.API.Models
 
         [ForeignKey("RequestedBy")]
         public User? Requester { get; set; }
+
+        public long? VerifiedBy { get; set; }
+
+        [ForeignKey("VerifiedBy")]
+        public User? Verifier { get; set; }
+
+        public DateTime? VerifiedAtUtc { get; set; }
 
         public long? ApprovedBy { get; set; }
 

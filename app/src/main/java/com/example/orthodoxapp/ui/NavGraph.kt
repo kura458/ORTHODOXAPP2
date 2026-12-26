@@ -42,7 +42,6 @@ sealed class Screen(val route: String) {
     object Notifications : Screen("notifications?filter={filter}") {
         fun createRoute(filter: String = "") = if (filter.isNotEmpty()) "notifications?filter=$filter" else "notifications"
     }
-    object Chure : Screen("chure")
     object Hierarchy : Screen("hierarchy")
     object NationalMap : Screen("national_map")
     object GlobalPayment : Screen("global_payment")
@@ -293,11 +292,6 @@ fun NavGraph(
             val filter = backStackEntry.arguments?.getString("filter") ?: ""
             ProtectedRoute(navController, viewModel) {
                 NotificationsScreen(viewModel, filter = filter, onBack = { navController.popBackStack() })
-            }
-        }
-        composable(Screen.Chure.route) {
-            ProtectedRoute(navController, viewModel) {
-                ChureScreen(viewModel, onBack = { navController.popBackStack() }, onNavigate = { navController.navigate(it) })
             }
         }
         composable(Screen.NationalMap.route) {

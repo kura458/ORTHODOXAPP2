@@ -89,6 +89,9 @@ interface ApiService {
     @POST("v1/financial/income/{id}/submit")
     suspend fun submitIncome(@Path("id") id: Long): Response<Income>
 
+    @POST("v1/financial/income/{id}/verify")
+    suspend fun verifyIncome(@Path("id") id: Long): Response<Unit>
+
     @POST("v1/financial/income/{id}/approve")
     suspend fun approveIncome(@Path("id") id: Long): Response<Unit>
 
@@ -109,6 +112,9 @@ interface ApiService {
     @POST("v1/financial/expenses/{id}/submit")
     suspend fun submitExpense(@Path("id") id: Long): Response<Expense>
 
+    @POST("v1/financial/expenses/{id}/verify")
+    suspend fun verifyExpense(@Path("id") id: Long): Response<Unit>
+
     @POST("v1/financial/expenses/{id}/approve")
     suspend fun approveExpense(@Path("id") id: Long): Response<Unit>
 
@@ -127,6 +133,15 @@ interface ApiService {
 
     @POST("v1/financial/contributions")
     suspend fun recordContribution(@Body request: CreateContributionRequestDto): Response<MemberContributionDto>
+
+    @POST("v1/financial/contributions/{id}/verify")
+    suspend fun verifyContribution(@Path("id") id: Long): Response<Unit>
+
+    @POST("v1/financial/contributions/{id}/approve")
+    suspend fun approveContribution(@Path("id") id: Long): Response<Unit>
+
+    @POST("v1/financial/contributions/{id}/reject")
+    suspend fun rejectContribution(@Path("id") id: Long, @Body request: RejectTransactionRequestDto): Response<Unit>
 
     @GET("v1/financial/contributions/summary")
     suspend fun getContributionSummary(@Query("currency") currency: String = "ETB"): Response<ContributionSummaryResponseDto>
@@ -374,7 +389,8 @@ data class AuthResponse(val token: String, val user: UserDto)
 data class FinancialSummary(val totalIncome: BigDecimal, val totalExpense: BigDecimal, val balance: BigDecimal)
 
 data class CreateIncomeRequestDto(
-    val churchId: Long,
+    val churchId: Long? = null,
+    val organizationId: Long? = null,
     val departmentId: Long? = null,
     val amount: BigDecimal,
     val currency: String = "ETB",
@@ -390,7 +406,8 @@ data class CreateIncomeRequestDto(
 )
 
 data class CreateExpenseRequestDto(
-    val churchId: Long,
+    val churchId: Long? = null,
+    val organizationId: Long? = null,
     val departmentId: Long? = null,
     val amount: BigDecimal,
     val currency: String = "ETB",

@@ -57,7 +57,7 @@ fun RecordIncomeScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
         selectedImageUri = uri
     }
     
-    val categories = listOf("Tithe", "Donation", "Offering", "Asset Sale", "Other")
+    val categories = listOf("Tithe", "Donation", "Offering", "Rent", "Service Income", "Project Income", "Asset Sale", "Other")
     val paymentMethods = listOf("Cash", "Bank Transfer", "Mobile Banking")
     val ethiopianBanks = listOf(
         "Commercial Bank of Ethiopia (CBE)", "Awash Bank", "Dashen Bank", 
@@ -74,6 +74,21 @@ fun RecordIncomeScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
     var mobileExpanded by remember { mutableStateOf(false) }
     var isSubmitting by remember { mutableStateOf(false) }
     val actionState by viewModel.actionState.collectAsState()
+    val currentUserState by viewModel.currentUser.collectAsState()
+    val churches by viewModel.churches.collectAsState()
+    val scopedChurches = remember(churches, currentUserState) {
+        churches.filter { church ->
+            !church.status.equals("INACTIVE", ignoreCase = true) && when {
+                currentUserState?.churchId != null -> church.id == currentUserState?.churchId
+                currentUserState?.intermediateUnitId != null -> church.intermediateUnitId == currentUserState?.intermediateUnitId
+                currentUserState?.dioceseId != null -> church.dioceseId == currentUserState?.dioceseId
+                else -> true
+            }
+        }
+    }
+    var selectedScopedChurchId by remember(scopedChurches, currentUserState) {
+        mutableStateOf(currentUserState?.churchId ?: scopedChurches.firstOrNull()?.id)
+    }
 
     LaunchedEffect(actionState) {
         if (!isSubmitting) return@LaunchedEffect
@@ -178,6 +193,41 @@ fun RecordIncomeScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                 }
             } else {
                 LaunchedEffect(Unit) { source = "Self (Member)" }
+            }
+
+            if (currentUserState?.churchId == null && scopedChurches.isNotEmpty()) {
+                var expandedTargetChurch by remember { mutableStateOf(false) }
+                Column {
+                    Text("Target Parish / Church", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = TextSecondary)
+                    Spacer(Modifier.height(8.dp))
+                    ExposedDropdownMenuBox(
+                        expanded = expandedTargetChurch,
+                        onExpandedChange = { expandedTargetChurch = !expandedTargetChurch },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        OutlinedTextField(
+                            value = scopedChurches.find { it.id == selectedScopedChurchId }?.name ?: "Select Parish",
+                            onValueChange = { _ -> },
+                            readOnly = true,
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expandedTargetChurch) },
+                            modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable),
+                            shape = RoundedCornerShape(16.dp),
+                            leadingIcon = { Icon(Icons.Default.Church, contentDescription = null, tint = OrthodoxBlue) },
+                            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = OrthodoxBlue)
+                        )
+                        ExposedDropdownMenu(
+                            expanded = expandedTargetChurch,
+                            onDismissRequest = { expandedTargetChurch = false }
+                        ) {
+                            scopedChurches.forEach { church ->
+                                DropdownMenuItem(
+                                    text = { Text(church.name) },
+                                    onClick = { selectedScopedChurchId = church.id; expandedTargetChurch = false }
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             // Category Selection
@@ -420,7 +470,7 @@ fun RecordIncomeScreen(viewModel: FinancialViewModel, onBack: () -> Unit) {
                     } else {
                         val exactAmount = com.example.orthodoxapp.util.MoneyUtils.parseExactOrNull(amount)
                         val currentUser = viewModel.currentUser.value
-                        val assignedChurchId = currentUser?.churchId
+                        val assignedChurchId = currentUser?.churchId ?: selectedScopedChurchId
                         if (exactAmount == null || exactAmount <= java.math.BigDecimal.ZERO) {
                             Toast.makeText(context, "Invalid amount", Toast.LENGTH_SHORT).show()
                         } else if (assignedChurchId == null) {

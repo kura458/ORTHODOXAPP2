@@ -117,6 +117,12 @@ public sealed class PermissionService : IPermissionService
             return new PermissionOperationResult(false, 403, "PERMISSION_DENIED", "MANAGE_USERS permission is required.");
         }
 
+        if (actorScope.UserId == targetUserId)
+        {
+            return new PermissionOperationResult(false, 403, "SELF_PERMISSION_CHANGE_FORBIDDEN",
+                "Users cannot grant or revoke permissions for their own account.");
+        }
+
         if (!AppPermissions.IsKnownPermission(permission))
         {
             return new PermissionOperationResult(false, 400, "INVALID_PERMISSION", $"Unknown permission '{permission}'.");
